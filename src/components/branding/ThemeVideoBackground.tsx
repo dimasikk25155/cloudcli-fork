@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { backgroundLayerClass } from './backgroundLayer';
+
 /**
  * Живые обои темы: ролик во весь экран под интерфейсом.
  * Если роликов несколько, один не крутится сам — по `ended` вызывается
@@ -37,6 +39,7 @@ export default function ThemeVideoBackground({
   tallPoster = null,
   rate = 1,
   onEnded,
+  contained = false,
 }: {
   src: string;
   poster: string;
@@ -44,6 +47,7 @@ export default function ThemeVideoBackground({
   tallPoster?: string | null;
   rate?: number;
   onEnded?: () => void;
+  contained?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const endedOnceRef = useRef(false);
@@ -118,7 +122,7 @@ export default function ThemeVideoBackground({
   }, [activeSrc, rate]);
 
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+    <div aria-hidden="true" className={backgroundLayerClass(contained)}>
       <div className="theme-photo-bg theme-photo-bg--static" style={{ backgroundImage: `url(${activePoster})` }} />
       <video
         key={activeSrc}

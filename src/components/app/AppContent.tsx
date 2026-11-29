@@ -305,21 +305,24 @@ function AppContentInner() {
     };
   }, []);
 
+  // «Светлая Claude» — как claude.ai: там фон статичный, без картинки,
+  // поэтому для неё фон-компонент не рендерим вообще (кроме своей
+  // загруженной картинки). Какой фон у остальных тем — видео, фото
+  // варианта или ничего — решает сам ThemeBackground.
+  const themeBackground = (theme !== 'claudeLight' || customBackgroundUrl) ? (
+    <ThemeBackground
+      theme={theme}
+      enabled={shaderEnabled}
+      variant={playingVariant}
+      customUrl={customBackgroundUrl}
+      onVideoEnded={liveWallpaperAuto ? cycleLiveWallpaper : undefined}
+      contained={!isMobile}
+    />
+  ) : null;
+
   return (
     <div className="app-shell fixed inset-0 flex">
-      {/* «Светлая Claude» — как claude.ai: там фон статичный, без картинки,
-          поэтому для неё фон-компонент не рендерим вообще (кроме своей
-          загруженной картинки). Какой фон у остальных тем — видео, фото
-          варианта или ничего — решает сам ThemeBackground. */}
-      {(theme !== 'claudeLight' || customBackgroundUrl) && (
-        <ThemeBackground
-          theme={theme}
-          enabled={shaderEnabled}
-          variant={playingVariant}
-          customUrl={customBackgroundUrl}
-          onVideoEnded={liveWallpaperAuto ? cycleLiveWallpaper : undefined}
-        />
-      )}
+      {isMobile && themeBackground}
       {!isMobile ? (
         <div className="app-sidebar relative z-10 h-full flex-shrink-0 border-r border-border/50">
           <Sidebar {...sidebarSharedProps} onGoHome={goHome} />
@@ -365,6 +368,10 @@ function AppContentInner() {
       )}
 
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">
+        {/* На компьютере фон вписан в углы области чата: колонка тянется при
+            перетаскивании края панели — и фон вместе с ней. Панель слева стоит
+            на материале темы и сквозь неё ничего не просвечивает (29.11). */}
+        {!isMobile && themeBackground}
         {/* Кнопка смены обоев стоит на своих 96 px от низа — но от верха нижней
             панели, а не от края экрана: нулевая опора поднимается на высоту
             панели и сама нажатий не перехватывает. */}

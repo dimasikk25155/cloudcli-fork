@@ -9,6 +9,7 @@ import {
 } from '../../contexts/ThemeContext';
 import { neonVariantFile } from '../../contexts/themeMigration';
 
+import { backgroundLayerClass } from './backgroundLayer';
 import ThemeVideoBackground from './ThemeVideoBackground';
 
 /**
@@ -46,12 +47,15 @@ export default function ThemeBackground({
   variant,
   customUrl,
   onVideoEnded,
+  contained = false,
 }: {
   theme?: string;
   enabled?: boolean;
   variant?: string;
   customUrl?: string | null;
   onVideoEnded?: () => void;
+  /** Вписать фон в колонку-хозяина вместо всего экрана. */
+  contained?: boolean;
 }) {
   // Вариант «Неона» — свой на устройстве; фото едет за ним без перезагрузки.
   const { neonVariant } = useTheme() as { neonVariant: string };
@@ -65,7 +69,7 @@ export default function ThemeBackground({
   // Скрим поверх обязателен — без него текст интерфейса тонет в чужом снимке.
   if (customUrl) {
     return (
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+      <div aria-hidden="true" className={backgroundLayerClass(contained)}>
         <div
           className="theme-photo-bg theme-photo-bg--static"
           style={{ backgroundImage: `url(${customUrl})` }}
@@ -84,6 +88,7 @@ export default function ThemeBackground({
         tallSrc={videoTallFile(theme, variant)}
         tallPoster={videoTallPosterFile(theme, variant)}
         onEnded={playlist ? onVideoEnded : undefined}
+        contained={contained}
       />
     );
   }
@@ -94,7 +99,7 @@ export default function ThemeBackground({
 
   if (PHOTO_THEMES.has(theme)) {
     return (
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+      <div aria-hidden="true" className={backgroundLayerClass(contained)}>
         <div
           className="theme-photo-bg"
           style={{ backgroundImage: `url(${neonVariantFile(neonVariant)})` }}
