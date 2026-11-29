@@ -37,6 +37,7 @@ import {
   writeSessionSortOrder,
 } from '../utils/utils';
 import { sortProjects } from '../utils/projectSort';
+import { onProjectSessionsRequest } from '../utils/openProjectSessions';
 import { useSidebarGroups } from '../groups/useSidebarGroups';
 
 type ArchivedSessionsApiPayload = {
@@ -172,6 +173,16 @@ export function useSidebarController({
       return new Set([selectedProjectId]);
     });
   }, [selectedProject?.projectId]);
+
+  // «Домой» на телефоне просит показать чаты проекта: раскрыть только его и
+  // подвести карточку к верху шторки (после того как список перерисовался).
+  useEffect(() => onProjectSessionsRequest((projectId) => {
+    setExpandedProjects((prev) => (prev.size === 1 && prev.has(projectId) ? prev : new Set([projectId])));
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      const card = document.querySelector(`.app-sidebar [data-sidebar-project="${CSS.escape(projectId)}"]`);
+      card?.scrollIntoView({ block: 'start' });
+    }));
+  }), []);
 
   useEffect(() => {
     if (projects.length > 0 && !isLoading) {

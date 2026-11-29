@@ -5,6 +5,7 @@ import type { Project } from '../../types/app';
 import { cn } from '../../lib/utils';
 import NeonTile from '../app-icon/neon/NeonTile';
 import SessionHubBar from '../session-hub/SessionHubBar';
+import { requestProjectSessions } from '../sidebar/utils/openProjectSessions';
 
 import HomeAllProjectsFolder from './HomeAllProjectsFolder';
 import HomeClockRow from './HomeClockRow';
@@ -84,6 +85,16 @@ export default function HomeLauncher({
   const query = isMobile ? navQuery ?? '' : ownQuery;
   const searchFocused = isMobile ? navSearchActive : ownSearchFocused;
   const [folderOpen, setFolderOpen] = useState(false);
+  // Телефон: тап по проекту открывает шторку с его чатами — выбрать нужный
+  // разговор, а не попасть в пустой новый чат (29.11). Компьютер — как было:
+  // список чатов там и так виден слева.
+  const openProject = (project: Project) => {
+    if (isMobile) {
+      requestProjectSessions(project.projectId);
+    } else {
+      onProjectSelect(project);
+    }
+  };
   const keyboardOpen = useKeyboardOpen();
 
   const searching = query.trim().length > 0;
@@ -166,7 +177,7 @@ export default function HomeLauncher({
               data-home-grid={`${layout.columns}x${layout.rows}`}
             >
               {shownProjects.map((project) => (
-                <HomeProjectTile key={project.projectId} project={project} menu={menu} onOpen={onProjectSelect} />
+                <HomeProjectTile key={project.projectId} project={project} menu={menu} onOpen={openProject} />
               ))}
               {!searching && (
                 <button
@@ -202,7 +213,7 @@ export default function HomeLauncher({
         <HomeAllProjectsFolder
           projects={projects}
           onClose={() => setFolderOpen(false)}
-          onProjectSelect={onProjectSelect}
+          onProjectSelect={openProject}
           onToggleStarProject={onToggleStarProject}
         />
       )}

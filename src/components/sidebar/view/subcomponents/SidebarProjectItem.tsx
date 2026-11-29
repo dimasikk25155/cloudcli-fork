@@ -177,7 +177,7 @@ export default function SidebarProjectItem({
   };
 
   return (
-    <div className={cn('md:space-y-1', isDeleting && 'opacity-50 pointer-events-none')}>
+    <div className={cn('md:space-y-1', isDeleting && 'opacity-50 pointer-events-none')} data-sidebar-project={project.projectId}>
       {/* An instance pinned to one folder (VITE_HIDE_PROJECTS) has nothing to
           pick between, so the folder header — rename, star, fold, switch —
           is dead weight. The project itself still exists and still owns the

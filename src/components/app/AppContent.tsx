@@ -21,6 +21,8 @@ import BottomBar from '../bottom-bar/BottomBar';
 import { pickNewChatProject, settingsTabForAttention } from '../bottom-bar/bottomBarModel';
 import { usePlannerAttention } from '../consigliere/usePlannerAttention';
 import ToolPanelsHost from '../tools/ToolPanelsHost';
+import { onProjectSessionsRequest } from '../sidebar/utils/openProjectSessions';
+
 import { computeKeyboardInsets } from './keyboard-insets';
 
 type RunningSessionApiItem = {
@@ -123,6 +125,10 @@ function AppContentInner() {
 
   // Шторка на телефоне во весь экран (29.11) — затемнения сбоку, по которому
   // её закрывали, больше нет; «Проекты» в нижней панели открывает и закрывает её.
+  // Тап по проекту на «Домой» (телефон) открывает шторку с его чатами;
+  // раскрывает проект сама шторка (useSidebarController).
+  useEffect(() => onProjectSessionsRequest(() => setSidebarOpen(true)), [setSidebarOpen]);
+
   const handleBarProjects = useCallback(() => setSidebarOpen((open) => !open), [setSidebarOpen]);
 
   const handleBarNewChat = useCallback(() => {
