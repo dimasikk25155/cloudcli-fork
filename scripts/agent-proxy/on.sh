@@ -32,7 +32,13 @@ nc -z 127.0.0.1 "$PORT" 2>/dev/null && say "канал поднят (127.0.0.1:$
 # Уже работает — не перезапускаем: обрыв роняет открытые вкладки Neo3.
 PUB_LABEL=com.dimasik.neo3-public-tunnel
 PUB_PLIST="$HOME/Library/LaunchAgents/$PUB_LABEL.plist"
-if ! cmp -s "$SRC/$PUB_LABEL.plist" "$PUB_PLIST" || ! launchctl print "gui/$(id -u)/$PUB_LABEL" >/dev/null 2>&1; then
+# С 29.11 туннель может стоять на общем запуске infra/tunnels (tunnel-run): тогда plist не
+# заменяем старой копией, только загружаем, если выгружен.
+if grep -q '/tunnel-run</string>' "$PUB_PLIST" 2>/dev/null; then
+  launchctl print "gui/$(id -u)/$PUB_LABEL" >/dev/null 2>&1 || {
+    launchctl bootstrap "gui/$(id -u)" "$PUB_PLIST" && say "туннель claude.neo3.ru запущен (tunnel-run)" \
+      || say "ВНИМАНИЕ: туннель claude.neo3.ru не запустился"; }
+elif ! cmp -s "$SRC/$PUB_LABEL.plist" "$PUB_PLIST" || ! launchctl print "gui/$(id -u)/$PUB_LABEL" >/dev/null 2>&1; then
   cp "$SRC/$PUB_LABEL.plist" "$PUB_PLIST.new" && mv "$PUB_PLIST.new" "$PUB_PLIST"
   launchctl bootout "gui/$(id -u)/$PUB_LABEL" 2>/dev/null
   launchctl bootstrap "gui/$(id -u)" "$PUB_PLIST" && say "туннель claude.neo3.ru запущен" \
