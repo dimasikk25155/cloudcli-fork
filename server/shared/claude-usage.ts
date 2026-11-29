@@ -4,6 +4,8 @@ import path from 'node:path';
 
 import spawn from 'cross-spawn';
 
+import { readClaudeApiAccess } from './claude-api-access.js';
+
 /**
  * Live subscription usage for the Claude account this host is logged into.
  *
@@ -157,6 +159,11 @@ export function resolveUsageGuardThreshold(): number {
  */
 export async function checkUsageGuard(): Promise<UsageGuardState> {
   const threshold = resolveUsageGuardThreshold();
+  // «Claude без подписки»: runs go out on an API key, the subscription window
+  // is not spent, so there is nothing to hold back.
+  if (readClaudeApiAccess()) {
+    return { blocked: false, pct: null, threshold, resetsAt: null };
+  }
   const usage = await getClaudeUsage();
   const pct = usage?.fiveHour?.utilization ?? null;
   return {

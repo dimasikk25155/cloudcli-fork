@@ -11,6 +11,8 @@ import type {
 export type AgentContext = {
   authStatus: AuthStatus;
   onLogin: () => void;
+  /** Перечитать статус входа (после «Claude без подписки»). */
+  onRefresh?: () => void;
 };
 
 export type AgentContextByProvider = Record<AgentProvider, AgentContext>;
@@ -19,6 +21,7 @@ export type ProviderAuthStatusByProvider = Record<AgentProvider, AuthStatus>;
 export type AgentsSettingsTabProps = {
   providerAuthStatus: ProviderAuthStatusByProvider;
   onProviderLogin: (provider: AgentProvider) => void;
+  onProviderAuthRefresh?: (provider: AgentProvider) => void;
   claudePermissions: ClaudePermissionsState;
   onClaudePermissionsChange: (value: ClaudePermissionsState) => void;
   cursorPermissions: CursorPermissionsState;

@@ -62,6 +62,7 @@ function Settings({ isOpen, onClose, projects = [], initialTab = 'agents' }: Set
     setCodexPermissionMode,
     providerAuthStatus,
     openLoginForProvider,
+    checkProviderAuthStatus,
     showLoginModal,
     setShowLoginModal,
     loginProvider,
@@ -236,6 +237,7 @@ function Settings({ isOpen, onClose, projects = [], initialTab = 'agents' }: Set
                 <AgentsSettingsTab
                   providerAuthStatus={providerAuthStatus}
                   onProviderLogin={openLoginForProvider}
+                  onProviderAuthRefresh={(provider) => { void checkProviderAuthStatus(provider); }}
                   claudePermissions={claudePermissions}
                   onClaudePermissionsChange={setClaudePermissions}
                   cursorPermissions={cursorPermissions}

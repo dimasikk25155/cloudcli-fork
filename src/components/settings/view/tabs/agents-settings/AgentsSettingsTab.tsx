@@ -12,6 +12,7 @@ import DefaultEngineSection from './sections/DefaultEngineSection';
 export default function AgentsSettingsTab({
   providerAuthStatus,
   onProviderLogin,
+  onProviderAuthRefresh,
   claudePermissions,
   onClaudePermissionsChange,
   cursorPermissions,
@@ -48,6 +49,7 @@ export default function AgentsSettingsTab({
     claude: {
       authStatus: providerAuthStatus.claude,
       onLogin: () => onProviderLogin('claude'),
+      onRefresh: () => onProviderAuthRefresh?.('claude'),
     },
     cursor: {
       authStatus: providerAuthStatus.cursor,
@@ -75,6 +77,7 @@ export default function AgentsSettingsTab({
     },
   }), [
     onProviderLogin,
+    onProviderAuthRefresh,
     providerAuthStatus.claude,
     providerAuthStatus.codex,
     providerAuthStatus.cursor,

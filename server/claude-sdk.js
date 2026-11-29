@@ -50,6 +50,7 @@ import { providerAuthService } from './modules/providers/services/provider-auth.
 import { createCompleteMessage, createNormalizedMessage } from './shared/utils.js';
 import { recordRunOutcome, buildRunInterruptedNotice, isTransientRunFailure } from './shared/run-outcomes.js';
 import { checkUsageGuard, buildUsageGuardNotice } from './shared/claude-usage.js';
+import { applyClaudeApiEnv, readClaudeApiAccess, resolveClaudeApiModel } from './shared/claude-api-access.js';
 import { isRelayNoteWrite } from './shared/relay-note-permission.js';
 import { getContextWindow } from './shared/token-pricing.js';
 
@@ -537,6 +538,21 @@ function mapCliOptionsToSDK(options = {}) {
     // Neither gateway understands Anthropic's effort vocabulary, and an
     // unknown level is a hard error — same reasoning as the Ollama branch.
     delete sdkOptions.effort;
+  }
+
+  // «Claude без подписки» (server/shared/claude-api-access.ts): the owner put
+  // an API key in place of a Claude login — OpenRouter or Anthropic directly.
+  // Only plain Claude models take this route; Kimi/local/BYO above already
+  // carry their own endpoint and key. Read on every run, so switching it on or
+  // off in Settings needs no restart. `options.claudeApiAccess` is a test seam.
+  const claudeApiAccess = !kimiModel && !localModel && !byoModel
+    ? (options.claudeApiAccess !== undefined ? options.claudeApiAccess : readClaudeApiAccess())
+    : null;
+  if (claudeApiAccess) {
+    if (typeof sdkOptions.model === 'string') {
+      sdkOptions.model = resolveClaudeApiModel(sdkOptions.model, claudeApiAccess);
+    }
+    sdkOptions.env = applyClaudeApiEnv(sdkOptions.env, claudeApiAccess);
   }
 
   sdkOptions.systemPrompt = {

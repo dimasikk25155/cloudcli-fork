@@ -6,10 +6,13 @@ import SessionProviderLogo from '../../../../../../llm-logo-provider/SessionProv
 import type { AgentProvider, AuthStatus } from '../../../../../types/types';
 import SettingsRow from '../../../../SettingsRow';
 
+import ClaudeApiAccessSection from './ClaudeApiAccessSection';
+
 type AccountContentProps = {
   agent: AgentProvider;
   authStatus: AuthStatus;
   onLogin: () => void;
+  onRefresh?: () => void;
 };
 
 type AgentVisualConfig = {
@@ -65,7 +68,7 @@ const agentConfig: Record<AgentProvider, AgentVisualConfig> = {
   },
 };
 
-export default function AccountContent({ agent, authStatus, onLogin }: AccountContentProps) {
+export default function AccountContent({ agent, authStatus, onLogin, onRefresh }: AccountContentProps) {
   const { t } = useTranslation('settings');
   const config = agentConfig[agent];
 
@@ -150,6 +153,8 @@ export default function AccountContent({ agent, authStatus, onLogin }: AccountCo
           )}
         </div>
       </div>
+
+      {agent === 'claude' && <ClaudeApiAccessSection onChanged={onRefresh} />}
     </div>
   );
 }

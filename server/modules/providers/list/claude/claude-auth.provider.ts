@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import spawn from 'cross-spawn';
 
+import { claudeApiAccessLabel, readClaudeApiAccess } from '@/shared/claude-api-access.js';
 import { resolveClaudeCodeExecutablePath } from '@/shared/claude-cli-path.js';
 import type { IProviderAuth } from '@/shared/interfaces.js';
 import type { ProviderAuthStatus } from '@/shared/types.js';
@@ -118,6 +119,13 @@ export class ClaudeProviderAuth implements IProviderAuth {
    */
   private async checkCredentials(): Promise<ClaudeCredentialsStatus> {
     const missingCredentialsError = 'Claude CLI is not authenticated. Run claude /login or configure ANTHROPIC_API_KEY.';
+
+    // «Claude без подписки»: Neo3 runs Claude on the key from Settings, ahead
+    // of any login — the same priority claude-sdk.js gives it.
+    const apiAccess = readClaudeApiAccess();
+    if (apiAccess) {
+      return { authenticated: true, email: claudeApiAccessLabel(apiAccess.provider), method: 'api_key' };
+    }
 
     if (process.env.ANTHROPIC_AUTH_TOKEN?.trim()) {
       return { authenticated: true, email: 'Auth Token', method: 'api_key' };
