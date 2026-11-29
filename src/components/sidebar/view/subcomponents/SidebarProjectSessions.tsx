@@ -170,7 +170,7 @@ export default function SidebarProjectSessions({
     : null;
 
   return (
-    <div className={HIDE_PROJECTS ? 'space-y-1' : 'ml-3 space-y-1 border-l border-border pl-3'}>
+    <div className={HIDE_PROJECTS ? 'space-y-1' : 'ml-1 space-y-1 border-l border-border pl-3 md:ml-3'}>
       <>
         <div className="px-3 pb-1 pt-1 md:hidden">
           <button

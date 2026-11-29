@@ -121,7 +121,9 @@ function AppContentInner() {
     goHome();
   }, [goHome, setSidebarOpen]);
 
-  const handleBarProjects = useCallback(() => setSidebarOpen(true), [setSidebarOpen]);
+  // Шторка на телефоне во весь экран (29.11) — затемнения сбоку, по которому
+  // её закрывали, больше нет; «Проекты» в нижней панели открывает и закрывает её.
+  const handleBarProjects = useCallback(() => setSidebarOpen((open) => !open), [setSidebarOpen]);
 
   const handleBarNewChat = useCallback(() => {
     const project = pickNewChatProject(projects);
@@ -338,9 +340,10 @@ function AppContentInner() {
             aria-label={t('versionUpdate.ariaLabels.closeSidebar')}
           />
           {/* Шторка лежит поверх «Домой»: плотный лист (.glass-dense), чтобы
-              значки под ней не читались и там, где размытия нет. */}
+              значки под ней не читались и там, где размытия нет. На телефоне —
+              во весь экран (29.11, Дима: названия чатов не читались). */}
           <div
-            className={`app-sidebar glass-sheet glass-dense relative h-full w-[85vw] max-w-sm transform border-y-0 border-l-0 transition-transform duration-150 ease-out motion-reduce:transition-none sm:w-80 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+            className={`app-sidebar glass-sheet glass-dense relative h-full w-full transform border-y-0 border-l-0 transition-transform duration-150 ease-out motion-reduce:transition-none sm:w-80 sm:max-w-sm ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'
               }`}
             onClick={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}

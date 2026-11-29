@@ -80,12 +80,13 @@ test('phone project card: 52 px neon icon and a 17 px name', () => {
   assert.match(phone, /<h3 class="[^"]*text-\[17px\][^"]*"[^>]*>claude agent<\/h3>/);
 });
 
-test('phone chat row: 16 px name and a taller card', () => {
+test('phone chat row: 15 px name, a taller card and narrow margins', () => {
   const html = render();
   const name = html.indexOf('Пункты под спойлер');
   const phone = html.slice(html.lastIndexOf('class="md:hidden"', name), name);
   assert.match(phone, /py-3/);
-  assert.match(phone, /text-base[^"]*">$/);
+  assert.match(phone, /ml-1\.5 mr-1 /);
+  assert.match(phone, /text-\[15px\][^"]*">$/);
 });
 
 test('the computer sidebar keeps its sizes: 28 px icon, 14 px names', () => {

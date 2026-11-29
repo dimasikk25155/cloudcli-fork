@@ -290,8 +290,9 @@ export default function SidebarSessionItem({
       <div className="md:hidden">
         <div
           className={cn(
-            // Phone rows a step larger than on a computer (23.11): 16 px name, taller card.
-            'px-2.5 py-3 mx-3 my-1 rounded-ui-md bg-card border active:scale-[0.98] transition-all duration-fast ease-ui relative',
+            // Phone rows: taller card (23.11); 15 px name and narrow margins (29.11)
+            // so a longer part of the chat name fits on a full-width drawer.
+            'px-2 py-3 ml-1.5 mr-1 my-1 rounded-ui-md bg-card border active:scale-[0.98] transition-all duration-fast ease-ui relative',
             isSelected ? 'bg-primary/5 border-primary/20' : '',
             !isSelected && isProcessing
               ? 'border-border/60 bg-muted/20'
@@ -352,7 +353,7 @@ export default function SidebarSessionItem({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <ProviderMark />
-                    <div className="min-w-0 flex-1 truncate text-base font-normal leading-snug text-foreground">{sessionView.sessionName}</div>
+                    <div className="min-w-0 flex-1 truncate text-[15px] font-normal leading-snug text-foreground">{sessionView.sessionName}</div>
                     {isProcessing ? (
                       <span className="ml-auto flex-shrink-0">
                         <Tooltip content={t('tooltips.processingSessionIndicator', 'Processing session')} position="top">
