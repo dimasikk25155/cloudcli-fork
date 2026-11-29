@@ -1,20 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- claude.neo3.ru: Cloudflare -> Caddy на сервере Мити -> 127.0.0.1:13005 -> этот туннель -> Neo3 на маке.
-     Отдельно от канала агентов: смена пути моста не роняет доступ к Neo3 с телефона. -->
+     Отдельно от канала агентов: смена пути моста не роняет доступ к Neo3 с телефона.
+     Скрипт сначала освобождает порт от зависшей сессии (29.11, смена роутера). -->
 <plist version="1.0"><dict>
   <key>Label</key><string>com.dimasik.neo3-public-tunnel</string>
   <key>ProgramArguments</key><array>
-    <string>/usr/bin/ssh</string>
-    <string>-N</string><string>-T</string>
-    <string>-o</string><string>BatchMode=yes</string>
-    <string>-o</string><string>ExitOnForwardFailure=yes</string>
-    <string>-o</string><string>ConnectTimeout=10</string>
-    <string>-o</string><string>ServerAliveInterval=15</string>
-    <string>-o</string><string>ServerAliveCountMax=3</string>
-    <string>-o</string><string>StrictHostKeyChecking=yes</string>
-    <string>-R</string><string>127.0.0.1:13005:100.96.100.39:3005</string>
-    <string>mitya-vps</string>
+    <string>/bin/sh</string>
+    <string>/Users/dimasik/.local/share/neo3-agent-proxy/public-tunnel.sh</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

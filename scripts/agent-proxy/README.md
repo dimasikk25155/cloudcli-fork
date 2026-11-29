@@ -20,6 +20,10 @@
   `NEO3_BRIDGE_VPS_PUBLIC=<IP>`. 16.11 бан VPS положил мост целиком — так больше не будет.
 - **claude.neo3.ru** — отдельный LaunchAgent `com.dimasik.neo3-public-tunnel`
   (`ssh -R 13005 → мак:3005` на сервер Мити, там Caddy). Смена пути агентов его не роняет.
+  Запуск — `public-tunnel.sh`: перед подъёмом убивает на сервере зависшую сессию, держащую 13005
+  (29.11 после смены роутера туннель падал по кругу «remote port forwarding failed»). Вторая
+  страховка — `ClientAliveInterval 15` у sshd Мити. Caddy на 3001 не переводить: там Neo3 Мити
+  с другой базой, логин Димы не подойдёт. Тест: `python3 test_public_tunnel.py`.
 - **Пульт** — `bridge.py` (status · json · auto · use mitya|vps · fix · on · off · help), один мозг для:
   окна `~/Applications/Пульт моста.app` (`build-switcher.sh`, ссылка на рабочем столе),
   иконки `~/Desktop/Починить мост.command` → `fix.sh`, модуля Neo3 `server/modules/bridge/`

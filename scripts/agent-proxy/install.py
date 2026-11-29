@@ -39,7 +39,7 @@ source = Path(__file__).resolve().parent
 # Mac (since 2026-11-10): agents reach the bridge over tunnel.sh (paths in routes.sh,
 # control in bridge.py; routes.local and mode are never overwritten). switch.py and
 # transport.py also drive the macOS system proxy, so they are never installed there.
-support = ('run.sh', 'install.py', 'doctor.py', 'tunnel.sh', 'routes.sh', 'bridge.py', 'HELP.txt') if mac else (
+support = ('run.sh', 'install.py', 'doctor.py', 'tunnel.sh', 'routes.sh', 'public-tunnel.sh', 'bridge.py', 'HELP.txt') if mac else (
     'run.sh', 'install.py', 'doctor.py', 'switch.py', 'transport.py')
 for name in support:
     destination = prefix / name
