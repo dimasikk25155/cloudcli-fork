@@ -8,6 +8,9 @@ import { useModEnabled } from '../../../hooks/useModEnabled';
 import { useSidebarGroupsSync } from '../groups/useSidebarGroups';
 import { useSidebarController } from '../hooks/useSidebarController';
 import { useSidebarAutoHideControl } from '../hooks/useSidebarAutoHide';
+import { SessionMoveContext } from '../sessionMove/SessionMoveContext';
+import { SessionMoveLayer } from '../sessionMove/SessionMoveLayer';
+import { useSessionMoveController } from '../sessionMove/useSessionMoveController';
 import { usePaletteOps } from '../../../contexts/PaletteOpsContext';
 import { settingsTabForAttention } from '../../bottom-bar/bottomBarModel';
 import { usePlannerAttention } from '../../consigliere/usePlannerAttention';
@@ -139,6 +142,9 @@ function Sidebar({
     onSearchFilterChange: onNavSearchFilterChange,
   });
 
+  // «Перенести в проект»: чат тянут на другой проект или в зону нового.
+  const sessionMove = useSessionMoveController(projects, refreshProjects);
+
   // The red counter on «Настройки» is «Канцелярия», which lives in the
   // «Инструменты» tab: with it Settings open right there.
   const { items: plannerAttention } = usePlannerAttention();
@@ -266,7 +272,15 @@ function Sidebar({
   };
 
   return (
-    <>
+    <SessionMoveContext.Provider value={sessionMove.control}>
+        <SessionMoveLayer
+          toast={sessionMove.toast}
+          onDismissToast={sessionMove.dismissToast}
+          prompt={sessionMove.prompt}
+          busy={sessionMove.busy}
+          onCancel={sessionMove.cancelPrompt}
+          onCreate={(name) => { void sessionMove.createAndMove(name); }}
+        />
         <SidebarModals
           projects={projects}
         showSettings={showSettings}
@@ -350,7 +364,7 @@ function Sidebar({
         </>
       )}
 
-    </>
+    </SessionMoveContext.Provider>
   );
 }
 

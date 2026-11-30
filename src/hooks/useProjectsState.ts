@@ -284,6 +284,22 @@ const projectFromRegistration = (project: Project): Project => ({
   sessionMeta: project.sessionMeta ?? { hasMore: false, total: countLoadedProjectSessions(project) },
 });
 
+/** Чат перенесли в `keepProjectId`: убрать его из всех остальных проектов. */
+const withoutSessionOutside = (projects: Project[], sessionId: string, keepProjectId: string): Project[] => {
+  let changed = false;
+  const next = projects.map((project) => {
+    if (project.projectId === keepProjectId) {
+      return project;
+    }
+    const updated = removeSessionFromProject(project, sessionId);
+    if (updated !== project) {
+      changed = true;
+    }
+    return updated;
+  });
+  return changed ? next : projects;
+};
+
 const removeSessionFromProject = (project: Project, sessionIdToDelete: string): Project => {
   const sessions = project.sessions ?? [];
   const nextSessions = sessions.filter((session) => session.id !== sessionIdToDelete);
@@ -553,8 +569,13 @@ export function useProjectsState({
         setExternalMessageUpdate((prev) => prev + 1);
       }
 
-      setProjects((previousProjects) => {
+      setProjects((currentProjects) => {
         const targetProjectId = upsert.project?.projectId;
+        // «Перенести в проект»: чат пришёл с другим проектом — из прежнего
+        // он уходит (на этой вкладке и на других устройствах).
+        const previousProjects = targetProjectId
+          ? withoutSessionOutside(currentProjects, upsert.sessionId, targetProjectId)
+          : currentProjects;
         const existingProject = previousProjects.find((project) =>
           targetProjectId ? project.projectId === targetProjectId : getProjectSessions(project).some((session) => session.id === upsert.sessionId),
         );
@@ -593,6 +614,12 @@ export function useProjectsState({
       setSelectedProject((previousProject) => {
         if (!previousProject) {
           return previousProject;
+        }
+        if (upsert.project && previousProject.projectId !== upsert.project.projectId) {
+          const without = removeSessionFromProject(previousProject, upsert.sessionId);
+          if (without !== previousProject) {
+            return without;
+          }
         }
         const matches = upsert.project
           ? previousProject.projectId === upsert.project.projectId

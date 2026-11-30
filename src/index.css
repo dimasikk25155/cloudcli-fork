@@ -3513,3 +3513,19 @@ html:not(.dark) .neo3-squircle {
     transition: none;
   }
 }
+
+/* «Перенести в проект» (sessionMove, 30.11): проект, над которым несут чат,
+   подсвечен рамкой акцента; атрибут ставит useSessionReorderDrag прямо на
+   элементе, без перерисовки списка. Зона «В новый проект» горит, когда чат
+   над ней. */
+[data-sidebar-project][data-session-drop-target] {
+  border-radius: 0.75rem;
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: -2px;
+  background-color: hsl(var(--primary) / 0.1);
+}
+.session-move-new-zone[data-session-drop-target] {
+  border-style: solid;
+  background-color: hsl(var(--primary) / 0.18);
+  transform: scale(1.02);
+}

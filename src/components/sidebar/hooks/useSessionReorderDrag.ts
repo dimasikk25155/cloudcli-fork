@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 
+import { DROP_TARGET_ATTR, resolveMoveTarget } from '../sessionMove/sessionMoveModel';
+
 // Touch has to distinguish "scrolling the sidebar" from "grabbing a card", so a
 // drag starts only after a press-and-hold. A mouse has no such ambiguity: press
 // and move a few pixels is enough.
@@ -19,6 +21,11 @@ export type SessionDragState = {
   insertionIndex: number;
   /** Vertical shift applied to the carried card, in pixels. */
   offsetY: number;
+  /**
+   * «Перенести в проект»: под пальцем карточка ДРУГОГО проекта (его id) или
+   * зона нового проекта (NEW_PROJECT_TARGET). Null — обычная перестановка.
+   */
+  moveTarget: string | null;
 };
 
 type PointerSession = {
@@ -55,6 +62,12 @@ type UseSessionReorderDragArgs = {
   /** Called with the full reordered list once a card is dropped. */
   onReorder: (orderedSessionIds: string[]) => void;
   disabled?: boolean;
+  /** Проект списка: над ним самим отпускание — перестановка, не перенос. */
+  projectId?: string;
+  /** Отпустили над другим проектом / зоной нового — перенос (без него — только перестановка). */
+  onMoveToProject?: (sessionId: string, targetId: string) => void;
+  /** Начали/закончили нести чат (показать зону «＋ В новый проект»). */
+  onDragActiveChange?: (active: boolean) => void;
 };
 
 /**
@@ -66,7 +79,14 @@ type UseSessionReorderDragArgs = {
  * landing slot. Measuring the rows once at drag start keeps the target
  * calculation stable even though the carried card moves under the cursor.
  */
-export function useSessionReorderDrag({ sessionIds, onReorder, disabled = false }: UseSessionReorderDragArgs) {
+export function useSessionReorderDrag({
+  sessionIds,
+  onReorder,
+  disabled = false,
+  projectId = '',
+  onMoveToProject,
+  onDragActiveChange,
+}: UseSessionReorderDragArgs) {
   const [drag, setDrag] = useState<SessionDragState | null>(null);
   const pointerRef = useRef<PointerSession | null>(null);
   const rowCentersRef = useRef<number[]>([]);
@@ -75,8 +95,26 @@ export function useSessionReorderDrag({ sessionIds, onReorder, disabled = false 
   const suppressClickRef = useRef(false);
   const sessionIdsRef = useRef(sessionIds);
   const dragRef = useRef<SessionDragState | null>(null);
+  // Подсвеченная цель переноса — атрибутом прямо на элементе: перерисовывать
+  // весь список проектов на каждое движение пальца незачем.
+  const highlightedRef = useRef<Element | null>(null);
+  const moveRef = useRef({ projectId, onMoveToProject, onDragActiveChange });
 
   sessionIdsRef.current = sessionIds;
+  moveRef.current = { projectId, onMoveToProject, onDragActiveChange };
+
+  const setHighlight = useCallback((element: Element | null) => {
+    if (highlightedRef.current === element) return;
+    highlightedRef.current?.removeAttribute(DROP_TARGET_ATTR);
+    element?.setAttribute(DROP_TARGET_ATTR, '');
+    highlightedRef.current = element;
+  }, []);
+
+  /** Цель переноса под точкой, если перенос включён. */
+  const findMoveTarget = useCallback((clientX: number, clientY: number, carried: HTMLElement) => {
+    if (!moveRef.current.onMoveToProject || typeof document.elementsFromPoint !== 'function') return null;
+    return resolveMoveTarget(document.elementsFromPoint(clientX, clientY), carried, moveRef.current.projectId);
+  }, []);
 
   const clearLongPressTimer = useCallback(() => {
     if (longPressTimerRef.current) {
@@ -144,9 +182,11 @@ export function useSessionReorderDrag({ sessionIds, onReorder, disabled = false 
       fromIndex: pointerSession.index,
       insertionIndex: pointerSession.index,
       offsetY: clientY - pointerSession.startY,
+      moveTarget: null,
     };
     dragRef.current = nextDrag;
     setDrag(nextDrag);
+    moveRef.current.onDragActiveChange?.(true);
   }, []);
 
   const finishDrag = useCallback(
@@ -168,10 +208,12 @@ export function useSessionReorderDrag({ sessionIds, onReorder, disabled = false 
       pointerRef.current = null;
       dragRef.current = null;
       setDrag(null);
+      setHighlight(null);
 
       if (!currentDrag) {
         return;
       }
+      moveRef.current.onDragActiveChange?.(false);
 
       // A finished drag must not also open the session it was carrying.
       suppressClickRef.current = true;
@@ -183,6 +225,11 @@ export function useSessionReorderDrag({ sessionIds, onReorder, disabled = false 
         return;
       }
 
+      if (currentDrag.moveTarget && moveRef.current.onMoveToProject) {
+        moveRef.current.onMoveToProject(currentDrag.sessionId, currentDrag.moveTarget);
+        return;
+      }
+
       const { fromIndex, insertionIndex } = currentDrag;
       const toIndex = insertionIndex > fromIndex ? insertionIndex - 1 : insertionIndex;
       if (toIndex === fromIndex) {
@@ -191,7 +238,7 @@ export function useSessionReorderDrag({ sessionIds, onReorder, disabled = false 
 
       onReorder(moveItem(sessionIdsRef.current, fromIndex, toIndex));
     },
-    [clearLongPressTimer, onReorder, stopAutoScroll],
+    [clearLongPressTimer, onReorder, setHighlight, stopAutoScroll],
   );
 
   const startAutoScroll = useCallback((clientY: number) => {
@@ -255,10 +302,13 @@ export function useSessionReorderDrag({ sessionIds, onReorder, disabled = false 
       }
 
       event.preventDefault();
+      const target = findMoveTarget(event.clientX, event.clientY, pointerSession.element);
+      setHighlight(target?.element ?? null);
       updateDrag((previous) => ({
         ...previous,
         offsetY: event.clientY - pointerSession.startY,
         insertionIndex: computeInsertionIndex(event.clientY),
+        moveTarget: target?.id ?? null,
       }));
       startAutoScroll(event.clientY);
     };
@@ -287,18 +337,21 @@ export function useSessionReorderDrag({ sessionIds, onReorder, disabled = false 
       window.removeEventListener('pointerup', handleUp);
       window.removeEventListener('pointercancel', handleUp);
     };
-  }, [beginDrag, clearLongPressTimer, computeInsertionIndex, finishDrag, startAutoScroll, updateDrag]);
+  }, [beginDrag, clearLongPressTimer, computeInsertionIndex, findMoveTarget, finishDrag, setHighlight, startAutoScroll, updateDrag]);
 
   useEffect(() => {
     return () => {
       clearLongPressTimer();
       stopAutoScroll();
+      highlightedRef.current?.removeAttribute(DROP_TARGET_ATTR);
+      if (dragRef.current) moveRef.current.onDragActiveChange?.(false);
     };
   }, [clearLongPressTimer, stopAutoScroll]);
 
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLElement>, index: number, sessionId: string) => {
-      if (disabled || sessionIdsRef.current.length < 2) {
+      // Один чат в проекте переставлять некуда — но перенести его можно.
+      if (disabled || (sessionIdsRef.current.length < 2 && !moveRef.current.onMoveToProject)) {
         return;
       }
 

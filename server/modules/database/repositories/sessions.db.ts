@@ -255,6 +255,23 @@ export const sessionsDb = {
     ).run(at, sessionId);
   },
 
+  /**
+   * «Перенести чат в другой проект» (session-move): новая папка проекта и
+   * новое место переписки на диске. Строка проекта создаётся, если её нет
+   * (внешний ключ). Сторож диска потом прочтёт тот же cwd из переписки —
+   * файлы переписаны до вызова, поэтому он подтвердит, а не откатит.
+   */
+  moveSessionToProject(sessionId: string, projectPath: string, jsonlPath: string | null): void {
+    const db = getConnection();
+    const normalizedProjectPath = canonicalizeProjectPath(projectPath);
+    projectsDb.createProjectPath(normalizedProjectPath);
+    db.prepare(
+      `UPDATE sessions
+       SET project_path = ?, jsonl_path = ?
+       WHERE session_id = ?`
+    ).run(normalizedProjectPath, jsonlPath, sessionId);
+  },
+
   getSessionById(sessionId: string): SessionRow | null {
     const db = getConnection();
     const row = db

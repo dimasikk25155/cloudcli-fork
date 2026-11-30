@@ -160,7 +160,7 @@ describe('реестр тем', () => {
     assert.match(backgroundSource, /neonVariantFile\(neonVariant\)/, 'фото «Неона» берётся по варианту');
     assert.match(backgroundSource, /isVideoTheme\(theme\)/);
     // Условие фона больше не знает убранной тёмной «Claude».
-    const gate = appContentSource.match(/\{\(([^\n]*?customBackgroundUrl)\) && \(/);
+    const gate = appContentSource.match(/const themeBackground = \(([^\n]*?customBackgroundUrl)\) \? \(/);
     assert.ok(gate, 'не нашёл условие фона в AppContent');
     assert.doesNotMatch(gate[1], /'claude'/);
   });
@@ -207,7 +207,7 @@ describe('реестр тем', () => {
     assert.ok(flat, 'не нашёл FLAT_THEMES');
     assert.match(flat[1], /'claudeLight'/, 'claudeLight должна быть плоской: без картинки и шейдера');
     // Плоская тема без картинки: фон-компонент для неё не рендерится вовсе.
-    const gate = appContentSource.match(/\{\(([^\n]*?customBackgroundUrl)\) && \(/);
+    const gate = appContentSource.match(/const themeBackground = \(([^\n]*?customBackgroundUrl)\) \? \(/);
     assert.ok(gate, 'не нашёл условие фона в AppContent');
     assert.match(gate[1], /'claudeLight'/);
   });

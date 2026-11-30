@@ -104,6 +104,7 @@ import secretsStashRoutes from './modules/secrets-stash/secrets-stash.routes.js'
 import claudeApiAccessRoutes from './modules/claude-api-access/claude-api-access.routes.js';
 import { secretRequestsRoutes } from './modules/secret-requests/index.js';
 import { sessionLinksRoutes, btwService } from './modules/session-links/index.js';
+import { createSessionMoveRoutes, sessionMoveService } from './modules/session-move/index.js';
 import { codeStatusRoutes } from './modules/code-status/index.js';
 // «Рабочий стол» (сборка 04.11.2026): модули смонтированы здесь один раз,
 // их роуты наполняют свои таски без правки этого файла.
@@ -423,6 +424,8 @@ app.use('/api/claude-api-access', authenticateToken, requireAdmin, claudeApiAcce
 // «Запрос ключа»: an agent asks for a key by name, Dima answers in «Ждут тебя» (admin only).
 app.use('/api/secret-requests', authenticateToken, requireAdmin, secretRequestsRoutes);
 // Reply chips over the composer: local model, best effort, cached per reply.
+// «Перенести в проект» (перетаскивание чата на другой проект в сайдбаре).
+app.use('/api/session-move', authenticateToken, createSessionMoveRoutes(sessionMoveService));
 app.use('/api/sessions', authenticateToken, sessionLinksRoutes);
 // Relay: checks the handoff note an agent wrote before a continuation chat is opened.
 app.use('/api/sessions', authenticateToken, relayRoutes);

@@ -14,6 +14,7 @@ import { pinnedFirst } from '../../groups/groupsModel';
 import { sidebarGroupsStore, useSidebarGroups } from '../../groups/useSidebarGroups';
 import { useModEnabled } from '../../../../hooks/useModEnabled';
 import { HIDE_PROJECTS } from '../../../../utils/instanceConfig';
+import { useSessionMoveControl } from '../../sessionMove/SessionMoveContext';
 
 import SidebarSessionItem from './SidebarSessionItem';
 
@@ -154,9 +155,16 @@ export default function SidebarProjectSessions({
       : { rows: allRows, hiddenCount: 0 }),
     [allRows, previewLimit, sessionPreviewKeepIds],
   );
+  // «Перенести в проект»: отпустить чат над другим проектом или зоной нового.
+  const sessionMove = useSessionMoveControl();
   const { drag, handlePointerDown, shouldSuppressClick } = useSessionReorderDrag({
     sessionIds: rows.map((row) => String(row.session.id)),
     onReorder: (orderedSessionIds) => onReorderSessions(project.projectId, orderedSessionIds),
+    projectId: project.projectId,
+    onMoveToProject: sessionMove.enabled
+      ? (sessionId, targetId) => sessionMove.drop(sessionId, project, targetId)
+      : undefined,
+    onDragActiveChange: sessionMove.enabled ? sessionMove.setDragging : undefined,
   });
 
   if (!isExpanded) {
@@ -165,7 +173,7 @@ export default function SidebarProjectSessions({
 
   const hasSessions = sessions.length > 0;
   // Hide the drop line while the card hovers over the gap it already occupies.
-  const dropIndex = drag && drag.insertionIndex !== drag.fromIndex && drag.insertionIndex !== drag.fromIndex + 1
+  const dropIndex = drag && !drag.moveTarget && drag.insertionIndex !== drag.fromIndex && drag.insertionIndex !== drag.fromIndex + 1
     ? drag.insertionIndex
     : null;
 

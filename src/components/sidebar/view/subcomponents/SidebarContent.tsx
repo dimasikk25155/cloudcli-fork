@@ -9,6 +9,7 @@ import type { ReleaseInfo } from '../../../../types/sharedTypes';
 import type { ArchivedProjectListItem, ArchivedSessionListItem, ProjectSortOrder, SessionSortOrder, SidebarSearchMode } from '../../types/types';
 import SessionProviderLogo from '../../../llm-logo-provider/SessionProviderLogo';
 import { getAllSessions } from '../../utils/utils';
+import { SessionMoveNewProjectZone } from '../../sessionMove/SessionMoveLayer';
 
 import SidebarFooter from './SidebarFooter';
 import SidebarHeader from './SidebarHeader';
@@ -182,6 +183,7 @@ export default function SidebarContent({
       {!isMobile && (
         <SidebarResizeHandle targetRef={rootRef} width={sidebarWidth} onCommit={commitWidth} />
       )}
+      <SessionMoveNewProjectZone />
       <SidebarHeader
         isPWA={isPWA}
         isMobile={isMobile}
