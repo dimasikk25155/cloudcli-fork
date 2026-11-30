@@ -7,6 +7,7 @@ import { useUiPreferences } from '../../../hooks/useUiPreferences';
 import { useModEnabled } from '../../../hooks/useModEnabled';
 import { useSidebarGroupsSync } from '../groups/useSidebarGroups';
 import { useSidebarController } from '../hooks/useSidebarController';
+import { useSidebarAutoHideControl } from '../hooks/useSidebarAutoHide';
 import { usePaletteOps } from '../../../contexts/PaletteOpsContext';
 import { settingsTabForAttention } from '../../bottom-bar/bottomBarModel';
 import { usePlannerAttention } from '../../consigliere/usePlannerAttention';
@@ -52,6 +53,8 @@ function Sidebar({
   );
   const { preferences, setPreference } = useUiPreferences();
   const { sidebarVisible } = preferences;
+  // Автоскрытие: панель прячется целиком, узкая полоса «свёрнуто» не нужна.
+  const autoHide = useSidebarAutoHideControl();
   const paletteOps = usePaletteOps();
   useSidebarGroupsSync();
 
@@ -285,7 +288,7 @@ function Sidebar({
         <AttentionHub onClose={() => setAttentionHubOpen(false)} onOpenSession={openAttentionSession} />
       )}
 
-      {isSidebarCollapsed ? (
+      {isSidebarCollapsed && !autoHide.active ? (
         <SidebarCollapsed
           onExpand={handleExpandSidebar}
           onShowSettings={showSettingsFromSidebar}

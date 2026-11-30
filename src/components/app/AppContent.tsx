@@ -22,6 +22,7 @@ import { pickNewChatProject, settingsTabForAttention } from '../bottom-bar/botto
 import { usePlannerAttention } from '../consigliere/usePlannerAttention';
 import ToolPanelsHost from '../tools/ToolPanelsHost';
 import { onProjectSessionsRequest } from '../sidebar/utils/openProjectSessions';
+import { SidebarAutoHideContext, useSidebarAutoHide } from '../sidebar/hooks/useSidebarAutoHide';
 
 import { computeKeyboardInsets } from './keyboard-insets';
 
@@ -64,6 +65,8 @@ function AppContentInner() {
   const { sessionId } = useParams<{ sessionId?: string }>();
   const { t } = useTranslation('common');
   const { isMobile } = useDeviceSettings({ trackPWA: false });
+  // Панель проектов на компьютере прячется, пока курсор не у левого края.
+  const sidebarAutoHide = useSidebarAutoHide(isMobile);
   const { ws, sendMessage, subscribe } = useWebSocket();
   const { shaderEnabled, theme, playingVariant, customBackgroundUrl, cycleLiveWallpaper, liveWallpaperAuto } = useTheme();
 
@@ -321,9 +324,27 @@ function AppContentInner() {
   ) : null;
 
   return (
+    <SidebarAutoHideContext.Provider value={sidebarAutoHide.control}>
     <div className="app-shell fixed inset-0 flex">
       {isMobile && themeBackground}
-      {!isMobile ? (
+      {!isMobile && sidebarAutoHide.active ? (
+        <>
+          {/* Автоскрытие: панель всегда в DOM и выезжает поверх чата
+              transform'ом — колонка чата не перестраивается. Полоска у
+              левого края окна выдвигает её. */}
+          <div
+            aria-hidden="true"
+            className="sidebar-edge-trigger absolute inset-y-0 left-0 z-30 w-1"
+            {...sidebarAutoHide.edgeProps}
+          />
+          <div
+            {...sidebarAutoHide.panelProps}
+            className={`app-sidebar app-sidebar--peek absolute inset-y-0 left-0 z-40 h-full border-r border-border/50${sidebarAutoHide.open ? ' is-open' : ''}`}
+          >
+            <Sidebar {...sidebarSharedProps} onGoHome={goHome} />
+          </div>
+        </>
+      ) : !isMobile ? (
         <div className="app-sidebar relative z-10 h-full flex-shrink-0 border-r border-border/50">
           <Sidebar {...sidebarSharedProps} onGoHome={goHome} />
         </div>
@@ -367,7 +388,10 @@ function AppContentInner() {
         </div>
       )}
 
-      <div className="relative z-10 flex min-w-0 flex-1 flex-col">
+      <div
+        className="relative z-10 flex min-w-0 flex-1 flex-col"
+        {...(sidebarAutoHide.active ? sidebarAutoHide.columnProps : {})}
+      >
         {/* На компьютере фон вписан в углы области чата: колонка тянется при
             перетаскивании края панели — и фон вместе с ней. Панель слева стоит
             на материале темы и сквозь неё ничего не просвечивает (29.11). */}
@@ -437,5 +461,6 @@ function AppContentInner() {
         onShowTab={setActiveTab}
       />
     </div>
+    </SidebarAutoHideContext.Provider>
   );
 }

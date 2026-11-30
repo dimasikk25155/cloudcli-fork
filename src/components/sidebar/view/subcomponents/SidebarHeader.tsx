@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, ChevronLeft, FolderPlus, Home, Plus, RefreshCw, Search, X, PanelLeftClose } from 'lucide-react';
+import { Activity, ChevronLeft, FolderPlus, Home, Plus, RefreshCw, Search, X, PanelLeftClose, Pin } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { Button, Input } from '../../../../shared/view/ui';
@@ -9,6 +9,7 @@ import { HIDE_PROJECTS } from '../../../../utils/instanceConfig';
 import { cn } from '../../../../lib/utils';
 import type { ProjectSortOrder, SessionSortOrder, SidebarSearchMode } from '../../types/types';
 import AttentionHubButton from '../../../attention/view/AttentionHubButton';
+import { useSidebarAutoHideControl } from '../../hooks/useSidebarAutoHide';
 import Neo3Logo from '../../../branding/Neo3Logo';
 
 import ProjectSortToggle from './ProjectSortToggle';
@@ -80,6 +81,7 @@ export default function SidebarHeader({
   onSessionSortOrderChange,
   t,
 }: SidebarHeaderProps) {
+  const autoHide = useSidebarAutoHideControl();
   const showSearchTools = (projectsCount > 0 || runningSessionsCount > 0 || recentSessionsCount > 0 || archivedSessionsCount > 0 || isArchivedSessionsLoading) && !isLoading;
   const searchPlaceholder = searchMode === 'archived'
     ? t('search.archivedPlaceholder', 'Search archived sessions...')
@@ -220,11 +222,31 @@ export default function SidebarHeader({
                 <Plus className="h-3.5 w-3.5" />
               </Button>
             )}
+            {/* Булавка: закреплена — панель стоит как раньше; откреплена —
+                прячется и выезжает от левого края (useSidebarAutoHide). */}
+            {autoHide.available && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className={cn(
+                  'h-7 w-7 rounded-lg p-0 hover:bg-accent/80 hover:text-foreground',
+                  autoHide.enabled ? 'text-muted-foreground' : 'text-primary',
+                )}
+                onClick={() => autoHide.setEnabled(!autoHide.enabled)}
+                title={autoHide.enabled
+                  ? 'Закрепить панель'
+                  : 'Прятать панель — выезжает, когда курсор у левого края'}
+                aria-pressed={!autoHide.enabled}
+                data-sidebar-autohide-pin=""
+              >
+                <Pin className={cn('h-3.5 w-3.5', !autoHide.enabled && 'fill-current')} />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
               className="h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-accent/80 hover:text-foreground"
-              onClick={onCollapseSidebar}
+              onClick={autoHide.active ? autoHide.hideNow : onCollapseSidebar}
               title={t('tooltips.hideSidebar')}
             >
               <PanelLeftClose className="h-3.5 w-3.5" />

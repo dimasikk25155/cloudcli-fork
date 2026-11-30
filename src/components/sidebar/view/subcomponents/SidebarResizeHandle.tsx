@@ -57,6 +57,8 @@ export default function SidebarResizeHandle({ targetRef, width, onCommit }: Side
     const state = drag.current;
     drag.current = null;
     setDragging(false);
+    // Метка для автоскрытия (useSidebarAutoHide): пока тянут — не прятать.
+    delete document.documentElement.dataset.sidebarResizing;
     document.body.style.removeProperty('cursor');
     document.body.style.removeProperty('user-select');
     if (target && pointerId !== undefined && target.hasPointerCapture?.(pointerId)) {
@@ -67,6 +69,7 @@ export default function SidebarResizeHandle({ targetRef, width, onCommit }: Side
 
   // Перетаскивание оборвалось вместе с компонентом — вернуть курсор и выделение.
   useEffect(() => () => {
+    delete document.documentElement.dataset.sidebarResizing;
     document.body.style.removeProperty('cursor');
     document.body.style.removeProperty('user-select');
   }, []);
@@ -82,6 +85,7 @@ export default function SidebarResizeHandle({ targetRef, width, onCommit }: Side
     }
     event.preventDefault();
     setDragging(true);
+    document.documentElement.dataset.sidebarResizing = '1';
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
   };
