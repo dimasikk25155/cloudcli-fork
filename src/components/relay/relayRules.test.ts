@@ -3,72 +3,41 @@ import test from 'node:test';
 
 import { contextOccupancy, findHandoffAfterRequest, hasHumanMessageAfterRequest, isRelayRequestText, parseHandoffFile, relaySuggestion } from './relayRules.js';
 
-const HOUR = 60 * 60 * 1000;
-const NOW = Date.parse('2026-10-12T12:00:00.000Z');
-const ago = (hours: number) => new Date(NOW - hours * HOUR).toISOString();
-
-test('a young chat with little context shows no band', () => {
-  const verdict = relaySuggestion({ usedTokens: 100_000, contextWindow: 1_000_000, createdAt: ago(1), now: NOW });
+test('little context shows no band, however old the chat (age is not a reason)', () => {
+  const verdict = relaySuggestion({ usedTokens: 100_000, contextWindow: 1_000_000 });
   assert.deepEqual(verdict, { show: false, reason: null });
 });
 
 test('half of the model window shows the band for context', () => {
-  const at49 = relaySuggestion({ usedTokens: 98_000, contextWindow: 200_000, createdAt: ago(1), now: NOW });
+  const at49 = relaySuggestion({ usedTokens: 98_000, contextWindow: 200_000 });
   assert.equal(at49.show, false);
-  const at50 = relaySuggestion({ usedTokens: 100_000, contextWindow: 200_000, createdAt: ago(1), now: NOW });
+  const at50 = relaySuggestion({ usedTokens: 100_000, contextWindow: 200_000 });
   assert.deepEqual(at50, { show: true, reason: 'context' });
 });
 
 test('400K tokens show the band even below half of a 1M window', () => {
-  const below = relaySuggestion({ usedTokens: 399_999, contextWindow: 1_000_000, createdAt: ago(1), now: NOW });
+  const below = relaySuggestion({ usedTokens: 399_999, contextWindow: 1_000_000 });
   assert.equal(below.show, false);
-  const at = relaySuggestion({ usedTokens: 400_000, contextWindow: 1_000_000, createdAt: ago(1), now: NOW });
+  const at = relaySuggestion({ usedTokens: 400_000, contextWindow: 1_000_000 });
   assert.deepEqual(at, { show: true, reason: 'context' });
 });
 
 test('400K tokens count even when the model window is unknown', () => {
-  const verdict = relaySuggestion({ usedTokens: 450_000, contextWindow: null, createdAt: ago(1), now: NOW });
+  const verdict = relaySuggestion({ usedTokens: 450_000, contextWindow: null });
   assert.deepEqual(verdict, { show: true, reason: 'context' });
 });
 
-test('a chat older than 12 hours shows the band for age', () => {
-  const young = relaySuggestion({ usedTokens: 0, contextWindow: 1_000_000, createdAt: ago(11.9), now: NOW });
-  assert.equal(young.show, false);
-  const old = relaySuggestion({ usedTokens: 0, contextWindow: 1_000_000, createdAt: ago(12), now: NOW });
-  assert.deepEqual(old, { show: true, reason: 'age' });
-});
-
-test('unknown usage and age never show the band', () => {
-  const verdict = relaySuggestion({ usedTokens: null, contextWindow: null, createdAt: null, now: NOW });
+test('unknown usage never shows the band', () => {
+  const verdict = relaySuggestion({ usedTokens: null, contextWindow: null });
   assert.deepEqual(verdict, { show: false, reason: null });
 });
 
 test('"not now" at 55% hides the band until 65%', () => {
-  const dismissed = { contextPercent: 55, usedTokens: 110_000, ageHours: 1 };
-  const at64 = relaySuggestion({ usedTokens: 128_000, contextWindow: 200_000, createdAt: ago(2), now: NOW, dismissed });
+  const dismissed = { contextPercent: 55, usedTokens: 110_000 };
+  const at64 = relaySuggestion({ usedTokens: 128_000, contextWindow: 200_000, dismissed });
   assert.equal(at64.show, false);
-  const at65 = relaySuggestion({ usedTokens: 130_000, contextWindow: 200_000, createdAt: ago(2), now: NOW, dismissed });
+  const at65 = relaySuggestion({ usedTokens: 130_000, contextWindow: 200_000, dismissed });
   assert.deepEqual(at65, { show: true, reason: 'context' });
-});
-
-test('"not now" at 13 hours hides the band until 19 hours', () => {
-  const dismissed = { contextPercent: 5, usedTokens: 10_000, ageHours: 13 };
-  const at18 = relaySuggestion({ usedTokens: 10_000, contextWindow: 200_000, createdAt: ago(18.9), now: NOW, dismissed });
-  assert.equal(at18.show, false);
-  const at19 = relaySuggestion({ usedTokens: 10_000, contextWindow: 200_000, createdAt: ago(19), now: NOW, dismissed });
-  assert.deepEqual(at19, { show: true, reason: 'age' });
-});
-
-test('dismissing for age does not postpone the first context threshold', () => {
-  const dismissed = { contextPercent: 10, usedTokens: 20_000, ageHours: 13 };
-  const verdict = relaySuggestion({ usedTokens: 100_000, contextWindow: 200_000, createdAt: ago(14), now: NOW, dismissed });
-  assert.deepEqual(verdict, { show: true, reason: 'context' });
-});
-
-test('dismissing for context does not postpone the first age threshold', () => {
-  const dismissed = { contextPercent: 60, usedTokens: 120_000, ageHours: 2 };
-  const verdict = relaySuggestion({ usedTokens: 120_000, contextWindow: 200_000, createdAt: ago(12), now: NOW, dismissed });
-  assert.deepEqual(verdict, { show: true, reason: 'age' });
 });
 
 test('the handoff path is read from the HANDOFF_FILE line', () => {
@@ -106,14 +75,14 @@ test('markdown dressing around the line or the path is dropped', () => {
 test('the band reads the latest context occupancy, not the spend so far', () => {
   // A long chat: 900K tokens billed in total, but only 120K sit in the 1M window now.
   const usage = { used: 120_000, total: 1_000_000, inputTokens: 850_000, outputTokens: 50_000 };
-  const verdict = relaySuggestion({ usedTokens: contextOccupancy(usage), contextWindow: 1_000_000, createdAt: ago(1), now: NOW });
+  const verdict = relaySuggestion({ usedTokens: contextOccupancy(usage), contextWindow: 1_000_000 });
   assert.deepEqual(verdict, { show: false, reason: null });
 });
 
 test('the denominator is the model window, not a smaller runtime limit', () => {
   // 300K of a 1M model is 30%, even if the runtime reports a 400K session limit.
   const usage = { used: 300_000, total: 400_000 };
-  const verdict = relaySuggestion({ usedTokens: contextOccupancy(usage), contextWindow: 1_000_000, createdAt: ago(1), now: NOW });
+  const verdict = relaySuggestion({ usedTokens: contextOccupancy(usage), contextWindow: 1_000_000 });
   assert.equal(verdict.show, false);
 });
 
@@ -124,9 +93,9 @@ test('unknown occupancy is not mistaken for zero or for the spend', () => {
 });
 
 test('custom thresholds replace only what they name (the server live-check hook)', () => {
-  const thresholds = { contextPercent: 50, contextTokens: 3000, ageHours: 12 };
-  assert.deepEqual(relaySuggestion({ usedTokens: 3000, contextWindow: 1_000_000, createdAt: ago(1), now: NOW }, thresholds), { show: true, reason: 'context' });
-  assert.equal(relaySuggestion({ usedTokens: 2999, contextWindow: 1_000_000, createdAt: ago(1), now: NOW }, thresholds).show, false);
+  const thresholds = { contextPercent: 50, contextTokens: 3000 };
+  assert.deepEqual(relaySuggestion({ usedTokens: 3000, contextWindow: 1_000_000 }, thresholds), { show: true, reason: 'context' });
+  assert.equal(relaySuggestion({ usedTokens: 2999, contextWindow: 1_000_000 }, thresholds).show, false);
 });
 
 test('a relay request is recognised by its tagged first line, a mention is not', () => {

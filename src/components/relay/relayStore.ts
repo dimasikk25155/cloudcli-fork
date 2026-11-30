@@ -52,7 +52,7 @@ function readStoredDismissal(sessionId: string): RelayDismissal | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<RelayDismissal>;
     const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
-    return { contextPercent: num(parsed.contextPercent), usedTokens: num(parsed.usedTokens), ageHours: num(parsed.ageHours) };
+    return { contextPercent: num(parsed.contextPercent), usedTokens: num(parsed.usedTokens) };
   } catch {
     return null;
   }

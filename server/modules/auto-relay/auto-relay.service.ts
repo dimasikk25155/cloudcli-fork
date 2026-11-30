@@ -32,7 +32,7 @@ import {
   type AutoRelayState,
   type SessionAutoRelayRow,
 } from '@/modules/database/index.js';
-import { resolveRelayFile } from '@/modules/relay/relay-file.service.js';
+import { resolveRelayFile } from '@/modules/relay/index.js';
 import { assertCanLinkNewChild, linkSession } from '@/modules/session-links/index.js';
 import { isModOn as defaultIsModOn, modOffError, type IsModOn } from '@/shared/mods.js';
 import { canAccessSession, projectIdOfSession } from '@/shared/project-access.js';
@@ -174,7 +174,7 @@ export function thresholdsFromEnv(env: NodeJS.ProcessEnv = process.env): RelayTh
 }
 
 async function defaultFetchMessages(sessionId: string): Promise<ReplyTurnMessage[]> {
-  const { sessionsService } = await import('@/modules/providers/services/sessions.service.js');
+  const { sessionsService } = await import('@/modules/providers/index.js');
   const history = await sessionsService.fetchHistory(sessionId, { limit: 60, offset: 0 });
   return history.messages as ReplyTurnMessage[];
 }
@@ -192,7 +192,7 @@ async function defaultCheckClaudeLimit(): Promise<{ blocked: boolean; notice?: s
 async function defaultContextWindowOf(provider: string, model: string | null): Promise<number | null> {
   if (!model) return null;
   try {
-    const { providerModelsService } = await import('@/modules/providers/services/provider-models.service.js');
+    const { providerModelsService } = await import('@/modules/providers/index.js');
     const result = await providerModelsService.getProviderModels(provider as LLMProvider);
     const option = (result.models?.OPTIONS ?? []).find((entry: { value: string }) => entry.value === model) as
       | { contextWindow?: number }
@@ -240,7 +240,7 @@ function readBaseline(row: SessionAutoRelayRow | null): RelayDismissal | null {
   try {
     const parsed = JSON.parse(row.baseline_json) as Partial<RelayDismissal>;
     const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
-    const floor = { usedTokens: num(parsed.usedTokens), contextPercent: num(parsed.contextPercent), ageHours: num(parsed.ageHours) };
+    const floor = { usedTokens: num(parsed.usedTokens), contextPercent: num(parsed.contextPercent) };
     return floor.usedTokens === null ? null : floor;
   } catch {
     return null;
@@ -287,17 +287,17 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
       .catch((error: unknown) => console.error('[AutoRelay] push failed', { error: (error as Error)?.message }));
   });
   const broadcast = dependencies.broadcast ?? ((payload: Record<string, unknown>, projectId: string | null) => {
-    void import('@/modules/websocket/services/project-access.service.js')
+    void import('@/modules/websocket/index.js')
       .then(({ broadcastProjectEvent }) => broadcastProjectEvent(JSON.stringify(payload), projectId))
       .catch((error: unknown) => console.error('[AutoRelay] broadcast failed', { error: (error as Error)?.message }));
   });
   const broadcastUpsert = dependencies.broadcastUpsert ?? ((sessionId: string) => {
-    void import('@/modules/websocket/services/chat-run-registry.service.js')
+    void import('@/modules/websocket/index.js')
       .then(({ chatRunRegistry }) => chatRunRegistry.broadcastSessionUpsert(sessionId))
       .catch(() => {});
   });
   const markSeen = dependencies.markSeen ?? ((userId: number, sessionId: string) => {
-    void import('@/modules/session-attention/session-attention.service.js')
+    void import('@/modules/session-attention/index.js')
       .then(({ sessionAttention }) => sessionAttention.markSeen({ id: userId }, { sessionIds: [sessionId] }))
       .catch(() => {});
   });
@@ -309,7 +309,7 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
   } | null = null;
   const ensureRegistry = async (): Promise<void> => {
     if (registry || (dependencies.isProcessing && dependencies.usageOf)) return;
-    const { chatRunRegistry } = await import('@/modules/websocket/services/chat-run-registry.service.js');
+    const { chatRunRegistry } = await import('@/modules/websocket/index.js');
     registry = {
       isProcessing: (sessionId) => chatRunRegistry.isProcessing(sessionId),
       usageOf: (sessionId) => chatRunRegistry.lastContextUsage(sessionId),
@@ -474,8 +474,6 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
     const input = {
       usedTokens: usage.usedTokens,
       contextWindow: await contextWindowOf(session.provider, model),
-      createdAt: session.created_at ?? null,
-      now: now().getTime(),
     };
     // A continuation starts with the note already read: its first measures are
     // its floor, like «Не сейчас» — it moves only after growing past them
@@ -600,7 +598,7 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
     let childId: string;
     try {
       assertCanLinkNewChild({ parentSessionId: sessionId, relation: 'relay', projectPath: session.project_path, user });
-      const { sessionsService } = await import('@/modules/providers/services/sessions.service.js');
+      const { sessionsService } = await import('@/modules/providers/index.js');
       childId = sessionsService.createAppSession(session.provider as LLMProvider, session.project_path).sessionId;
     } catch (error) {
       fail(sessionId, row, `Новый чат не создать: ${error instanceof Error ? error.message : 'ошибка'}`);

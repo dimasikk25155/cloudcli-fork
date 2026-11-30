@@ -5,26 +5,19 @@
  * relay band (client) and the auto-relay (server) decide by the same rule.
  */
 
-const HOUR_MS = 60 * 60 * 1000;
-
 /** Context is "full enough" at this share of the selected model's window… */
 export const RELAY_CONTEXT_PERCENT = 50;
 /** …or at this many occupied tokens, whatever the window. */
 export const RELAY_CONTEXT_TOKENS = 400_000;
-/** A chat this old is offered a relay regardless of its context. */
-export const RELAY_AGE_HOURS = 12;
 /** "Not now" hides the band until the context grows by this many points… */
 export const RELAY_SNOOZE_PERCENT = 10;
-/** …(or this many tokens when the window is unknown)… */
+/** …(or this many tokens when the window is unknown). */
 export const RELAY_SNOOZE_TOKENS = 100_000;
-/** …or the chat ages this many more hours. */
-export const RELAY_SNOOZE_HOURS = 6;
 
 /** What the chat looked like when the user pressed "Не сейчас". */
 export type RelayDismissal = {
   contextPercent: number | null;
   usedTokens: number | null;
-  ageHours: number | null;
 };
 
 export type RelaySuggestionInput = {
@@ -32,25 +25,24 @@ export type RelaySuggestionInput = {
   usedTokens: number | null | undefined;
   /** Selected model's window (TokenUsageSummary's denominator); null = unknown. */
   contextWindow: number | null | undefined;
-  /** Session creation time (ISO / SQLite / ms); null = unknown. */
-  createdAt: string | number | null | undefined;
-  now: number;
   dismissed?: RelayDismissal | null;
 };
 
-export type RelayReason = 'context' | 'age';
+/**
+ * Only a full context moves a chat. The chat's age is not a reason (30.11,
+ * Dima): a small chat a day old is cheap to continue, and a move costs a turn.
+ */
+export type RelayReason = 'context';
 
-/** The three thresholds; the defaults are the constants above. */
+/** The thresholds; the defaults are the constants above. */
 export type RelayThresholds = {
   contextPercent: number;
   contextTokens: number;
-  ageHours: number;
 };
 
 export const DEFAULT_RELAY_THRESHOLDS: Readonly<RelayThresholds> = Object.freeze({
   contextPercent: RELAY_CONTEXT_PERCENT,
   contextTokens: RELAY_CONTEXT_TOKENS,
-  ageHours: RELAY_AGE_HOURS,
 });
 export type RelaySuggestionVerdict = { show: boolean; reason: RelayReason | null };
 
@@ -66,29 +58,13 @@ export function contextOccupancy(usage: Record<string, unknown> | null | undefin
   return finite(usage?.used);
 }
 
-/** Milliseconds since epoch for an ISO / SQLite ("YYYY-MM-DD HH:MM:SS", UTC) / numeric timestamp. */
-export function parseSessionTime(value: string | number | null | undefined): number | null {
-  if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (typeof value !== 'string' || !value.trim()) {
-    return null;
-  }
-  const trimmed = value.trim();
-  const sqlite = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(trimmed);
-  const parsed = Date.parse(sqlite ? `${trimmed.replace(' ', 'T')}Z` : trimmed);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 /** The numbers the rule compares; also what "Не сейчас" stores. */
 export function relayMeasures(input: Omit<RelaySuggestionInput, 'dismissed'>): RelayDismissal {
   const used = finite(input.usedTokens);
   const window = finite(input.contextWindow);
-  const created = parseSessionTime(input.createdAt);
   return {
     usedTokens: used,
     contextPercent: used !== null && window !== null && window > 0 ? (used / window) * 100 : null,
-    ageHours: created !== null ? Math.max(0, (input.now - created) / HOUR_MS) : null,
   };
 }
 
@@ -112,26 +88,10 @@ function contextDue(
   return true;
 }
 
-function ageDue(
-  measures: RelayDismissal,
-  dismissed: RelayDismissal | null | undefined,
-  thresholds: RelayThresholds,
-): boolean {
-  const { ageHours } = measures;
-  if (ageHours === null || ageHours < thresholds.ageHours) {
-    return false;
-  }
-  if (!dismissed || dismissed.ageHours === null) {
-    return true;
-  }
-  return ageHours >= dismissed.ageHours + RELAY_SNOOZE_HOURS;
-}
-
 /**
- * Shows the band when the context is ≥50% of the model window or ≥400K
- * tokens, or the chat is ≥12 h old. After "Не сейчас" each criterion comes
- * back only past its own next step (+10 points / +6 h from the dismissal),
- * so dismissing for age never postpones the first context threshold.
+ * Shows the band (and moves an auto-relay chat) when the context is ≥50% of
+ * the model window or ≥400K tokens. After "Не сейчас" it comes back only
+ * past the next step (+10 points / +100K tokens from the dismissal).
  * `thresholds` replaces the defaults (the server's live-check hook only).
  */
 export function relaySuggestion(
@@ -141,9 +101,6 @@ export function relaySuggestion(
   const measures = relayMeasures(input);
   if (contextDue(measures, input.dismissed, thresholds)) {
     return { show: true, reason: 'context' };
-  }
-  if (ageDue(measures, input.dismissed, thresholds)) {
-    return { show: true, reason: 'age' };
   }
   return { show: false, reason: null };
 }

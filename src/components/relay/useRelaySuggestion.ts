@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
 import type { SessionLinks } from '../../../shared/session-links';
 
@@ -14,7 +14,6 @@ import {
 
 export type RelaySession = {
   id: string | null;
-  createdAt?: string | number | null;
   links?: SessionLinks | null;
   /** Latest occupied context (same number TokenUsageSummary shows). */
   usedTokens: number | null;
@@ -44,8 +43,6 @@ export type RelaySuggestion = {
   reset: () => void;
 };
 
-const MINUTE_MS = 60_000;
-
 /**
  * The relay band's brain on the client: decides when the band shows
  * (relayRules) and asks the server to move the chat. The move itself —
@@ -65,27 +62,16 @@ export function useRelaySuggestion(session: RelaySession, deps: RelayChatDeps): 
     () => null,
   );
 
-  // Age crosses its threshold with no other change; re-check once a minute.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), MINUTE_MS);
-    return () => window.clearInterval(timer);
-  }, []);
-
   const verdict = useMemo(() => relaySuggestion({
     usedTokens: session.usedTokens,
     contextWindow: session.contextWindow,
-    createdAt: session.createdAt ?? null,
-    now,
     dismissed,
-  }), [session.usedTokens, session.contextWindow, session.createdAt, now, dismissed]);
+  }), [session.usedTokens, session.contextWindow, dismissed]);
 
   const measures = useMemo(() => relayMeasures({
     usedTokens: session.usedTokens,
     contextWindow: session.contextWindow,
-    createdAt: session.createdAt ?? null,
-    now,
-  }), [session.usedTokens, session.contextWindow, session.createdAt, now]);
+  }), [session.usedTokens, session.contextWindow]);
 
   const alreadyContinued = Boolean(session.links?.children?.some((child) => child.relation === 'relay'));
   const show = Boolean(sessionId)

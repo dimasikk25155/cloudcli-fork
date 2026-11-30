@@ -642,14 +642,13 @@ function ChatInterface({
   const relaySessionId = relayOn ? chipsSessionId : null;
   const autoRelay = useAutoRelay(relaySessionId, followMovedChat);
   // Relay (src/components/relay): the band offers «Перенести в новый чат» once
-  // the chat has grown or aged; the continuation keeps this chat's project,
+  // the context has grown; the continuation keeps this chat's project,
   // engine and model and is linked to it as `relay` (all on the server).
   const relayUsedTokens = contextOccupancy(tokenBudget);
   const relayContextWindow = composerModelOptions
     .find((option) => option.value === providerModels[provider])?.contextWindow ?? null;
   const relay = useRelaySuggestion({
     id: relaySessionId,
-    createdAt: selectedSession?.createdAt ?? selectedSession?.created_at ?? null,
     links: selectedSession?.links ?? null,
     usedTokens: relayUsedTokens,
     contextWindow: relayContextWindow,

@@ -16,18 +16,14 @@ type RelayBandProps = {
 };
 
 function headline(relay: RelaySuggestion): string {
-  if (relay.reason === 'context') {
-    return relay.contextPercent !== null
-      ? `Контекст занят на ${relay.contextPercent}% — чат начнёт тупить`
-      : 'Контекст сильно разросся — чат начнёт тупить';
-  }
-  return 'Чату больше 12 часов';
+  return relay.contextPercent !== null
+    ? `Контекст занят на ${relay.contextPercent}% — чат начнёт тупить`
+    : 'Контекст сильно разросся — чат начнёт тупить';
 }
 
-function AutoRelaySwitch({ checked, onChange, showLabel = true }: {
+function AutoRelaySwitch({ checked, onChange }: {
   checked: boolean;
   onChange: (value: boolean) => void;
-  showLabel?: boolean;
 }) {
   return (
     <button
@@ -39,7 +35,7 @@ function AutoRelaySwitch({ checked, onChange, showLabel = true }: {
       className="flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-testid="auto-relay-switch"
     >
-      {showLabel && <span>Авто-перенос</span>}
+      <span>Авто-перенос</span>
       <span
         aria-hidden
         className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${checked ? 'bg-primary' : 'bg-muted-foreground/30'}`}
@@ -78,7 +74,8 @@ function Shell({ busy, children, actions }: { busy: boolean; children: ReactNode
  * it: «Перенести в новый чат» / «Не сейчас» (or a refusal of the start), then
  * «Переношу…» while the server moves the chat, «Перенёс → Открыть» on an
  * already moved chat, or the failure told once. With the switch on and the
- * chat not grown yet: «Авто-перенос включён…».
+ * chat not grown yet: nothing — the switch lives in the quick settings
+ * («Этот чат»), a standing line over the composer only got in the way (30.11).
  */
 export default function RelayBand({ relay, autoRelay, onOpenChat }: RelayBandProps) {
   const auto = autoRelay?.status ?? null;
@@ -143,23 +140,7 @@ export default function RelayBand({ relay, autoRelay, onOpenChat }: RelayBandPro
   }
 
   if (!relay.show) {
-    if (autoMode !== 'armed') {
-      return null;
-    }
-    // Armed, chat not grown yet: one quiet line with the switch to turn it off.
-    return (
-      <div
-        className="glass-surface settings-content-enter mx-auto mb-2 flex max-w-[54.25rem] items-center gap-2.5 rounded-2xl border-primary/25 py-1 pl-3 pr-1.5"
-        data-testid="relay-band"
-        role="status"
-      >
-        <ArrowRightLeft aria-hidden className="h-4 w-4 shrink-0 text-primary/70" />
-        <p className="min-w-0 flex-1 text-xs leading-snug text-foreground" data-testid="auto-relay-armed">
-          Авто-перенос включён — перенесу сам, когда чат разрастётся
-        </p>
-        {autoRelay && auto && <AutoRelaySwitch checked={auto.enabled} onChange={autoRelay.setEnabled} showLabel={false} />}
-      </div>
-    );
+    return null;
   }
 
   if (phase === 'error') {

@@ -744,9 +744,9 @@ test('a user without access to the chat never triggers a move', async () => {
 });
 
 test('the live-check hook lowers only the token threshold, and only with a positive number', () => {
-  assert.deepEqual(thresholdsFromEnv({}), { contextPercent: 50, contextTokens: 400_000, ageHours: 12 });
-  assert.deepEqual(thresholdsFromEnv({ NEO3_AUTO_RELAY_TOKENS: '3000' }), { contextPercent: 50, contextTokens: 3000, ageHours: 12 });
-  assert.deepEqual(thresholdsFromEnv({ NEO3_AUTO_RELAY_TOKENS: 'abc' }), { contextPercent: 50, contextTokens: 400_000, ageHours: 12 });
+  assert.deepEqual(thresholdsFromEnv({}), { contextPercent: 50, contextTokens: 400_000 });
+  assert.deepEqual(thresholdsFromEnv({ NEO3_AUTO_RELAY_TOKENS: '3000' }), { contextPercent: 50, contextTokens: 3000 });
+  assert.deepEqual(thresholdsFromEnv({ NEO3_AUTO_RELAY_TOKENS: 'abc' }), { contextPercent: 50, contextTokens: 400_000 });
 });
 
 test('«Перенести» switched off: no auto move, «Перенести» refused with MOD_OFF, new chats do not get the switch', async () => {

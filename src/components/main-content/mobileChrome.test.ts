@@ -90,6 +90,7 @@ test('полосы над полем ввода и полоса веток — �
     assert.match(source, glass, `${file}: нет класса стекла`);
     assert.doesNotMatch(source, /backdrop-blur/, `${file}: своё размытие`);
   }
+  // Тихая строка «Авто-перенос включён» убрана 30.11 — у полосы один вид.
   const relay = read('../relay/RelayBand.tsx');
-  assert.equal(relay.match(/glass-surface[^"]*"\s+data-testid="relay-band"/g)?.length, 2, 'оба вида полосы переноса — стекло');
+  assert.equal(relay.match(/glass-surface[^"]*"\s+data-testid="relay-band"/g)?.length, 1, 'полоса переноса — стекло');
 });
