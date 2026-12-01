@@ -833,3 +833,100 @@ test('«Перенести» in a Codex chat keeps its plan+auto-run mode (full 
     assert.deepEqual(world.starts.at(-1)?.options, { model: 'gpt-5.5', permissionMode: 'planBypass' });
   });
 });
+
+// «Хэндофф»: the agent writes the note itself and calls workspace_action
+// relay.launch from inside its turn — no relay request is sent, the note is
+// checked at once and the continuation opens when that turn ends.
+
+test('the agent launches the move from its own turn: the continuation opens when the turn ends, with the note', async () => {
+  await withWorld(async (world) => {
+    rememberRunOptions(world.chatId, { model: 'opus[1m]', effort: 'high' });
+    world.running.add(world.chatId);
+    const note = await writeNote(world, '2026-12-01-handoff.md');
+
+    const launched = await world.service.launchFromAgent(world.chatId, world.member, 'docs/handoff/2026-12-01-handoff.md');
+    assert.equal(launched.file, note);
+    assert.match(launched.message, /откроется сам/);
+    assert.deepEqual(
+      { state: launched.status.state, manual: launched.status.manual, enabled: launched.status.enabled },
+      { state: 'collecting', manual: true, enabled: false },
+    );
+    assert.equal(world.starts.length, 0, 'no relay request goes into the chat');
+
+    // Still working, or paused on an approval mid-turn: nothing yet.
+    await world.service.handleAttentionChange({ sessionId: world.chatId, userId: world.member, state: 'working' });
+    world.attention.set(world.chatId, { state: 'waiting', reason: 'permission' });
+    await world.service.handleAttentionChange({ sessionId: world.chatId, userId: world.member, state: 'waiting', reason: 'permission' });
+    assert.equal(world.service.getStatus(world.chatId).state, 'collecting');
+
+    await world.service.handleAttentionChange(turnEnded(world, world.chatId));
+    const status = world.service.getStatus(world.chatId);
+    assert.equal(status.state, 'done');
+    const childId = status.childSessionId!;
+    assert.equal(sessionLinksDb.getRow(childId)?.relation, 'relay');
+    assert.equal(sessionsDb.getSessionById(childId)?.model, 'opus[1m]');
+    assert.equal(sessionsDb.getSessionById(childId)?.effort, 'high');
+    assert.deepEqual(
+      { sessionId: world.starts[0].sessionId, parent: world.starts[0].parentSessionId, content: world.starts[0].content },
+      { sessionId: childId, parent: world.chatId, content: `Прочитай ${note} и продолжай работу с того места` },
+    );
+    assert.equal(world.notices.length, 0, 'the open tab follows by itself');
+    assert.deepEqual(world.seen, [{ userId: world.member, sessionId: world.chatId }]);
+  });
+});
+
+test('a launch that ends the turn with a question still moves (the turn is over)', async () => {
+  await withWorld(async (world) => {
+    world.running.add(world.chatId);
+    await writeNote(world, 'q.md');
+    await world.service.launchFromAgent(world.chatId, world.member, 'docs/handoff/q.md');
+    await world.service.handleAttentionChange(turnEnded(world, world.chatId, 'waiting', 'question'));
+    assert.equal(world.service.getStatus(world.chatId).state, 'done');
+  });
+});
+
+test('the agent launch is refused before anything changes: bad note, stranger, mod off, limit, twice, already moved', async () => {
+  await withWorld(async (world) => {
+    world.running.add(world.chatId);
+    await assert.rejects(world.service.launchFromAgent(world.chatId, world.member, '../outside.md'), /«\.\.»/);
+    await assert.rejects(world.service.launchFromAgent(world.chatId, world.member, ''), /путь/);
+    await writeNote(world, 'ok.md');
+    await assert.rejects(world.service.launchFromAgent(world.chatId, world.outsider, 'docs/handoff/ok.md'), /Нет доступа/);
+    world.modsOff.add('modRelay');
+    await assert.rejects(world.service.launchFromAgent(world.chatId, world.member, 'docs/handoff/ok.md'), (error: Error & { code?: string }) => error.code === 'MOD_OFF');
+    world.modsOff.delete('modRelay');
+    world.limit.blocked = true;
+    await assert.rejects(world.service.launchFromAgent(world.chatId, world.member, 'docs/handoff/ok.md'), /лимит/);
+    world.limit.blocked = false;
+    assert.equal(world.service.getStatus(world.chatId).state, null);
+
+    await world.service.launchFromAgent(world.chatId, world.member, 'docs/handoff/ok.md');
+    await assert.rejects(world.service.launchFromAgent(world.chatId, world.member, 'docs/handoff/ok.md'), /уже идёт/);
+    await world.service.handleAttentionChange(turnEnded(world, world.chatId));
+    assert.equal(world.service.getStatus(world.chatId).state, 'done');
+    await assert.rejects(world.service.launchFromAgent(world.chatId, world.member, 'docs/handoff/ok.md'), /уже перенесён/);
+    assert.equal(world.starts.length, 1);
+  });
+});
+
+test('a launched move whose turn never ends gives up after the timeout; a restart fails it too', async () => {
+  await withWorld(async (world) => {
+    world.running.add(world.chatId);
+    await writeNote(world, 't.md');
+    await world.service.launchFromAgent(world.chatId, world.member, 'docs/handoff/t.md');
+    world.timers.at(-1)!.fire();
+    const failed = world.service.getStatus(world.chatId);
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.enabled, false);
+    await world.service.handleAttentionChange(turnEnded(world, world.chatId));
+    assert.equal(world.starts.length, 0, 'nothing is created after the give-up');
+
+    // Can be launched again after a failure; a restart mid-move fails it once.
+    world.running.add(world.chatId);
+    await world.service.launchFromAgent(world.chatId, world.member, 'docs/handoff/t.md');
+    assert.equal(world.service.reconcileOnBoot(), 1);
+    await world.service.handleAttentionChange(turnEnded(world, world.chatId));
+    assert.equal(world.service.getStatus(world.chatId).state, 'failed');
+    assert.equal(world.starts.length, 0);
+  });
+});

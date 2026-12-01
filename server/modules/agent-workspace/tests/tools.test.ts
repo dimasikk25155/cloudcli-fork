@@ -307,3 +307,27 @@ test('secret.request waits for Dima: the tool answer carries the name, never the
         db.close();
     }
 });
+test('relay.launch hands THIS chat and the note path to the relay; its refusals keep their status', async () => {
+    const { db, deps, revoke } = fixture();
+    try {
+        const calls: Array<[number, string, unknown]> = [];
+        const relay = {
+            launch: async (userId: number, sessionId: string, file: unknown) => {
+                calls.push([userId, sessionId, file]);
+                if (file === 'busy.md') throw new AppError('Перенос этого чата уже идёт', { code: 'RELAY_IN_PROGRESS', statusCode: 409 });
+                return { message: 'Перенос запущен' };
+            },
+        };
+        const tools = createWorkspaceTools(deps, { relay });
+        assert.deepEqual(await tools.call(1, 'chat-1', { action: 'relay.launch', data: { file: 'docs/handoff/a.md', sessionId: 'other' } }), { message: 'Перенос запущен' });
+        await tools.call(1, 'chat-1', { action: 'relay.launch', data: { path: 'docs/handoff/b.md' } });
+        assert.deepEqual(calls, [[1, 'chat-1', 'docs/handoff/a.md'], [1, 'chat-1', 'docs/handoff/b.md']]);
+        await assert.rejects(Promise.resolve(tools.call(1, 'chat-1', { action: 'relay.launch', data: { file: 'busy.md' } })), (error: { statusCode?: number; constructor: { name: string } }) => error.statusCode === 409 && error.constructor.name === 'WorkspaceError');
+        revoke();
+        assert.throws(() => tools.call(1, 'chat-1', { action: 'relay.launch', data: { file: 'docs/handoff/a.md' } }), (error: { statusCode?: number }) => error.statusCode === 403);
+        assert.equal(calls.length, 3);
+    }
+    finally {
+        db.close();
+    }
+});

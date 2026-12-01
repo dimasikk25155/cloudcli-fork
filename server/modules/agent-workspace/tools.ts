@@ -20,7 +20,9 @@ export type BrowserTool = { run(userId: number, sessionId: string, action: strin
 export type AgentsTool = Pick<AgentsService, 'list' | 'addRule' | 'agentOfSession'>;
 /** «Запрос ключа»: the agent asks for a secret by name and waits for Dima's answer (never the value). */
 export type SecretRequestsTool = { request(userId: number, sessionId: string, input: { name: string; why: string }): Promise<unknown> };
-export type WorkspaceToolsOptions = MailOptions & { artifacts?: ArtifactsService; groups?: SidebarGroupsService; profile?: SettingsProfileService; browser?: BrowserTool; agents?: AgentsTool; secretRequests?: SecretRequestsTool; isModOn?: IsModOn };
+/** «Перенести» by the agent itself: the note is checked now, the continuation opens when this turn ends. */
+export type RelayTool = { launch(userId: number, sessionId: string, file: unknown): Promise<unknown> };
+export type WorkspaceToolsOptions = MailOptions & { artifacts?: ArtifactsService; groups?: SidebarGroupsService; profile?: SettingsProfileService; browser?: BrowserTool; agents?: AgentsTool; secretRequests?: SecretRequestsTool; relay?: RelayTool; isModOn?: IsModOn };
 /** Production browser actions, loaded on first use (the module owns the helper process). */
 const defaultBrowser: BrowserTool = {
     run: async (userId, sessionId, action, data) => (await import('../safari-live/index.js')).runBrowserAction(userId, sessionId, action, data),
@@ -32,6 +34,10 @@ const BROWSER_FIELDS = ['url', 'pageId', 'windowId', 'selector', 'text', 'x', 'y
 /** Production `secret.request`, loaded on first use (requests live in that module's memory). */
 const defaultSecretRequests: SecretRequestsTool = {
     request: async (userId, sessionId, input) => (await import('../secret-requests/index.js')).secretRequestsService.request(userId, sessionId, input),
+};
+/** Production `relay.launch`, loaded on first use (auto-relay imports the chat gateway). */
+const defaultRelay: RelayTool = {
+    launch: async (userId, sessionId, file) => (await import('../auto-relay/index.js')).autoRelayService.launchFromAgent(sessionId, userId, file),
 };
 /** Same for the services that throw AppError synchronously (groups, settings profile). */
 const sync = <T>(run: () => T): T => {
@@ -63,6 +69,7 @@ export function createWorkspaceTools(deps: WorkspaceDependencies, options: Works
     const browser = () => options.browser ?? defaultBrowser;
     const agents = () => options.agents ?? agentsService;
     const secretRequests = () => options.secretRequests ?? defaultSecretRequests;
+    const relay = () => options.relay ?? defaultRelay;
     /** Agents are admin-only and switchable: the other users and a switched-off mod get a plain refusal. */
     const agentsAllowed = (userId: number) => {
         if (!(options.isModOn ?? defaultIsModOn)(userId, 'modAgents'))
@@ -162,6 +169,9 @@ export function createWorkspaceTools(deps: WorkspaceDependencies, options: Works
                     const why = typeof data.why === 'string' ? data.why : '';
                     return secretRequests().request(userId, sessionId, { name, why }).catch(asWorkspaceError);
                 }
+                // «Хэндофф»: the note of THIS chat opens a linked continuation when the turn ends (same engine/model/effort).
+                case 'relay.launch':
+                    return relay().launch(userId, sessionId, data.file ?? data.path).catch(asWorkspaceError);
                 default: throw new WorkspaceError('Операция недоступна агенту: отправку, согласование и публикацию выполняет человек в интерфейсе', 403);
             }
         },

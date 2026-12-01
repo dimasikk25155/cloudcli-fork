@@ -330,10 +330,27 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
   const stamp = () => now().toISOString();
   /** Timeouts of handoff turns in progress, by chat. */
   const collectingTimers = new Map<string, () => void>();
+  /**
+   * Notes the agent launched itself (`workspace_action relay.launch`, the
+   * «хэндофф» command): checked already, opened when its turn ends. Memory
+   * only — a restart fails the `collecting` row anyway (reconcileOnBoot).
+   */
+  const launched = new Map<string, { tag: string; absPath: string }>();
 
   function clearCollectingTimer(sessionId: string): void {
     collectingTimers.get(sessionId)?.();
     collectingTimers.delete(sessionId);
+  }
+
+  function armCollectingTimeout(sessionId: string, tag: string): void {
+    const minutes = Math.round(collectingTimeoutMs / 60_000);
+    collectingTimers.set(sessionId, setTimer(() => {
+      collectingTimers.delete(sessionId);
+      const current = sessionAutoRelayDb.get(sessionId);
+      if (current?.state === 'collecting' && current.nonce === tag) {
+        fail(sessionId, current, `Записка не появилась за ${minutes} минут — новый чат не создан.`);
+      }
+    }, collectingTimeoutMs));
   }
 
   function emit(sessionId: string): void {
@@ -395,6 +412,7 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
       return false;
     }
     clearCollectingTimer(sessionId);
+    launched.delete(sessionId);
     emit(sessionId);
     const userId = row.user_id;
     const provider = sessionsDb.getSessionById(sessionId)?.provider ?? 'claude';
@@ -410,6 +428,7 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
 
   function standDown(sessionId: string): void {
     clearCollectingTimer(sessionId);
+    launched.delete(sessionId);
     sessionAutoRelayDb.transition(sessionId, ['collecting', 'creating'], { state: null, nonce: null, manual: 0 }, stamp());
     emit(sessionId);
   }
@@ -442,14 +461,7 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
       sessionAutoRelayDb.transition(sessionId, ['collecting'], { state: null, nonce: null, manual: 0 }, stamp());
       return false;
     }
-    const minutes = Math.round(collectingTimeoutMs / 60_000);
-    collectingTimers.set(sessionId, setTimer(() => {
-      collectingTimers.delete(sessionId);
-      const current = sessionAutoRelayDb.get(sessionId);
-      if (current?.state === 'collecting' && current.nonce === tag) {
-        fail(sessionId, current, `Записка не появилась за ${minutes} минут — новый чат не создан.`);
-      }
-    }, collectingTimeoutMs));
+    armCollectingTimeout(sessionId, tag);
     emit(sessionId);
     return true;
   }
@@ -511,16 +523,33 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
    * no threshold, the switch stays as it is. The server finishes it even if
    * the tab is closed or reloaded meanwhile; the tab follows by the frames.
    */
-  async function startNow(sessionId: string, userId: number | null): Promise<AutoRelayStatus> {
-    const refuse = (message: string, code: string, statusCode = 409): never => {
-      throw new AppError(message, { code, statusCode });
-    };
+  const refuse = (message: string, code: string, statusCode = 409): never => {
+    throw new AppError(message, { code, statusCode });
+  };
+
+  /** What «Перенести» and the agent's own launch both require of the chat; returns its project path. */
+  function checkMoveAllowed(sessionId: string, userId: number | null): { projectPath: string; userId: number } {
     if (!runControl) refuse('Перенос сейчас недоступен — сервер ещё запускается', 'RELAY_UNAVAILABLE', 503);
     const session = sessionsDb.getSessionById(sessionId);
     if (!session) refuse('Чат не найден', 'SESSION_NOT_FOUND', 404);
     if (userId === null || !canAccessSession({ id: userId }, sessionId)) refuse('Нет доступа к чату', 'SESSION_ACCESS_DENIED', 403);
     if (!isModOn(userId, 'modRelay')) throw modOffError('modRelay');
     if (!session!.project_path) refuse('У чата нет папки проекта', 'RELAY_NO_PROJECT', 400);
+    return { projectPath: session!.project_path!, userId: userId! };
+  }
+
+  /** The 5-hour guard for a Claude chat (local models do not spend it). */
+  async function checkMoveLimit(sessionId: string): Promise<void> {
+    const options = runOptionsFor(sessionId);
+    const model = typeof options.model === 'string' ? options.model : usageOf(sessionId).model;
+    if (sessionsDb.getSessionById(sessionId)?.provider === 'claude' && !isLocalModel(model)) {
+      const guard = await checkClaudeLimit();
+      if (guard.blocked) refuse(guard.notice || 'Лимит Claude почти исчерпан — перенос подождёт', 'RELAY_LIMIT');
+    }
+  }
+
+  async function startNow(sessionId: string, userId: number | null): Promise<AutoRelayStatus> {
+    const allowed = checkMoveAllowed(sessionId, userId);
     const row = sessionAutoRelayDb.get(sessionId);
     if (row?.state === 'collecting' || row?.state === 'creating') return getStatus(sessionId);
     await ensureRegistry();
@@ -528,16 +557,12 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
     if (hasRelayChild(sessionId)) refuse('Этот чат уже перенесён', 'RELAY_ALREADY_CONTINUED');
 
     const options = runOptionsFor(sessionId);
-    const model = typeof options.model === 'string' ? options.model : usageOf(sessionId).model;
-    if (session!.provider === 'claude' && !isLocalModel(model)) {
-      const guard = await checkClaudeLimit();
-      if (guard.blocked) refuse(guard.notice || 'Лимит Claude почти исчерпан — перенос подождёт', 'RELAY_LIMIT');
-    }
+    await checkMoveLimit(sessionId);
     if (!row) sessionAutoRelayDb.upsert(sessionId, {}, stamp());
     const started = beginCollecting({
       sessionId,
-      projectPath: session!.project_path!,
-      userId: userId!,
+      projectPath: allowed.projectPath,
+      userId: allowed.userId,
       options,
       from: [null, 'failed', 'done'],
       manual: true,
@@ -546,8 +571,60 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
     return getStatus(sessionId);
   }
 
+  /**
+   * The agent wrote the note itself (the «хэндофф» command) and asks to move
+   * now — from inside its running turn, so no relay request is sent: the note
+   * is checked at once, and the continuation opens when this turn ends, the
+   * same way as after «Перенести». Refusals via AppError, before anything changes.
+   */
+  async function launchFromAgent(sessionId: string, userId: number | null, requestedPath: unknown): Promise<{
+    status: AutoRelayStatus;
+    file: string;
+    message: string;
+  }> {
+    const allowed = checkMoveAllowed(sessionId, userId);
+    const row = sessionAutoRelayDb.get(sessionId);
+    if (row?.state === 'collecting' || row?.state === 'creating') refuse('Перенос этого чата уже идёт', 'RELAY_IN_PROGRESS');
+    await ensureRegistry();
+    if (hasRelayChild(sessionId)) refuse('Этот чат уже перенесён', 'RELAY_ALREADY_CONTINUED');
+    const { absPath } = await resolveRelayFile({ sessionId, requestedPath, user: { id: allowed.userId } });
+    await checkMoveLimit(sessionId);
+
+    if (!row) sessionAutoRelayDb.upsert(sessionId, {}, stamp());
+    const tag = nonce();
+    const patch = { state: 'collecting' as const, nonce: tag, user_id: allowed.userId, error: null, child_session_id: null, manual: 1 };
+    if (!sessionAutoRelayDb.transition(sessionId, [null, 'failed', 'done'], patch, stamp())) {
+      refuse('Перенос этого чата уже идёт', 'RELAY_IN_PROGRESS');
+    }
+    launched.set(sessionId, { tag, absPath });
+    armCollectingTimeout(sessionId, tag);
+    emit(sessionId);
+    return {
+      status: getStatus(sessionId),
+      file: absPath,
+      message: 'Перенос запущен: новый чат откроется сам, когда этот ход закончится. Закончи ход сейчас — одной строкой скажи, что продолжение откроется само, и больше ничего не делай.',
+    };
+  }
+
+  /** The launching turn ended: open the continuation with the note checked at launch. */
+  async function finishLaunched(sessionId: string, row: SessionAutoRelayRow, change: AutoRelayChange, absPath: string): Promise<void> {
+    if (change.state === 'working' || isProcessing(sessionId)) return;
+    // Paused on a question or an approval mid-turn: the person answers, the turn goes on.
+    if (change.state === 'waiting' && MID_RUN_REASONS.has(String(change.reason ?? ''))) return;
+    if (!sessionAutoRelayDb.transition(sessionId, ['collecting'], { state: 'creating' }, stamp())) return;
+    clearCollectingTimer(sessionId);
+    launched.delete(sessionId);
+    emit(sessionId);
+    await openContinuation(sessionId, row, absPath, async () => isProcessing(sessionId));
+  }
+
   /** The handoff turn ended (or paused): find the note, open the continuation. */
   async function finishCollecting(sessionId: string, row: SessionAutoRelayRow, change: AutoRelayChange): Promise<void> {
+    const launch = launched.get(sessionId);
+    if (launch && launch.tag === row.nonce) {
+      await finishLaunched(sessionId, row, change, launch.absPath);
+      return;
+    }
     if (change.state === 'working' || isProcessing(sessionId) || !row.nonce) return;
     const tag = relayRequestTag(row.nonce);
     const messages = await readMessages(sessionId, tag);
@@ -573,6 +650,32 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
     clearCollectingTimer(sessionId);
     emit(sessionId);
 
+    if (row.user_id === null) {
+      fail(sessionId, row, 'Чат или его проект пропал — новый чат не создан');
+      return;
+    }
+    let absPath: string;
+    try {
+      absPath = (await resolveRelayFile({ sessionId, requestedPath: handoffPath, user: { id: row.user_id } })).absPath;
+    } catch (error) {
+      fail(sessionId, row, `${error instanceof Error ? error.message : 'Записку не проверить'}. Новый чат не создан.`);
+      return;
+    }
+    await openContinuation(sessionId, row, absPath, () => personTookOver(sessionId, tag));
+  }
+
+  /**
+   * State `creating`, the note checked: create the linked continuation and
+   * start it with the note. `tookOver` is asked right before anything is
+   * created and before the start — Dima may have written meanwhile.
+   */
+  async function openContinuation(
+    sessionId: string,
+    row: SessionAutoRelayRow,
+    absPath: string,
+    tookOver: () => Promise<boolean>,
+  ): Promise<void> {
+    const current = sessionAutoRelayDb.get(sessionId) ?? row;
     const userId = row.user_id;
     const session = sessionsDb.getSessionById(sessionId);
     const control = runControl;
@@ -582,16 +685,7 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
     }
     const user = { id: userId };
 
-    let absPath: string;
-    try {
-      absPath = (await resolveRelayFile({ sessionId, requestedPath: handoffPath, user })).absPath;
-    } catch (error) {
-      fail(sessionId, row, `${error instanceof Error ? error.message : 'Записку не проверить'}. Новый чат не создан.`);
-      return;
-    }
-
-    // Once more right before anything is created: Dima may have written meanwhile.
-    if (await personTookOver(sessionId, tag)) {
+    if (await tookOver()) {
       standDown(sessionId);
       return;
     }
@@ -624,7 +718,7 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
     }
 
     // …and right before the continuation starts.
-    if (await personTookOver(sessionId, tag)) {
+    if (await tookOver()) {
       sessionAutoRelayDb.delete(childId);
       sessionsDb.deleteSessionById(childId);
       standDown(sessionId);
@@ -755,6 +849,7 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
     getStatus,
     setEnabled,
     startNow,
+    launchFromAgent,
     applyNewChatDefaults,
     handleAttentionChange,
     reconcileOnBoot,
