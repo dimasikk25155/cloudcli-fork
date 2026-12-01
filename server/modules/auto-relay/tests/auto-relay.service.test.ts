@@ -309,7 +309,7 @@ test('the note leads to a linked continuation on the same engine, started with t
     assert.equal(status.enabled, true);
     const childId = status.childSessionId!;
     assert.ok(childId);
-    assert.equal(status.childTitle, 'Продолжение: Сайт кафе');
+    assert.equal(status.childTitle, 'Upd: Сайт кафе');
 
     const child = sessionsDb.getSessionById(childId)!;
     assert.equal(child.provider, 'claude');
@@ -332,7 +332,7 @@ test('the note leads to a linked continuation on the same engine, started with t
       { enabled: true, state: null },
     );
     assert.deepEqual(world.notices, [{
-      kind: 'done', userId: world.member, provider: 'claude', sessionId: world.chatId, childSessionId: childId, childTitle: 'Продолжение: Сайт кафе',
+      kind: 'done', userId: world.member, provider: 'claude', sessionId: world.chatId, childSessionId: childId, childTitle: 'Upd: Сайт кафе',
     }]);
     assert.deepEqual(world.seen, [{ userId: world.member, sessionId: world.chatId }]);
     const lastFrame = world.frames.at(-1) as { kind: string; sessionId: string; status: { state: string } };

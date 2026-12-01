@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 
 import type { SessionLinkRef, SessionLinks } from '../../../../shared/session-links';
+import { displayChatTitle } from '../../../../shared/relay-rules';
 import type { LLMProvider, Project, ProjectSession } from '../../../types/app';
 import type { ProjectSortOrder, SessionSortOrder, SettingsProject, SessionViewModel, SessionWithProvider } from '../types/types';
 
@@ -162,7 +163,7 @@ export const getSessionDate = (session: SessionWithProvider): Date => {
 };
 
 export const getSessionName = (session: SessionWithProvider, t: TFunction): string => {
-  return session.summary || session.name || t('projects.newSession');
+  return displayChatTitle(session.summary || session.name || '') || t('projects.newSession');
 };
 
 export const getSessionTime = (session: SessionWithProvider): string => {
@@ -194,7 +195,8 @@ export type SessionLinkLine = {
 
 /**
  * Captions for a chat's links (relay = continuation, thread, btw = side chat):
- * child — «↳ продолжение / тред от / побочный от: <родитель>»;
+ * child — «↳ прежний чат» (relay: the title already says «Upd: <тема>»),
+ * «↳ тред от / побочный от: <родитель>»;
  * parent — «→ продолжен в: <новейшее продолжение>», «треды: N», «побочные: N».
  * `unnamedLabel` stands in for a linked chat without a name.
  */
@@ -203,14 +205,14 @@ export const getSessionLinkLines = (links: SessionLinks | undefined, unnamedLabe
     return [];
   }
 
-  const nameOf = (ref: SessionLinkRef) => ref.name?.trim() || unnamedLabel;
+  const nameOf = (ref: SessionLinkRef) => displayChatTitle(ref.name?.trim() || '') || unnamedLabel;
   const lines: SessionLinkLine[] = [];
 
   if (links.parent) {
-    const prefix = links.parent.relation === 'thread'
-      ? '↳ тред от'
-      : links.parent.relation === 'btw' ? '↳ побочный от' : '↳ продолжение';
-    lines.push({ key: 'parent', text: `${prefix}: ${nameOf(links.parent)}`, targets: [links.parent] });
+    const text = links.parent.relation === 'thread'
+      ? `↳ тред от: ${nameOf(links.parent)}`
+      : links.parent.relation === 'btw' ? `↳ побочный от: ${nameOf(links.parent)}` : '↳ прежний чат';
+    lines.push({ key: 'parent', text, targets: [links.parent] });
   }
 
   const children = links.children ?? [];

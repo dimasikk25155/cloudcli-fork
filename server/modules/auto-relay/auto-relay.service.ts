@@ -47,6 +47,7 @@ import {
   findHandoffAfterRequest,
   hasHumanMessageAfterRequest,
   isRelayRequestText,
+  relayChildTitle,
   relayMeasures,
   relayRequestTag,
   relaySuggestion,
@@ -607,7 +608,7 @@ export function createAutoRelayService(dependencies: AutoRelayDependencies = {})
 
     const options = runOptionsFor(sessionId);
     const parentTitle = sessionTitle(sessionId);
-    const childTitle = clip(parentTitle ? `Продолжение: ${parentTitle}` : 'Продолжение чата', TITLE_MAX);
+    const childTitle = clip(relayChildTitle(parentTitle), TITLE_MAX);
     try {
       linkSession({ childSessionId: childId, parentSessionId: sessionId, relation: 'relay', user });
       sessionsDb.updateSessionCustomName(childId, childTitle);

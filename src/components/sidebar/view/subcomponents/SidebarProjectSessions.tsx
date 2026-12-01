@@ -8,7 +8,7 @@ import type { Project, ProjectSession, LLMProvider } from '../../../../types/app
 import type { SessionWithProvider } from '../../types/types';
 import { useSessionReorderDrag } from '../../hooks/useSessionReorderDrag';
 import { useFoldedChats } from '../../hooks/useFoldedChats';
-import { buildSessionTree, type SessionTreeRow } from '../../utils/sessionTree';
+import { buildSessionTree, hideRelayedChats, type SessionTreeRow } from '../../utils/sessionTree';
 import { previewSessionRows, SESSION_PREVIEW_SIZE, SESSION_PREVIEW_STEP } from '../../utils/sessionPreview';
 import { pinnedFirst } from '../../groups/groupsModel';
 import { sidebarGroupsStore, useSidebarGroups } from '../../groups/useSidebarGroups';
@@ -137,7 +137,12 @@ export default function SidebarProjectSessions({
   // «Группы и закрепы» on: pinned chats sit at the top of their project.
   const { enabled: groupsOn, tree: groupsTree } = useSidebarGroups();
   const pins = groupsOn ? groupsTree.pins : NO_PINS;
-  const ordered = useMemo(() => pinnedFirst(sessions, pins), [sessions, pins]);
+  // A relayed chat hides behind its continuation («Upd: …»), unless it is the open one.
+  const selectedId = selectedSession ? String(selectedSession.id) : '';
+  const ordered = useMemo(
+    () => pinnedFirst(hideRelayedChats(sessions, new Set(selectedId ? [selectedId] : [])), pins),
+    [sessions, pins, selectedId],
+  );
   const allRows: SessionTreeRow<SessionWithProvider>[] = useMemo(
     () => (treeOn
       ? buildSessionTree(ordered, folded)

@@ -66,3 +66,16 @@ export function buildSessionTree<T extends TreeSession>(sessions: T[], collapsed
   });
   return rows;
 }
+
+/**
+ * A chat that was relayed (moved to a continuation via handoff) leaves the
+ * list: only the newest step stays, its «↳ прежний чат» caption opens the old
+ * one. An archived continuation does not count; `keepIds` (the open chat)
+ * stays visible anyway.
+ */
+export function hideRelayedChats<T extends TreeSession>(sessions: T[], keepIds: ReadonlySet<string>): T[] {
+  return sessions.filter((session) => {
+    if (keepIds.has(String(session.id))) return true;
+    return !(session.links?.children ?? []).some((child) => child.relation === 'relay' && !child.isArchived);
+  });
+}

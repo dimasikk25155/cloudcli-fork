@@ -4,6 +4,7 @@ import SessionProviderLogo from '../../../llm-logo-provider/SessionProviderLogo'
 import type { AppTab, Project, ProjectSession } from '../../../../types/app';
 import { usePlugins } from '../../../../contexts/PluginsContext';
 import { localizePluginName } from '../../../plugins/utils/pluginDisplayName';
+import { displayChatTitle } from '../../../../../shared/relay-rules';
 
 type MainContentTitleProps = {
   activeTab: AppTab;
@@ -42,7 +43,7 @@ function getSessionTitle(session: ProjectSession): string {
     return (session.name as string) || 'Untitled Session';
   }
 
-  return (session.summary as string) || 'New Session';
+  return displayChatTitle((session.summary as string) || '') || 'New Session';
 }
 
 export default function MainContentTitle({

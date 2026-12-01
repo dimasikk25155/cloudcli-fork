@@ -120,7 +120,7 @@ export default function SidebarSessionItem({
     </Tooltip>
   );
 
-  // Chat links: «↳ продолжение / тред от» on a child, «→ продолжен в / треды: N» on a parent.
+  // Chat links: «↳ прежний чат / тред от» on a child, «→ продолжен в / треды: N» on a parent.
   const linkLines = getSessionLinkLines(session.links, t('projects.newSession'));
   const [openLinkList, setOpenLinkList] = useState<string | null>(null);
 

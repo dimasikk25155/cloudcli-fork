@@ -230,3 +230,40 @@ export function buildRelayRequest(nonce: string, projectRoot?: string | null): s
 export function buildRelayFirstMessage(handoffPath: string): string {
   return `Прочитай ${handoffPath} и продолжай работу с того места`;
 }
+
+/**
+ * Relay continuation titles: short «Upd: <тема>», the n-th step «Upd n: <тема>».
+ * The old long prefix «Продолжение: » counts as step 1, so chats named before
+ * the change display and continue the same way.
+ */
+const RELAY_TITLE_RE = /^(?:Upd(?:\s+(\d+))?|Продолжение)\s*:\s*/i;
+
+/** Topic and step of a chat title: «Upd 2: Сайт» → {topic:'Сайт', step:2}; plain title → step 0. */
+export function parseRelayTitle(title: string): { topic: string; step: number } {
+  let topic = title.trim();
+  let step = 0;
+  // Stacked prefixes («Продолжение: Продолжение: X» from before) add up.
+  for (let match = RELAY_TITLE_RE.exec(topic); match; match = RELAY_TITLE_RE.exec(topic)) {
+    step += match[1] ? Math.max(1, Number(match[1])) : 1;
+    topic = topic.slice(match[0].length).trim();
+  }
+  return { topic, step };
+}
+
+function formatRelayTitle(topic: string, step: number): string {
+  if (!topic) return step > 1 ? `Upd ${step}` : 'Upd';
+  return step > 1 ? `Upd ${step}: ${topic}` : `Upd: ${topic}`;
+}
+
+/** Title of the continuation of a chat titled `parentTitle` (empty → «Upd»). */
+export function relayChildTitle(parentTitle: string | null | undefined): string {
+  const { topic, step } = parseRelayTitle(parentTitle ?? '');
+  return formatRelayTitle(topic, step + 1);
+}
+
+/** How a stored title is shown: the old «Продолжение: X» reads as «Upd: X», others as is. */
+export function displayChatTitle(title: string): string {
+  if (!/Продолжение\s*:/i.test(title) || parseRelayTitle(title).step === 0) return title;
+  const { topic, step } = parseRelayTitle(title);
+  return formatRelayTitle(topic, step);
+}

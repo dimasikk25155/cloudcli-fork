@@ -376,7 +376,7 @@ function buildNotificationPayload(event) {
   // Auto-relay (server/modules/auto-relay): the chat moved itself, or could not.
   if (normalizedEvent.code === 'auto_relay.done' || normalizedEvent.code === 'auto_relay.failed') {
     const done = normalizedEvent.code === 'auto_relay.done';
-    const childTitle = String(normalizedEvent.meta?.childTitle || 'Продолжение чата');
+    const childTitle = String(normalizedEvent.meta?.childTitle || 'Upd');
     return {
       title: done ? 'Авто-перенос' : 'Авто-перенос не получился',
       body: done
