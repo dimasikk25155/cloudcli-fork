@@ -21,7 +21,7 @@ function stub(result: { stdout?: string; error?: Record<string, unknown> }) {
   const calls: Call[] = [];
   const execFileImpl = (file: string, args: string[], options: { timeout: number }, cb: (e: unknown, out?: { stdout: string; stderr: string }) => void) => {
     calls.push({ file, args, timeout: options.timeout });
-    if (result.error) cb(Object.assign(new Error('boom'), result.error));
+    if (result.error) cb(Object.assign(new Error('boom'), result.error), { stdout: result.stdout ?? '', stderr: '' });
     else cb(null, { stdout: result.stdout ?? '', stderr: '' });
   };
   return { calls, execFileImpl };
@@ -88,10 +88,20 @@ test('other failure and timeout give a short reason', async () => {
   assert.match((timedOut as { message: string }).message, /15 мин/);
 });
 
-test('restored:false in the JSON is a failure with its message', async () => {
+test('exit 0 with restored:false: already local, ok, no second message', async () => {
   const { link } = await world();
-  const { execFileImpl } = stub({ stdout: JSON.stringify({ restored: false, seconds: 1, message: 'сверка не сошлась' }) });
-  const result = await ensureProjectLocal(link, () => {}, { execFileImpl });
-  assert.equal(result.ok, false);
-  assert.match((result as { message: string }).message, /сверка не сошлась/);
+  const { execFileImpl } = stub({ stdout: JSON.stringify({ restored: false, seconds: 0, message: 'Проект уже на маке' }) });
+  const said: string[] = [];
+  assert.deepEqual(await ensureProjectLocal(link, (t) => said.push(t), { execFileImpl }), { ok: true });
+  assert.equal(said.length, 1);
+});
+
+test('exit 1 or 2: the script message from the JSON is the reason', async () => {
+  const { link } = await world();
+  for (const code of [1, 2]) {
+    const { execFileImpl } = stub({ stdout: JSON.stringify({ restored: false, seconds: 1, message: 'сверка не сошлась' }), error: { code } });
+    const result = await ensureProjectLocal(link, () => {}, { execFileImpl });
+    assert.equal(result.ok, false);
+    assert.match((result as { message: string }).message, /сверка не сошлась/);
+  }
 });

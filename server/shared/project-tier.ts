@@ -67,25 +67,25 @@ export async function ensureProjectLocal(
   notify('Проект на T7 — возвращаю на мак…');
   const { error, stdout } = await runRestore(execFileImpl, projectPath);
 
+  let parsed: { restored?: unknown; seconds?: unknown; message?: unknown } = {};
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    // No verdict from the script: the generic texts below apply.
+  }
+  const scriptMessage = typeof parsed.message === 'string' && parsed.message ? parsed.message : null;
+
   if (error) {
     const info = error as { code?: unknown; killed?: boolean; signal?: unknown };
     if (info.code === EXIT_T7_NOT_MOUNTED) return { ok: false, message: T7_NOT_MOUNTED_MESSAGE };
     if (info.killed || info.signal) {
       return { ok: false, message: 'Возврат проекта с T7 не уложился в 15 мин — проверь диск и повтори' };
     }
-    return { ok: false, message: 'Не удалось вернуть проект с T7 — проверь диск и повтори' };
+    return { ok: false, message: scriptMessage ?? 'Не удалось вернуть проект с T7 — проверь диск и повтори' };
   }
 
-  let parsed: { restored?: unknown; seconds?: unknown; message?: unknown } = {};
-  try {
-    parsed = JSON.parse(stdout);
-  } catch {
-    // Treated below as a failed restore: no verdict from the script.
-  }
-  if (parsed.restored !== true) {
-    const detail = typeof parsed.message === 'string' && parsed.message ? `: ${parsed.message}` : '';
-    return { ok: false, message: `Не удалось вернуть проект с T7${detail}` };
-  }
+  // Exit 0 without `restored`: the folder was already back (a race since lstat) — not a failure.
+  if (parsed.restored !== true) return { ok: true };
   const seconds = Math.round(Number(parsed.seconds) || 0);
   notify(`Проект был на T7 — вернул на мак (${seconds} с). Зависимости (node_modules и т. п.) поставь заново перед сборкой.`);
   return { ok: true };
