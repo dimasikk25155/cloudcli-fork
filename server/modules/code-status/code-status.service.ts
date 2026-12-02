@@ -1,4 +1,5 @@
 import { readGitSummary } from '@/modules/code-status/code-status.git.js';
+import { isNeo3Project, readNeo3Delivery, runningForkRoot } from '@/modules/code-status/code-status.neo3.js';
 import { defaultRegistryFile, defaultSecretsFile, readSiteStatus } from '@/modules/code-status/code-status.site.js';
 import type {
   CodeStatus,
@@ -25,6 +26,8 @@ export function createCodeStatusService(dependencies: CodeStatusDependencies = {
   const cacheMs = dependencies.cacheMs ?? CODE_STATUS_CACHE_MS;
   const now = dependencies.now ?? Date.now;
   const cache = new Map<string, CacheEntry>();
+  const forkRoot = dependencies.neo3 === undefined ? runningForkRoot() : dependencies.neo3?.forkRoot ?? null;
+  const startedAt = dependencies.neo3?.startedAt ?? Date.now() - process.uptime() * 1000;
 
   async function compute(projectPath: string, isAdmin: boolean): Promise<CodeStatus> {
     const summary = await readGitSummary(projectPath);
@@ -35,7 +38,11 @@ export function createCodeStatusService(dependencies: CodeStatusDependencies = {
           registryFile: dependencies.registryFile ?? defaultRegistryFile(),
         })
       : null;
-    return { git: summary?.git ?? null, site, checkedAt: new Date(now()).toISOString() };
+    // «Не доехало» — правки самого Neo3; видит только админ (он перезапускает).
+    const neo3 = isAdmin && forkRoot && isNeo3Project(projectPath, forkRoot)
+      ? await readNeo3Delivery({ forkRoot, startedAt }).catch(() => null)
+      : null;
+    return { git: summary?.git ?? null, site, neo3, checkedAt: new Date(now()).toISOString() };
   }
 
   return {

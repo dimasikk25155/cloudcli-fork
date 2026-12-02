@@ -22,7 +22,7 @@ type GitResult = { ok: boolean; code: number | null; stdout: string };
  * Один вызов git без сети и без блокировок индекса. Ненулевой код выхода —
  * нормальный ответ («такой ветки нет»), поэтому это `ok:false`, а не исключение.
  */
-function runGit(cwd: string, args: string[]): Promise<GitResult> {
+export function runGit(cwd: string, args: string[]): Promise<GitResult> {
   return new Promise((resolve) => {
     execFile(
       'git',

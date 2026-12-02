@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ExternalLink, GitBranch, RotateCw } from 'lucide-react';
 
-import { describeCodeStatus, describeSite, type ChipTone, type CodeStatus } from './codeStatusView';
+import { describeCodeStatus, describeSite, neo3Pending, type ChipTone, type CodeStatus } from './codeStatusView';
 import { useCodeStatus } from './useCodeStatus';
 
 const TONE_CLASSES: Record<ChipTone, { chip: string; dot: string }> = {
@@ -48,6 +48,32 @@ function hostOf(url: string): string {
   } catch {
     return url;
   }
+}
+
+/** «Не доехало»: правки самого Neo3, которые ещё не работают (только админу, в проекте форка). */
+function Neo3Block({ neo3, pending }: { neo3: NonNullable<CodeStatus['neo3']>; pending: boolean }) {
+  const startedAt = formatTime(neo3.serverStartedAt);
+  const clientBuiltAt = formatTime(neo3.clientBuiltAt ?? undefined);
+  return (
+    <div className="border-b border-border/60">
+      <div className="flex items-center gap-2 px-3 pt-2 text-sm font-medium">
+        <span className={`h-2 w-2 flex-shrink-0 rounded-full ${pending ? 'bg-rose-500' : 'bg-emerald-500'}`} />
+        {pending ? 'Neo3: правки ещё не работают' : 'Neo3: всё сделанное работает'}
+      </div>
+      {neo3.restartPending && neo3.server.pending === 0 && (
+        <p className="px-3 pt-1 text-xs text-foreground">Сервер уже собран, осталось перезапустить</p>
+      )}
+      <Section title="Сервер — нужен перезапуск" total={neo3.server.pending} items={neo3.server.files} />
+      <Section title="Интерфейс — нужна сборка" total={neo3.client.pending} items={neo3.client.files} />
+      {pending && (
+        <p className="px-3 pb-1 text-xs text-muted-foreground">Скажи агенту «выкати Neo3» — соберёт и перезапустит, когда чаты затихнут.</p>
+      )}
+      <p className="px-3 pb-2 pt-1 text-[11px] text-muted-foreground">
+        {startedAt ? `Сервер запущен ${startedAt}` : ''}
+        {clientBuiltAt ? ` · интерфейс собран ${clientBuiltAt}` : ''}
+      </p>
+    </div>
+  );
 }
 
 function Section({ title, total, items }: { title: string; total: number; items: string[] }) {
@@ -190,6 +216,8 @@ export default function CodeStatusChip({ projectId }: CodeStatusChipProps) {
                 Обновить
               </button>
             </div>
+
+            {status.neo3 && <Neo3Block neo3={status.neo3} pending={neo3Pending(status)} />}
 
             <Section title="Несохранённые файлы" total={git.uncommitted} items={lists.files} />
             {git.mainBranch && (
