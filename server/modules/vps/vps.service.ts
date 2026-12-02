@@ -155,13 +155,15 @@ export function markOutdated(rows: Array<{ item: BotHealthItem; group?: string; 
 // WhatsApp bots shown in the header (launchd ru.neo3.*-wa-bot*).
 // Tyres KZ: four managers, each its own folder (TYRES_MANAGER_ID in bot/.env).
 // 7su lines (Михаил, Кира, Андрей) are not shown — Dima asked to drop them (12.11).
-// Квадробаня writes state/health.json in its own format — see interpretHeartbeat.
+// Tyres PL: the Poland manager (launchd ru.neo3.tyres-pl-wa-bot), same TyresUnified releases,
+// its own group — Poland may be released apart from Kazakhstan.
+// Квадробаня is not shown: it moved to Windows on 24.11 and has no heartbeat on the Mac (Dima, 02.12).
 const BOT_WATCHLIST: BotWatch[] = [
   tyresLine('tyres-wa-ruslan', 'Tyres KZ · Руслан', 'tyres-ruslan'),
   tyresLine('tyres-wa-sergey', 'Tyres KZ · Сергей', 'tyres-store'),
   tyresLine('tyres-wa-dmitry', 'Tyres KZ · Дмитрий', 'shina-kz'),
   tyresLine('tyres-wa-roman', 'Tyres KZ · Роман', 'tyres-manager4'),
-  waLine('kvadrobanya-wa', 'Квадробаня', 'kvadrobanya-new', 'bot', 'state', 'health.json'),
+  { ...waLine('tyres-wa-pl', 'Tyres PL · Польша', 'tyres-wa-pl', 'bot', 'logs', 'heartbeat.json'), group: 'tyres-pl' },
 ];
 
 /** Exported for tests: turns a heartbeat file into the row the header shows. */

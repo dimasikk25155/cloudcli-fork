@@ -272,14 +272,14 @@ describe('панель сервера: пульс WhatsApp-ботов', () => {
     assert.equal(rows[2].item.version, undefined);
   });
 
-  it('показывает все WhatsApp-боты, даже когда у какого-то нет пульса; 7su не показывает', () => {
+  it('показывает все WhatsApp-боты, даже когда у какого-то нет пульса; 7su и Квадробаню не показывает, Польшу — да', () => {
     const ids = getBotsHealth().bots.map((bot) => bot.id);
     assert.deepEqual(ids, [
       'tyres-wa-ruslan',
       'tyres-wa-sergey',
       'tyres-wa-dmitry',
       'tyres-wa-roman',
-      'kvadrobanya-wa',
+      'tyres-wa-pl',
     ]);
   });
 });
