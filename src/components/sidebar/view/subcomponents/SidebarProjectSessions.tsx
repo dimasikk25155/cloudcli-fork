@@ -149,7 +149,7 @@ export default function SidebarProjectSessions({
       : ordered.map((session) => ({ session, depth: 0, childCount: 0, collapsed: false }))),
     [treeOn, ordered, folded],
   );
-  // «Первые 5 + Показать ещё»: свернул проект — снова 5.
+  // «Первые 8 + Показать ещё»: свернул проект — снова 8.
   const [previewLimit, setPreviewLimit] = useState(SESSION_PREVIEW_SIZE);
   useEffect(() => {
     if (!isExpanded) setPreviewLimit(SESSION_PREVIEW_SIZE);

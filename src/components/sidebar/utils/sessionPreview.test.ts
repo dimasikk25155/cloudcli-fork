@@ -9,10 +9,10 @@ const ids = (rows: Array<{ session: { id: string } }>) => rows.map((row) => row.
 
 const twelve = Array.from({ length: 12 }, (_, index) => top(`s${index + 1}`));
 
-test('сразу видно первые 5, остальные считаются скрытыми', () => {
+test('сразу видно первые 8, остальные считаются скрытыми', () => {
   const result = previewSessionRows(twelve, SESSION_PREVIEW_SIZE, new Set());
-  assert.deepEqual(ids(result.rows), ['s1', 's2', 's3', 's4', 's5']);
-  assert.equal(result.hiddenCount, 7);
+  assert.deepEqual(ids(result.rows), ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8']);
+  assert.equal(result.hiddenCount, 4);
 });
 
 test('«Показать ещё» поднимает предел — видно больше, скрытых меньше', () => {

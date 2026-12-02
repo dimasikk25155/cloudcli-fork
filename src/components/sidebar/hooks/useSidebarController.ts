@@ -747,7 +747,7 @@ export function useSidebarController({
   // The Recent journal: the most-recently-active sessions across every project,
   // minus the ones the user hid, re-grouped back under their projects so the
   // view reads like the Running tab but persists after a run finishes.
-  // В «Проектах» у каждого проекта видно первые 5 чатов и «Показать ещё»
+  // В «Проектах» у каждого проекта видно первые 8 чатов и «Показать ещё»
   // (SidebarProjectSessions + utils/sessionPreview.ts). Работающие, открытый
   // и закреплённые видны всегда. Поиск показывает все найденные — null.
   const { enabled: groupsOn, tree: groupsTree } = useSidebarGroups();
