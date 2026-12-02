@@ -76,4 +76,40 @@ if [ -f "$AGENT_PROXY_INSTALLER" ] && [ -f "${HOME}/Library/LaunchAgents/com.dim
   fi
 fi
 
+# Под обёрткой моста настоящая программа — ссылка `<имя>.neo3-direct`. Родные
+# обновлялки Claude и Grok её не переключают: Claude качал версии, но сидел на
+# 2.1.321 с 11.11 и копил их (12 шт., 4,4 ГБ), `grok update` падал на чтении
+# ссылки, хотя новая сборка уже скачана. Переключаем на свежую сами и оставляем
+# KEEP_VERSIONS последних плюс открытые процессами.
+KEEP_VERSIONS=3
+relink_newest() {  # name link_path versions_dir glob link_prefix
+  local name="$1" link="$2" dir="$3" glob="$4" prefix="$5"
+  [ -L "$link" ] || return 0
+  local newest="" current candidate
+  current="$(basename "$(readlink "$link")")"
+  # Свежайшая, которая запускается; не новее текущей — ничего не трогаем.
+  for candidate in $(cd "$dir" 2>/dev/null && ls -1 $glob 2>/dev/null | sort -rV); do
+    [ "$candidate" = "$current" ] && { newest="$current"; break; }
+    if "$dir/$candidate" --version >/dev/null 2>&1; then newest="$candidate"; break; fi
+    log "$name -> $candidate does not start, skipped"
+  done
+  [ -n "$newest" ] || newest="$current"
+  if [ "$newest" != "$current" ]; then
+    ln -sfn "${prefix}${newest}" "$link.tmp" && mv -f "$link.tmp" "$link"
+    log "$name -> switched $current -> $newest"
+  fi
+  local keep old
+  keep="$( (cd "$dir" && ls -1 $glob | sort -V | tail -n "$KEEP_VERSIONS"; echo "$newest"; echo "$current") | sort -u)"
+  for old in $(cd "$dir" && ls -1 $glob | sort -V); do
+    printf '%s\n' "$keep" | grep -qxF "$old" && continue
+    lsof -t "$dir/$old" >/dev/null 2>&1 && continue
+    rm -f "$dir/$old" && log "$name -> removed old $old"
+  done
+}
+relink_newest claude "${HOME}/.local/bin/claude.neo3-direct" "${HOME}/.local/share/claude/versions" '[0-9]*' "${HOME}/.local/share/claude/versions/"
+relink_newest grok "${HOME}/.grok/bin/grok.neo3-direct" "${HOME}/.grok/downloads" 'grok-[0-9]*-macos-aarch64' "../downloads/"
+if [ -L "${HOME}/.grok/bin/agent" ] && [ -L "${HOME}/.grok/bin/grok.neo3-direct" ]; then
+  ln -sfn "$(readlink "${HOME}/.grok/bin/grok.neo3-direct")" "${HOME}/.grok/bin/agent.tmp" && mv -f "${HOME}/.grok/bin/agent.tmp" "${HOME}/.grok/bin/agent"
+fi
+
 log "=== engine update: done ==="
