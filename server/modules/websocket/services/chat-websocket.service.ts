@@ -61,6 +61,7 @@ import type {
   LLMProvider,
   RealtimeClientConnection,
 } from '@/shared/types.js';
+import { ensureProjectLocal, isProjectLink, type EnsureProjectLocalResult } from '@/shared/project-tier.js';
 import { createCompleteMessage, createNormalizedMessage, parseIncomingJsonObject } from '@/shared/utils.js';
 
 /**
@@ -112,6 +113,11 @@ type ProviderSpawnFn = (
 ) => Promise<unknown>;
 
 export type ChatWebSocketDependencies = {
+  /**
+   * «Проекты на T7»: brings a project that is a link to the external disk back
+   * before an engine starts in it. Tests replace it; absent = the real one.
+   */
+  ensureProjectLocal?: (projectPath: string, notify: (text: string) => void) => Promise<EnsureProjectLocalResult>;
   /** Provider runtimes keyed by provider id. */
   spawnFns: Record<LLMProvider, ProviderSpawnFn>;
   /**
@@ -727,6 +733,31 @@ function startChatSend(
     let failureDetail: string | null = null;
 
     try {
+      // «Проекты на T7»: a project moved to the external disk is a link on the
+      // Mac — bring it back first, for every engine. A refusal ends the turn
+      // with the reason; the engine never starts (the finally below closes the run).
+      const tierPath = String(runtimeOptions.cwd ?? runtimeOptions.projectPath ?? '');
+      // An ordinary folder takes no await here, so the engine starts in the same tick as before.
+      const ensureLocal = dependencies.ensureProjectLocal ?? (isProjectLink(tierPath) ? ensureProjectLocal : null);
+      const tier = ensureLocal === null ? { ok: true as const } : await ensureLocal(tierPath, (text) => {
+        run.writer.send(createNormalizedMessage({
+          id: `local_tier_${randomUUID()}`,
+          kind: 'text',
+          role: 'assistant',
+          content: text,
+          sessionId: run.appSessionId,
+          provider,
+        }));
+      });
+      if (!tier.ok) {
+        run.writer.send(createNormalizedMessage({
+          kind: 'error',
+          content: tier.message,
+          sessionId: run.appSessionId,
+          provider,
+        }));
+        throw new Error(tier.message);
+      }
       await spawnFn(command, runtimeOptions, run.writer);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

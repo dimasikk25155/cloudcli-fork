@@ -185,6 +185,7 @@ export default tseslint.config(
             "server/shared/process-tree.ts", // ps-based process tree of an engine: «Стоп» of one Codex/Grok background command
             "server/shared/chat-event-log.ts", // logChatEvent: one timed journal line per chat event (subscribe, send, abort, run, queue), never message text
             "server/shared/turn-ending.ts", // classifyTurnEnding: the one rule «the turn ended with a question / a manual ask»; session-attention settles the chat status by it
+            "server/shared/project-tier.ts", // ensureProjectLocal: brings a project mac-disk moved to T7 back before an engine starts in it
           ], // classify shared utility files so modules can depend on them explicitly
           mode: "file",
         },
