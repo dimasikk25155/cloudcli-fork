@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
 import { cn } from '../../lib/utils';
@@ -7,11 +7,25 @@ import { useBackgroundTasks } from '../chat/view/subcomponents/BackgroundTasksSt
 import { useUiPreferenceValue } from '../../hooks/useUiPreferences';
 
 import PixelCrab from './PixelCrab';
-import { buildCrabSquad, crabStatusLine, formatCrabDuration, squadSummary, type Crab } from './crabModel';
+import {
+  CRAB_SQUAD_OPEN_KEY,
+  buildCrabSquad,
+  crabStatusLine,
+  formatCrabDuration,
+  readCrabSquadOpen,
+  squadSummary,
+  writeCrabSquadOpen,
+  type Crab,
+} from './crabModel';
 import { useNow } from './useNow';
 
-/** After the last crab is back, the band folds into its one-line tally. */
-const FOLD_AFTER_MS = 5000;
+function deviceStorage(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 type CrabSquadBandProps = {
   chatMessages: readonly ChatMessage[];
@@ -52,18 +66,22 @@ function CrabSquad({ chatMessages, sessionId, isRunActive }: CrabSquadBandProps)
     () => buildCrabSquad(chatMessages, { isRunActive, backgroundLastTool }, now),
     [chatMessages, isRunActive, backgroundLastTool, now],
   );
-  const running = squad.some((crab) => crab.state === 'running');
 
-  const [folded, setFolded] = useState(false);
-  const squadKey = squad.map((crab) => crab.id).join('|');
+  // Folded unless the person opened it on this device; never unfolds by itself.
+  const [open, setOpen] = useState(() => readCrabSquadOpen(deviceStorage()));
   useEffect(() => {
-    if (running) {
-      setFolded(false);
-      return undefined;
-    }
-    const timer = window.setTimeout(() => setFolded(true), FOLD_AFTER_MS);
-    return () => window.clearTimeout(timer);
-  }, [running, squadKey]);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === CRAB_SQUAD_OPEN_KEY) setOpen(readCrabSquadOpen(deviceStorage()));
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  const toggle = useCallback(() => {
+    const next = !open;
+    writeCrabSquadOpen(deviceStorage(), next);
+    setOpen(next);
+  }, [open]);
+  const folded = !open;
 
   if (squad.length === 0) return null;
 
@@ -71,7 +89,7 @@ function CrabSquad({ chatMessages, sessionId, isRunActive }: CrabSquadBandProps)
     <div className="glass-surface mx-auto mb-2 w-full min-w-0 max-w-[54.25rem] rounded-2xl px-3 py-1.5 text-xs" data-crab-squad>
       <button
         type="button"
-        onClick={() => setFolded((value) => !value)}
+        onClick={toggle}
         aria-expanded={!folded}
         className="flex min-h-[28px] w-full items-center gap-2 text-left text-muted-foreground hover:text-foreground"
       >

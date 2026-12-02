@@ -310,3 +310,28 @@ export const CRAB_STATE_TEXT: Record<CrabState, string> = {
   failed: 'вернулся с ошибкой',
   lost: 'не вернулся',
 };
+
+/**
+ * Device key for the «Помощники» band: '1' = open. Folded by default and never
+ * opened by itself — switching chats or a new run must not unfold it (02.12, Дима:
+ * на телефоне крабики занимают пол-экрана).
+ */
+export const CRAB_SQUAD_OPEN_KEY = 'neo3-crab-squad-open';
+
+type CrabStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+export function readCrabSquadOpen(storage: CrabStorage | null | undefined): boolean {
+  try {
+    return storage?.getItem(CRAB_SQUAD_OPEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeCrabSquadOpen(storage: CrabStorage | null | undefined, open: boolean): void {
+  try {
+    storage?.setItem(CRAB_SQUAD_OPEN_KEY, open ? '1' : '0');
+  } catch {
+    // Private mode / quota: the choice just lives until reload.
+  }
+}

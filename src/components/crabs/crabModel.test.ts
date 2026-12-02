@@ -11,8 +11,10 @@ import {
   formatCrabDuration,
   crabStatusLine,
   pluralActions,
+  readCrabSquadOpen,
   squadSummary,
   tintForModel,
+  writeCrabSquadOpen,
 } from './crabModel.js';
 
 const T0 = Date.parse('2026-10-13T06:00:00.000Z');
@@ -243,4 +245,18 @@ test('grok tool names read as Russian activities', () => {
   assert.equal(activityFor('search_replace').verb, 'пишет');
   assert.equal(activityFor('web_fetch').verb, 'в интернете');
   assert.equal(activityFor('image_gen').verb, 'рисует');
+});
+
+test('«Помощники» folded by default, remembered per device', () => {
+  const data = new Map<string, string>();
+  const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+  assert.equal(readCrabSquadOpen(storage), false);
+  assert.equal(readCrabSquadOpen(null), false);
+  writeCrabSquadOpen(storage, true);
+  assert.equal(readCrabSquadOpen(storage), true);
+  writeCrabSquadOpen(storage, false);
+  assert.equal(readCrabSquadOpen(storage), false);
+  const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
+  assert.equal(readCrabSquadOpen(broken), false);
+  assert.doesNotThrow(() => writeCrabSquadOpen(broken, true));
 });
