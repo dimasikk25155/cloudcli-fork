@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { lstatSync } from 'node:fs';
+import { lstatSync, readlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -28,14 +28,56 @@ function scriptPath(): string {
     || path.join(os.homedir(), '.claude', 'local-plugins', 'mac-disk', 'scripts', 't7-tier.py');
 }
 
-/** True when the project folder is a link to T7 and the feature is on (sync: ordinary projects must not pay an await). */
-export function isProjectLink(projectPath: string): boolean {
-  if (process.env.NEO3_T7_TIER === 'off' || !projectPath) return false;
+function projectsRoot(): string {
+  return path.resolve(process.env.NEO3_T7_TIER_ROOT || path.join(os.homedir(), 'Antigravity Project'));
+}
+
+function archiveRoot(): string {
+  return path.resolve(process.env.NEO3_T7_TIER_ARCHIVE || '/Volumes/Архив Mac/Antigravity Project/');
+}
+
+// Names with «Архив» may come back from the disk decomposed (NFD): compare in one form.
+function isInside(child: string, parent: string): boolean {
+  const c = child.normalize('NFC');
+  const p = parent.normalize('NFC');
+  return c.startsWith(p.endsWith(path.sep) ? p : p + path.sep);
+}
+
+function leadsIntoArchive(linkPath: string): boolean {
+  let target: string;
   try {
-    return lstatSync(projectPath).isSymbolicLink();
+    target = readlinkSync(linkPath);
   } catch {
     return false;
   }
+  return isInside(path.resolve(path.dirname(linkPath), target), archiveRoot());
+}
+
+/**
+ * The folder mac-disk moved to T7 that `projectPath` lives in — the path itself
+ * or an ancestor inside the projects root — or null. Only links into the T7
+ * archive count: any other link is not the script's business. The target is
+ * not required to exist (an unplugged T7 is exactly the case the script reports).
+ * Sync on purpose: ordinary projects must not pay an await before the engine starts.
+ */
+export function findProjectLink(projectPath: string): string | null {
+  if (process.env.NEO3_T7_TIER === 'off' || !projectPath) return null;
+  const root = projectsRoot();
+  let current = path.resolve(projectPath);
+  while (isInside(current, root)) {
+    try {
+      if (lstatSync(current).isSymbolicLink() && leadsIntoArchive(current)) return current;
+    } catch {
+      // Missing component: check the folders above it.
+    }
+    current = path.dirname(current);
+  }
+  return null;
+}
+
+/** True when the project or a folder above it is a link into the T7 archive. */
+export function isProjectLink(projectPath: string): boolean {
+  return findProjectLink(projectPath) !== null;
 }
 
 function runRestore(
@@ -60,12 +102,11 @@ export async function ensureProjectLocal(
   notify: (text: string) => void,
   deps: ProjectTierDeps = {},
 ): Promise<EnsureProjectLocalResult> {
-  if (process.env.NEO3_T7_TIER === 'off' || !projectPath || !isProjectLink(projectPath)) {
-    return { ok: true };
-  }
+  const linkPath = findProjectLink(projectPath);
+  if (linkPath === null) return { ok: true };
   const execFileImpl = deps.execFileImpl ?? (execFile as unknown as ExecFileImpl);
   notify('Проект на T7 — возвращаю на мак…');
-  const { error, stdout } = await runRestore(execFileImpl, projectPath);
+  const { error, stdout } = await runRestore(execFileImpl, linkPath);
 
   let parsed: { restored?: unknown; seconds?: unknown; message?: unknown } = {};
   try {

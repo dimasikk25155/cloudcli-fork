@@ -1,20 +1,29 @@
 import assert from 'node:assert/strict';
+import { realpathSync } from 'node:fs';
 import { mkdtemp, mkdir, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { ensureProjectLocal } from '@/shared/project-tier.js';
+import { ensureProjectLocal, isProjectLink } from '@/shared/project-tier.js';
 
 type Call = { file: string; args: string[]; timeout: number };
 
+// A fake «~/Antigravity Project» (NEO3_T7_TIER_ROOT) and a fake T7 archive
+// (NEO3_T7_TIER_ARCHIVE): `link` is a project moved to T7, `real` its copy there.
 async function world() {
-  const dir = await mkdtemp(path.join(tmpdir(), 'project-tier-'));
-  const real = path.join(dir, 'real');
+  const dir = await mkdtemp(path.join(realpathSync(tmpdir()), 'project-tier-'));
+  const root = path.join(dir, 'Antigravity Project');
+  const archive = path.join(dir, 'Архив Mac', 'Antigravity Project');
+  await mkdir(root, { recursive: true });
+  await mkdir(archive, { recursive: true });
+  const real = path.join(archive, 'proj');
   await mkdir(real);
-  const link = path.join(dir, 'link');
+  const link = path.join(root, 'proj');
   await symlink(real, link);
-  return { real, link };
+  process.env.NEO3_T7_TIER_ROOT = root;
+  process.env.NEO3_T7_TIER_ARCHIVE = archive + '/';
+  return { dir, root, archive, real, link };
 }
 
 function stub(result: { stdout?: string; error?: Record<string, unknown> }) {
@@ -28,10 +37,13 @@ function stub(result: { stdout?: string; error?: Record<string, unknown> }) {
 }
 
 test('a plain folder: ok, no script call, no messages', async () => {
-  const { real } = await world();
+  const { root } = await world();
+  const plain = path.join(root, 'plain');
+  await mkdir(plain);
   const { calls, execFileImpl } = stub({});
   const said: string[] = [];
-  assert.deepEqual(await ensureProjectLocal(real, (t) => said.push(t), { execFileImpl }), { ok: true });
+  assert.equal(isProjectLink(plain), false);
+  assert.deepEqual(await ensureProjectLocal(plain, (t) => said.push(t), { execFileImpl }), { ok: true });
   assert.equal(calls.length, 0);
   assert.equal(said.length, 0);
 });
@@ -104,4 +116,56 @@ test('exit 1 or 2: the script message from the JSON is the reason', async () => 
     assert.equal(result.ok, false);
     assert.match((result as { message: string }).message, /сверка не сошлась/);
   }
+});
+
+test('a project nested in a folder moved to T7: the moved ancestor is restored', async () => {
+  const { root, archive } = await world();
+  await mkdir(path.join(archive, 'Brand-Obsidian', 'Brand'), { recursive: true });
+  const movedAncestor = path.join(root, 'Brand-Obsidian');
+  await symlink(path.join(archive, 'Brand-Obsidian'), movedAncestor);
+  const nested = path.join(movedAncestor, 'Brand');
+  assert.equal(isProjectLink(nested), true);
+  const { calls, execFileImpl } = stub({ stdout: JSON.stringify({ restored: true, seconds: 5, message: 'ok' }) });
+  assert.deepEqual(await ensureProjectLocal(nested, () => {}, { execFileImpl }), { ok: true });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].args.slice(1), ['restore', movedAncestor, '--json']);
+});
+
+test('a nested project whose moved ancestor waits on an unplugged T7 is still sent to restore', async () => {
+  const { dir, root } = await world();
+  // T7 unplugged: the link points into the archive, which does not exist right now.
+  const missingArchive = path.join(dir, 'unplugged', 'Antigravity Project');
+  process.env.NEO3_T7_TIER_ARCHIVE = missingArchive;
+  const movedAncestor = path.join(root, 'Brand-Obsidian');
+  await symlink(path.join(missingArchive, 'Brand-Obsidian'), movedAncestor);
+  const { calls, execFileImpl } = stub({ error: { code: 4 } });
+  assert.deepEqual(await ensureProjectLocal(path.join(movedAncestor, 'Brand'), () => {}, { execFileImpl }), {
+    ok: false,
+    message: 'Проект на T7, а T7 не подключён — подключи диск',
+  });
+  assert.deepEqual(calls[0].args.slice(1), ['restore', movedAncestor, '--json']);
+});
+
+test('a link that does not lead into the T7 archive: ok, no script call', async () => {
+  const { dir, root } = await world();
+  const elsewhere = path.join(dir, 'elsewhere');
+  await mkdir(elsewhere);
+  const link = path.join(root, 'shortcut');
+  await symlink(elsewhere, link);
+  const { calls, execFileImpl } = stub({ error: { code: 2 } });
+  const said: string[] = [];
+  assert.equal(isProjectLink(link), false);
+  assert.deepEqual(await ensureProjectLocal(link, (t) => said.push(t), { execFileImpl }), { ok: true });
+  assert.equal(calls.length, 0);
+  assert.equal(said.length, 0);
+});
+
+test('a link into the T7 archive but outside the projects root: ok, no script call', async () => {
+  const { dir, real } = await world();
+  const outside = path.join(dir, 'outside-link');
+  await symlink(real, outside);
+  const { calls, execFileImpl } = stub({ error: { code: 2 } });
+  assert.equal(isProjectLink(outside), false);
+  assert.deepEqual(await ensureProjectLocal(outside, () => {}, { execFileImpl }), { ok: true });
+  assert.equal(calls.length, 0);
 });

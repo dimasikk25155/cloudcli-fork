@@ -96,3 +96,19 @@ test('a returned project: notices reach the chat, then the engine starts in the 
     assert.deepEqual(notices, ['Проект на T7 — возвращаю на мак…', 'Проект был на T7 — вернул на мак (3 с).']);
   });
 });
+
+test('Stop pressed while the project is coming back from T7: the engine never starts', async () => {
+  await withWorld(async ({ owner }) => {
+    let finishReturn: (result: { ok: true }) => void = () => {};
+    const { dependencies, spawns, ensured } = build(() => new Promise((resolve) => { finishReturn = resolve; }));
+    const control = createThreadRunControl(dependencies);
+    assert.equal(control.start({ sessionId: 'claude-chat', userId: owner, parentSessionId: 'claude-chat', content: 'привет', options: {} }), true);
+    await settle();
+    assert.equal(ensured.length, 1);
+    assert.equal(await control.abort('claude-chat', owner), true);
+    assert.equal(chatRunRegistry.isProcessing('claude-chat'), false);
+    finishReturn({ ok: true });
+    await settle();
+    assert.deepEqual(spawns, []);
+  });
+});

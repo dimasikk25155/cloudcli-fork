@@ -758,6 +758,12 @@ function startChatSend(
         }));
         throw new Error(tier.message);
       }
+      // The return can take up to 15 min: a Stop pressed meanwhile has already
+      // closed this turn — starting the engine now would leave it working unseen.
+      if (ensureLocal !== null && (chatRunRegistry.getRun(run.appSessionId) !== run || run.status !== 'running')) {
+        console.log('[Chat] Stopped while the project was coming back from T7 — engine not started', { sessionId });
+        return;
+      }
       await spawnFn(command, runtimeOptions, run.writer);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
