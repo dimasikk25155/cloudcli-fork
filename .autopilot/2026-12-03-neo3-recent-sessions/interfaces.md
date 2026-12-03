@@ -147,3 +147,8 @@ export default function RecentChatsList(props: {
 - Модель `buildRecentChats` / `recentActivityAt` / `readSidebarView` — чистые, тестируются напрямую.
 - `SidebarViewTabs`, `SessionSortToggle`, `SidebarHeader`, `RecentChatsList` — `renderToStaticMarkup`.
 - `useRecentChats` — логику закрытия/возврата держать в чистой функции-редьюсере в `utils/recentChats.ts` или рядом (`recentCloseReducer`), хук — тонкая обёртка; тестируется редьюсер.
+
+## Что построили таски
+
+- **01**: `utils/recentChats.ts` — сигнатуры §1 + `recentCloseReducer`, `RECENT_CLOSE_INITIAL`, `RecentCloseState`, `RecentCloseAction`; `RecentChatRow.item: AttentionItem`. `useRecentChats().error` = `'archive' | null` (текст рисует список). Контроллер отдаёт `debouncedSearchQuery`; `SidebarContent` принимает `recentListProps` вместо `recentSessionsCount`. Подпись чата без названия — ключ `recent.untitled`.
+- **F1**: `RecentCloseState.restoring: string|null`, `error: 'archive'|'restore'|null`; действия `restoreStarted|restoreFailed|sync{presentIds}`; `canRestore(state)`; `RECENT_ERROR_MS=6000`; `recentStoreSource(store, enabled)` → `{getSnapshot, subscribe}`; `useRecentChats()` + `restoring: boolean`; `RecentChatsList` проп `restoring?`; ключ `recent.restoreFailed`. `restoreArchivedSession` зовёт `attentionStore.refresh()`.
