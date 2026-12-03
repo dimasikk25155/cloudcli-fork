@@ -117,7 +117,7 @@ export default function SidebarHeader({
           </button>
         )}
 
-        <div className={cn('ml-auto flex flex-shrink-0 items-center', phone ? 'gap-3' : 'gap-2')}>
+        <div className={cn('ml-auto flex flex-shrink-0 items-center', phone ? 'gap-3' : 'gap-1.5')}>
           {searchMode === 'projects' && sessionSortOrder && onSessionSortOrderChange && (
             <SessionSortToggle order={sessionSortOrder} onChange={onSessionSortOrderChange} t={t} />
           )}

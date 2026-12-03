@@ -119,8 +119,8 @@ export function useSidebarController({
   const [archivedProjects, setArchivedProjects] = useState<ArchivedProjectListItem[]>([]);
   const [archivedSessions, setArchivedSessions] = useState<ArchivedSessionListItem[]>([]);
   const [isArchivedSessionsLoading, setIsArchivedSessionsLoading] = useState(false);
-  // Project groups the user unfolded in the Running/Recent views. Those views
-  // keep every folder shut until a click, so this set is opt-in, not opt-out.
+  // Project groups the user unfolded in the Running view. That view keeps
+  // every folder shut until a click, so this set is opt-in, not opt-out.
   const [expandedJournalProjects, setExpandedJournalProjects] = useState<Set<string>>(
     () => new Set(readExpandedJournalProjectIds()),
   );
@@ -442,8 +442,8 @@ export function useSidebarController({
   // `projectId` as their identifier after the migration.
   const toggleProject = useCallback(
     (projectId: string) => {
-      if (searchMode === 'running' || searchMode === 'recent') {
-        // These two views keep every group folded until a tap, so the click
+      if (searchMode === 'running') {
+        // This view keeps every group folded until a tap, so the click
         // records what the user opened — otherwise every refresh dumps the
         // session lists back open.
         setExpandedJournalProjects((prev) => {
@@ -660,9 +660,6 @@ export function useSidebarController({
     });
   }, [activeSessionIds, sortedProjects]);
 
-  // The Recent journal: the most-recently-active sessions across every project,
-  // minus the ones the user hid, re-grouped back under their projects so the
-  // view reads like the Running tab but persists after a run finishes.
   // В «Проектах» у каждого проекта видно первые 8 чатов и «Показать ещё»
   // (SidebarProjectSessions + utils/sessionPreview.ts). Работающие, открытый
   // и закреплённые видны всегда. Поиск показывает все найденные — null.
@@ -942,6 +939,9 @@ export function useSidebarController({
         return;
       }
 
+      // «Недавние» reads the status list: bring the chat back there now, not
+      // at the next 20 s poll.
+      void attentionStore.refresh();
       await Promise.all([
         Promise.resolve(onRefresh()),
         fetchArchivedSessions(),

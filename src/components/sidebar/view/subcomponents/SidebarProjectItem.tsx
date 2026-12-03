@@ -164,7 +164,7 @@ export default function SidebarProjectItem({
       };
 
   const selectAndToggleProject = () => {
-    // In the journal views (Running/Recent) the header is a pure fold handle:
+    // In the Running view the header is a pure fold handle:
     // folding a group away must never switch the workspace out of the chat the
     // user currently has open.
     if (!isFoldOnlyHeader && selectedProject?.projectId !== project.projectId) {

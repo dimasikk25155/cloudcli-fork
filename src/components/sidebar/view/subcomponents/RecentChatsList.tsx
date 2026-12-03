@@ -17,7 +17,10 @@ type RecentChatsListProps = {
   /** Show the status dot («Ждут тебя» mod is on). */
   showStatus: boolean;
   undo: { sessionId: string; title: string } | null;
-  error: string | null;
+  /** «Вернуть» request in flight: the button is busy. */
+  restoring?: boolean;
+  /** 'archive' / 'restore' — which server call failed. */
+  error: 'archive' | 'restore' | null;
   onOpen: (row: RecentChatRow) => void;
   onClose: (row: RecentChatRow) => void;
   onUndo: () => void;
@@ -37,6 +40,7 @@ export default function RecentChatsList({
   isMobile,
   showStatus,
   undo,
+  restoring = false,
   error,
   onOpen,
   onClose,
@@ -48,31 +52,38 @@ export default function RecentChatsList({
   const limit = RECENT_CHATS_PAGE_SIZE * pages;
   const shown = rows.slice(0, limit);
 
-  const bar = (
-    <>
+  // Sticks to the top of the scroll area: the bar must be seen from any
+  // scroll position, so its background is an opaque theme token.
+  const bar = (undo || error) ? (
+    <div data-recent-bar className="sticky top-0 z-10 space-y-1 bg-background pb-1">
       {undo && (
         <div
           role="status"
           data-recent-undo={undo.sessionId}
-          className="mx-2 mb-1 flex items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-foreground"
+          className="mx-2 flex items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-foreground max-md:py-0"
         >
           <span className="min-w-0 truncate">{t('recent.archived', 'Чат в архиве')}</span>
           <button
             type="button"
             onClick={onUndo}
-            className="flex-shrink-0 font-medium text-primary hover:underline max-md:min-h-[32px]"
+            disabled={restoring}
+            aria-busy={restoring ? 'true' : undefined}
+            data-recent-undo-button
+            className="flex flex-shrink-0 touch-manipulation items-center justify-center font-medium text-primary hover:underline disabled:opacity-60 max-md:min-h-[44px] max-md:min-w-[44px] max-md:px-2"
           >
             {t('recent.undo', 'Вернуть')}
           </button>
         </div>
       )}
       {error && (
-        <div role="alert" className="mx-2 mb-1 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          {t('messages.deleteSessionFailed', 'Не удалось архивировать чат. Попробуйте снова.')}
+        <div role="alert" className="mx-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          {error === 'restore'
+            ? t('recent.restoreFailed', 'Не удалось вернуть чат. Попробуйте снова.')
+            : t('messages.deleteSessionFailed', 'Не удалось архивировать чат. Попробуйте снова.')}
         </div>
       )}
-    </>
-  );
+    </div>
+  ) : null;
 
   if (rows.length === 0) {
     return (

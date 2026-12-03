@@ -236,6 +236,7 @@ function Sidebar({
     isMobile,
     showStatus: attentionOn,
     undo: recentChats.undo,
+    restoring: recentChats.restoring,
     error: recentChats.error,
     onOpen: openRecentChat,
     onClose: recentChats.closeChat,

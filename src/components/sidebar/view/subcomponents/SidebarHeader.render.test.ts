@@ -64,8 +64,8 @@ test('tabs «Проекты | Недавние» lead the row; the chat order is
   for (const kind of ['phone', 'desktop'] as const) {
     const row = rowOf(render(), kind);
     assert.match(row, /data-sidebar-view="projects"/, `${kind}: tabs`);
-    assert.match(row, /aria-pressed="true"[^>]*>Проекты</, `${kind}: Проекты is active`);
-    assert.match(row, /aria-pressed="false"[^>]*>Недавние</, `${kind}: Недавние is not`);
+    assert.match(row, /aria-pressed="true"[^>]*><span[^>]*>Проекты</, `${kind}: Проекты is active`);
+    assert.match(row, /aria-pressed="false"[^>]*><span[^>]*>Недавние</, `${kind}: Недавние is not`);
     assert.equal(row.match(/Недавние/g)?.length, 1, `${kind}: the word once`);
     assert.match(row, /<button[^>]*data-session-sort="prompt"/);
     assert.doesNotMatch(row, />Новые</);
@@ -78,7 +78,7 @@ test('on the «Недавние» tab the tab is active and the order switches a
   for (const kind of ['phone', 'desktop'] as const) {
     const row = rowOf(render('recent'), kind);
     assert.match(row, /data-sidebar-view="recent"/);
-    assert.match(row, /aria-pressed="true"[^>]*>Недавние</);
+    assert.match(row, /aria-pressed="true"[^>]*><span[^>]*>Недавние</);
     assert.doesNotMatch(row, /data-session-sort/);
     assert.doesNotMatch(row, /aria-label="Project order"/);
     assert.match(row, /title="Running sessions"/);
@@ -123,5 +123,24 @@ test('phone drawer header: round glass buttons with names, 44 px to the finger',
     assert.ok(classes.has('h-9') && classes.has('w-9'), `${key}: 36 px`);
     assert.ok(classes.has('before:-inset-[5px]'), `${key}: touch area`);
     assert.match(tag, /aria-label="[^"]+"/, `${key}: has a name`);
+  }
+});
+
+test('a 220 px panel or a 320 px phone: the tabs shrink and cut their words instead of pushing the row past the edge', () => {
+  for (const kind of ['phone', 'desktop'] as const) {
+    const row = rowOf(render(), kind);
+    const tabs = row.match(/<div[^>]*data-sidebar-view="projects"[^>]*>|<div[^>]*role="group"[^>]*data-sidebar-view[^>]*>/)?.[0] ?? '';
+    const tabClasses = new Set(/class="([^"]*)"/.exec(tabs)?.[1].split(/\s+/));
+    assert.ok(tabClasses.has('min-w-0'), `${kind}: the tabs group may shrink`);
+    assert.ok(!tabClasses.has('flex-shrink-0'), `${kind}: the tabs group is not rigid`);
+    const segments = [...row.matchAll(/<button[^>]*aria-pressed="(?:true|false)"[^>]*class="([^"]*)"[^>]*>\s*<span class="([^"]*)"|<button[^>]*class="([^"]*)"[^>]*aria-pressed="(?:true|false)"[^>]*>\s*<span class="([^"]*)"/g)]
+      .filter((match) => !/Running|title=/.test(match[0]));
+    assert.equal(segments.length, 2, `${kind}: both tabs`);
+    for (const match of segments) {
+      const button = new Set((match[1] ?? match[3]).split(/\s+/));
+      const label = new Set((match[2] ?? match[4]).split(/\s+/));
+      assert.ok(button.has('min-w-0'), `${kind}: a tab may shrink`);
+      assert.ok(label.has('truncate'), `${kind}: its word is cut with …`);
+    }
   }
 });

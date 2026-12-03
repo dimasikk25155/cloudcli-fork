@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from 'react';
 
 import { api } from '../../../utils/api';
 import type { Project } from '../../../types/app';
-import { attentionStore, useAttention } from '../../attention/useAttention';
+import { attentionStore } from '../../attention/useAttention';
 import {
   buildRecentChats,
+  canRestore,
   recentCloseReducer,
+  recentStoreSource,
   RECENT_CLOSE_INITIAL,
+  RECENT_ERROR_MS,
   type RecentChatRow,
 } from '../utils/recentChats';
 
@@ -44,18 +47,40 @@ export function useRecentChats({
   closeChat: (row: RecentChatRow) => void;
   undo: { sessionId: string; title: string } | null;
   restoreLast: () => void;
-  error: string | null;
+  /** «Вернуть» request in flight: the button is busy. */
+  restoring: boolean;
+  error: 'archive' | 'restore' | null;
 } {
-  const { items, loaded, refresh } = useAttention();
+  // The whole status store is read only on the «Недавние» tab: on «Проекты»
+  // a status change must not re-render the sidebar.
+  const source = useMemo(() => recentStoreSource(attentionStore, enabled), [enabled]);
+  const { items, loaded } = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
   const [state, dispatch] = useReducer(recentCloseReducer, RECENT_CLOSE_INITIAL);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Sync guard against a double tap that lands before the next render.
+  const restoringRef = useRef(false);
 
   // Statuses off in the mods, or not read yet: ask once when the tab opens.
   useEffect(() => {
     if (enabled && !loaded) {
-      void refresh();
+      void attentionStore.refresh();
     }
-  }, [enabled, loaded, refresh]);
+  }, [enabled, loaded]);
+
+  // A closed chat the server no longer lists is archived: forget its id, so a
+  // chat brought back any way (the «Архив» tab) is a row again.
+  useEffect(() => {
+    if (enabled && loaded) {
+      dispatch({ type: 'sync', presentIds: new Set(items.map((entry) => entry.sessionId)) });
+    }
+  }, [enabled, items, loaded]);
+
+  // The error goes away by itself (or with the next action, see the reducer).
+  useEffect(() => {
+    if (!state.error) return undefined;
+    const timer = setTimeout(() => dispatch({ type: 'clearError' }), RECENT_ERROR_MS);
+    return () => clearTimeout(timer);
+  }, [state.error]);
 
   useEffect(() => () => {
     if (undoTimer.current) clearTimeout(undoTimer.current);
@@ -89,7 +114,12 @@ export function useRecentChats({
           return;
         }
         onArchived(row.sessionId);
-        void attentionStore.refresh();
+        // Read the list now, whatever the tab: the confirmed archive frees the id.
+        await attentionStore.refresh();
+        const snapshot = attentionStore.getSnapshot();
+        if (snapshot.loaded) {
+          dispatch({ type: 'sync', presentIds: new Set(snapshot.items.map((entry) => entry.sessionId)) });
+        }
       } catch (error) {
         console.error('[Sidebar] Failed to archive a recent chat:', error);
         dispatch({ type: 'closeFailed', sessionId: row.sessionId });
@@ -99,12 +129,15 @@ export function useRecentChats({
 
   const restoreLast = useCallback(() => {
     const target = state.undo;
-    if (!target) return;
+    if (!target || restoringRef.current || !canRestore(state)) return;
+    restoringRef.current = true;
     if (undoTimer.current) clearTimeout(undoTimer.current);
+    dispatch({ type: 'restoreStarted', sessionId: target.sessionId });
     void (async () => {
       try {
         const response = await api.restoreSession(target.sessionId);
         if (!response.ok) {
+          dispatch({ type: 'restoreFailed', sessionId: target.sessionId });
           return;
         }
         dispatch({ type: 'restored', sessionId: target.sessionId });
@@ -112,9 +145,12 @@ export function useRecentChats({
         void attentionStore.refresh();
       } catch (error) {
         console.error('[Sidebar] Failed to restore a recent chat:', error);
+        dispatch({ type: 'restoreFailed', sessionId: target.sessionId });
+      } finally {
+        restoringRef.current = false;
       }
     })();
-  }, [onRestored, state.undo]);
+  }, [onRestored, state]);
 
   return {
     rows,
@@ -122,6 +158,7 @@ export function useRecentChats({
     closeChat,
     undo: state.undo,
     restoreLast,
+    restoring: state.restoring !== null,
     error: state.error,
   };
 }

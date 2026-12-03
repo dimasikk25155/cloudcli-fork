@@ -61,8 +61,8 @@ export const writeSessionSortOrder = (order: SessionSortOrder): void => {
 const EXPANDED_JOURNAL_PROJECTS_STORAGE_KEY = 'sidebar-expanded-journal-projects';
 
 /**
- * Reads which project folders the user opened in the Running/Recent views.
- * Those views keep every group folded until a click, so what has to be
+ * Reads which project folders the user opened in the Running view.
+ * That view keeps every group folded until a click, so what has to be
  * remembered is the opposite of the old "all open, remember the closed ones".
  */
 export const readExpandedJournalProjectIds = (): string[] => {

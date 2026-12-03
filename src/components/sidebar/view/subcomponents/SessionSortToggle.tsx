@@ -1,12 +1,13 @@
 import React from 'react';
-import { CalendarPlus, Clock } from 'lucide-react';
+import { CalendarPlus, MessageSquareText } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import type { SessionSortOrder } from '../../types/types';
 
 /**
  * Order of chats inside every project, one round icon button: it flips
- * creation order (calendar) and «by my last message» order (clock). The icon
+ * creation order (calendar) and «by my last message» order (message). Not a
+ * clock: the project order switch next to it is already one. The icon
  * shows the order that is on now; the hint says what a tap does.
  */
 export default function SessionSortToggle({
@@ -22,7 +23,7 @@ export default function SessionSortToggle({
   const label = order === 'prompt'
     ? t('sessionSort.promptHint', 'Сверху чат, где ты писал последним')
     : t('sessionSort.createdHint', 'Чаты по дате создания — новые сверху');
-  const Icon = order === 'prompt' ? Clock : CalendarPlus;
+  const Icon = order === 'prompt' ? MessageSquareText : CalendarPlus;
 
   return (
     <button

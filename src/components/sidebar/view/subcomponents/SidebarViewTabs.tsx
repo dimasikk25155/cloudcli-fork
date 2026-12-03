@@ -19,7 +19,7 @@ export default function SidebarViewTabs({
   t: TFunction;
 }) {
   const segment = (active: boolean, side: 'left' | 'right') => cn(
-    'relative flex h-6 touch-manipulation items-center justify-center whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium leading-none transition-colors',
+    'relative flex h-6 min-w-0 touch-manipulation items-center justify-center rounded-full px-2.5 text-[11px] font-medium leading-none transition-colors',
     'max-md:before:absolute max-md:before:-inset-y-2.5',
     side === 'left' ? 'max-md:before:-left-3 max-md:before:right-0' : 'max-md:before:-right-3 max-md:before:left-0',
     active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
@@ -29,7 +29,9 @@ export default function SidebarViewTabs({
     <div
       role="group"
       aria-label={t('search.viewLabel', 'Вид списка')}
-      className="flex flex-shrink-0 items-center rounded-full bg-muted/60 p-0.5"
+      // May shrink: on a 220 px panel or a 320 px phone the words are cut with
+      // «…» instead of pushing the order switches and ⚡N past the edge.
+      className="flex min-w-0 items-center rounded-full bg-muted/60 p-0.5"
       data-sidebar-view={view}
     >
       <button
@@ -38,7 +40,7 @@ export default function SidebarViewTabs({
         aria-pressed={view === 'projects'}
         className={segment(view === 'projects', 'left')}
       >
-        {t('search.modeProjects', 'Проекты')}
+        <span className="truncate">{t('search.modeProjects', 'Проекты')}</span>
       </button>
       <button
         type="button"
@@ -46,7 +48,7 @@ export default function SidebarViewTabs({
         aria-pressed={view === 'recent'}
         className={segment(view === 'recent', 'right')}
       >
-        {t('search.modeRecent', 'Недавние')}
+        <span className="truncate">{t('search.modeRecent', 'Недавние')}</span>
       </button>
     </div>
   );

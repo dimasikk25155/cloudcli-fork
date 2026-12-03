@@ -64,7 +64,6 @@
     "clearSearch": "Clear search",
     "openCommandPalette": "Open command palette",
     "attentionRequiredIndicator": "Session needs attention",
-    "hideFromRecent": "Hide from the journal",
     "closeSession": "Archive or delete"
   },
   "navigation": {
@@ -182,9 +181,9 @@
     "closeChat": "Archive chat",
     "emptyHint": "Chats you wrote in or the agent answered in will show up here. ✕ archives.",
     "noMatchingSessions": "Nothing found",
-    "showMore": "Show more"
+    "showMore": "Show more",
+    "restoreFailed": "Could not restore the chat. Please try again."
   },
-
   "sessionSort": {
     "label": "Chat order",
     "created": "New",

@@ -6,11 +6,14 @@ import type { Project } from '../../../types/app.js';
 
 import {
   buildRecentChats,
+  canRestore,
   isSidebarView,
   readSidebarView,
   recentActivityAt,
   recentCloseReducer,
   RECENT_CLOSE_INITIAL,
+  RECENT_ERROR_MS,
+  recentStoreSource,
   SIDEBAR_VIEW_STORAGE_KEY,
   writeSidebarView,
 } from './recentChats.js';
@@ -190,4 +193,89 @@ test('close reducer: close shows undo, failure returns the row with an error, re
   // A stale expiry of an older close must not hide the newer bar.
   const stale = recentCloseReducer(again, { type: 'undoExpired', sessionId: 'old' });
   assert.deepEqual(stale.undo, { sessionId: 's2', title: 'Другой' });
+});
+
+test('restore: a second tap while the request runs does nothing; a failure drops the bar and shows an error', () => {
+  const closed = recentCloseReducer(RECENT_CLOSE_INITIAL, { type: 'close', sessionId: 's1', title: 'Чат' });
+  assert.equal(canRestore(closed), true);
+
+  const started = recentCloseReducer(closed, { type: 'restoreStarted', sessionId: 's1' });
+  assert.equal(started.restoring, 's1');
+  assert.deepEqual(started.undo, { sessionId: 's1', title: 'Чат' }, 'the bar stays while the request runs');
+  assert.equal(canRestore(started), false);
+  // The second tap: same state object, nothing happens.
+  assert.equal(recentCloseReducer(started, { type: 'restoreStarted', sessionId: 's1' }), started);
+
+  const failed = recentCloseReducer(started, { type: 'restoreFailed', sessionId: 's1' });
+  assert.equal(failed.undo, null, 'the bar goes away');
+  assert.equal(failed.restoring, null);
+  assert.equal(failed.error, 'restore');
+  assert.deepEqual([...failed.closedIds], ['s1'], 'the chat stays archived');
+  assert.equal(canRestore(failed), false);
+
+  const ok = recentCloseReducer(started, { type: 'restored', sessionId: 's1' });
+  assert.equal(ok.restoring, null);
+  assert.equal(ok.closedIds.size, 0);
+  assert.equal(canRestore(RECENT_CLOSE_INITIAL), false, 'no bar — nothing to restore');
+});
+
+test('sync: an id leaves closedIds once the server stops listing the chat, so a chat restored any way comes back', () => {
+  const closed = recentCloseReducer(RECENT_CLOSE_INITIAL, { type: 'close', sessionId: 's1', title: 'Чат' });
+  // Archive not confirmed yet: the server still lists it — stays hidden.
+  const pending = recentCloseReducer(closed, { type: 'sync', presentIds: new Set(['s1', 's2']) });
+  assert.equal(pending, closed, 'nothing changed — same state');
+  // Archive confirmed: the server dropped it.
+  const confirmed = recentCloseReducer(closed, { type: 'sync', presentIds: new Set(['s2']) });
+  assert.equal(confirmed.closedIds.size, 0);
+  assert.deepEqual(confirmed.undo, { sessionId: 's1', title: 'Чат' }, '«Вернуть» stays for its 6 s');
+  // Restored from the «Архив» tab: the server lists it again and it is a row again.
+  const items = [item({ sessionId: 's1' }), item({ sessionId: 's2' })];
+  assert.deepEqual(
+    buildRecentChats({ items, projects: [], closedIds: confirmed.closedIds }).map((row) => row.sessionId),
+    ['s1', 's2'],
+  );
+});
+
+test('the archive error clears on the next action', () => {
+  const closed = recentCloseReducer(RECENT_CLOSE_INITIAL, { type: 'close', sessionId: 's1', title: 'Чат' });
+  const failed = recentCloseReducer(closed, { type: 'closeFailed', sessionId: 's1' });
+  assert.equal(failed.error, 'archive');
+  assert.equal(recentCloseReducer(failed, { type: 'clearError' }).error, null);
+  const next = recentCloseReducer(failed, { type: 'close', sessionId: 's2', title: 'Другой' });
+  assert.equal(next.error, null);
+  assert.ok(RECENT_ERROR_MS >= 4_000 && RECENT_ERROR_MS <= 8_000, 'the error goes away by itself in about 6 s');
+});
+
+test('store source: off reads nothing and never subscribes; on follows the store', () => {
+  let subscribed = 0;
+  let snapshot = { items: [item({ sessionId: 'a' })], loaded: true };
+  const listeners = new Set<() => void>();
+  const store = {
+    getSnapshot: () => snapshot,
+    subscribe: (listener: () => void) => {
+      subscribed += 1;
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+
+  const off = recentStoreSource(store, false);
+  const offSnapshot = off.getSnapshot();
+  let calls = 0;
+  const unsubscribe = off.subscribe(() => { calls += 1; });
+  snapshot = { items: [item({ sessionId: 'b' })], loaded: true };
+  listeners.forEach((listener) => listener());
+  assert.equal(subscribed, 0, 'the «Проекты» tab does not listen to the status store');
+  assert.equal(calls, 0);
+  assert.equal(off.getSnapshot(), offSnapshot, 'constant snapshot — no re-render');
+  assert.equal(recentStoreSource(store, false).getSnapshot(), offSnapshot);
+  assert.deepEqual(offSnapshot.items, []);
+  unsubscribe();
+
+  const on = recentStoreSource(store, true);
+  on.subscribe(() => { calls += 1; });
+  listeners.forEach((listener) => listener());
+  assert.equal(subscribed, 1);
+  assert.equal(calls, 1);
+  assert.equal(on.getSnapshot(), snapshot);
 });

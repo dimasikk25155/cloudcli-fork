@@ -103,3 +103,42 @@ test('chat order switch is one icon button, no words, flips created and prompt',
   assert.equal(flip('created'), 'prompt');
   assert.doesNotMatch(renderToStaticMarkup(el), /Новые|Недавние/);
 });
+
+/** The opening tag of the element marked with `attr`. */
+const tagWith = (html: string, attr: string) => html.match(new RegExp(`<[^>]*${attr}[^>]*>`))?.[0] ?? '';
+const classesOf = (tag: string) => new Set(/class="([^"]*)"/.exec(tag)?.[1].split(/\s+/));
+
+test('the undo bar and the error stick to the top of the scroll area on an opaque theme background', () => {
+  for (const over of [{ undo: { sessionId: 's9', title: 'X' } }, { error: 'archive' }]) {
+    for (const rows of [[row(1)], []]) {
+      const bar = classesOf(tagWith(render(rows, over), 'data-recent-bar'));
+      assert.ok(bar.has('sticky') && bar.has('top-0'), 'sticky at the top');
+      assert.ok([...bar].some((c) => /^z-\d+$/.test(c)), 'above the rows');
+      assert.ok(bar.has('bg-background'), 'opaque theme token');
+    }
+  }
+  assert.doesNotMatch(render([row(1)]), /data-recent-bar/);
+});
+
+test('«Вернуть» is 44 px to the finger on a phone and is busy while the request runs', () => {
+  const idle = tagWith(render([row(1)], { undo: { sessionId: 's9', title: 'X' } }), 'data-recent-undo-button');
+  assert.ok(classesOf(idle).has('max-md:min-h-[44px]'), 'phone height');
+  assert.ok(classesOf(idle).has('max-md:min-w-[44px]'), 'phone width');
+  assert.doesNotMatch(idle, /disabled=""/);
+  const busy = tagWith(render([row(1)], { undo: { sessionId: 's9', title: 'X' }, restoring: true }), 'data-recent-undo-button');
+  assert.match(busy, /disabled=""/);
+  assert.match(busy, /aria-busy="true"/);
+});
+
+test('a failed restore reads differently from a failed archive', () => {
+  assert.match(render([row(1)], { error: 'restore' }), /Не удалось вернуть чат/);
+  assert.match(render([row(1)], { error: 'archive' }), /Не удалось архивировать чат/);
+});
+
+test('«by my last message» is not a clock: the project order next to it already is one', () => {
+  const prompt = renderToStaticMarkup(SessionSortToggle({ order: 'prompt', onChange: noop, t }) as React.ReactElement);
+  assert.doesNotMatch(prompt, /lucide-clock/);
+  assert.match(prompt, /lucide-message-square/);
+  const created = renderToStaticMarkup(SessionSortToggle({ order: 'created', onChange: noop, t }) as React.ReactElement);
+  assert.doesNotMatch(created, /lucide-clock|lucide-message-square/);
+});
