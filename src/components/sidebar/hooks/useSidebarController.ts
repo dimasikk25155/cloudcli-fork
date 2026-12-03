@@ -17,7 +17,6 @@ import type {
 } from '../types/types';
 import {
   applyManualSessionOrder,
-  buildRecentProjects,
   clearLegacyStarredProjectIds,
   filterProjects,
   getAllSessions,
@@ -37,6 +36,8 @@ import {
   writeSessionSortOrder,
 } from '../utils/utils';
 import { sortProjects } from '../utils/projectSort';
+import { isSidebarView, readSidebarView, writeSidebarView } from '../utils/recentChats';
+import { attentionStore } from '../../attention/useAttention';
 import { onProjectSessionsRequest, setOpenSidebarProject } from '../utils/openProjectSessions';
 import { useSidebarGroups } from '../groups/useSidebarGroups';
 
@@ -114,16 +115,10 @@ export function useSidebarController({
   const [deletingProjects, setDeletingProjects] = useState<Set<string>>(new Set());
   const [deleteConfirmation, setDeleteConfirmation] = useState<DeleteProjectConfirmation | null>(null);
   const [sessionDeleteConfirmation, setSessionDeleteConfirmation] = useState<SessionDeleteConfirmation | null>(null);
-  const [searchMode, setSearchMode] = useState<SidebarSearchMode>('projects');
+  const [searchMode, setSearchMode] = useState<SidebarSearchMode>(readSidebarView);
   const [archivedProjects, setArchivedProjects] = useState<ArchivedProjectListItem[]>([]);
   const [archivedSessions, setArchivedSessions] = useState<ArchivedSessionListItem[]>([]);
   const [isArchivedSessionsLoading, setIsArchivedSessionsLoading] = useState(false);
-  // Map of sessionId -> ISO timestamp of the moment the user hid it from the
-  // Recent journal. Synced to the server so the choice applies on every device.
-  // Presence in the map is what hides a card: it stays hidden until the user
-  // opens that session again.
-  const [hiddenRecentSessions, setHiddenRecentSessions] = useState<Record<string, string>>({});
-  const hiddenRecentSessionsRef = useRef<Record<string, string>>({});
   // Project groups the user unfolded in the Running/Recent views. Those views
   // keep every folder shut until a click, so this set is opt-in, not opt-out.
   const [expandedJournalProjects, setExpandedJournalProjects] = useState<Set<string>>(
@@ -174,6 +169,13 @@ export function useSidebarController({
     });
   }, [selectedProject?.projectId]);
 
+  // «Проекты | Недавние» is remembered on this device (⚡ and the archive are not).
+  useEffect(() => {
+    if (isSidebarView(searchMode)) {
+      writeSidebarView(searchMode);
+    }
+  }, [searchMode]);
+
   // Раскрытый проект шторки — для кнопки «новый чат» нижней панели.
   useEffect(() => {
     const open = searchMode === 'projects' && expandedProjects.size === 1
@@ -186,6 +188,8 @@ export function useSidebarController({
   // «Домой» на телефоне просит показать чаты проекта: раскрыть только его и
   // подвести карточку к верху шторки (после того как список перерисовался).
   useEffect(() => onProjectSessionsRequest((projectId) => {
+    // The folder must be visible: leave «Недавние» (or ⚡) for the projects list.
+    setSearchMode('projects');
     setExpandedProjects((prev) => (prev.size === 1 && prev.has(projectId) ? prev : new Set([projectId])));
     window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
       const card = document.querySelector(`.app-sidebar [data-sidebar-project="${CSS.escape(projectId)}"]`);
@@ -289,86 +293,6 @@ export function useSidebarController({
       setIsArchivedSessionsLoading(false);
     }
   }, []);
-
-  const fetchHiddenRecentSessions = useCallback(async () => {
-    try {
-      const response = await api.getRecentHidden();
-      if (!response.ok) {
-        return;
-      }
-      const payload = (await response.json()) as { data?: { hidden?: Record<string, string> } };
-      const hidden = payload.data?.hidden;
-      if (hidden && typeof hidden === 'object') {
-        setHiddenRecentSessions(hidden);
-      }
-    } catch (error) {
-      console.error('[Sidebar] Failed to load recent-journal hidden list:', error);
-    }
-  }, []);
-
-  useEffect(() => {
-    hiddenRecentSessionsRef.current = hiddenRecentSessions;
-  }, [hiddenRecentSessions]);
-
-  /**
-   * Applies one add/remove to the hidden list locally, then mirrors the very
-   * same change on the server through a read-merge-write. Pushing the whole
-   * local map instead used to wipe the stored list whenever the local copy was
-   * stale — a failed initial load, or a card hidden on another device.
-   */
-  const mutateHiddenRecentSessions = useCallback(
-    (mutate: (current: Record<string, string>) => Record<string, string>) => {
-      setHiddenRecentSessions((previous) => mutate(previous));
-
-      void (async () => {
-        let base = hiddenRecentSessionsRef.current;
-
-        try {
-          const response = await api.getRecentHidden();
-          if (response.ok) {
-            const payload = (await response.json()) as { data?: { hidden?: Record<string, string> } };
-            if (payload.data?.hidden && typeof payload.data.hidden === 'object') {
-              base = payload.data.hidden;
-            }
-          }
-        } catch (error) {
-          console.error('[Sidebar] Failed to re-read recent-journal hidden list:', error);
-        }
-
-        try {
-          await api.setRecentHidden(mutate(base));
-        } catch (error) {
-          console.error('[Sidebar] Failed to persist recent-journal hidden list:', error);
-        }
-      })();
-    },
-    [],
-  );
-
-  const hideSessionFromRecent = useCallback(
-    (session: SessionWithProvider) => {
-      const sessionId = String(session.id);
-      const hiddenAt = new Date().toISOString();
-
-      mutateHiddenRecentSessions((current) => ({ ...current, [sessionId]: hiddenAt }));
-    },
-    [mutateHiddenRecentSessions],
-  );
-
-  const unhideSessionFromRecent = useCallback(
-    (sessionId: string) => {
-      if (!hiddenRecentSessionsRef.current[sessionId]) {
-        return;
-      }
-
-      mutateHiddenRecentSessions((current) => {
-        const next = { ...current };
-        delete next[sessionId];
-        return next;
-      });
-    },
-    [mutateHiddenRecentSessions],
-  );
 
   const expandJournalProject = useCallback((projectId: string) => {
     setExpandedJournalProjects((previous) => {
@@ -476,20 +400,6 @@ export function useSidebarController({
   }, [fetchArchivedSessions, searchMode]);
 
   useEffect(() => {
-    void fetchHiddenRecentSessions();
-  }, [fetchHiddenRecentSessions]);
-
-  useEffect(() => {
-    if (searchMode !== 'recent') {
-      return;
-    }
-
-    // Re-sync the hidden list when the Recent tab opens so a card hidden on
-    // another device (phone/desktop) is reflected here too.
-    void fetchHiddenRecentSessions();
-  }, [fetchHiddenRecentSessions, searchMode]);
-
-  useEffect(() => {
     setOptimisticStarByProjectId((previous) => {
       if (previous.size === 0) {
         return previous;
@@ -562,15 +472,12 @@ export function useSidebarController({
 
   const handleSessionClick = useCallback(
     (session: SessionWithProvider, projectId: string) => {
-      // Opening a hidden session means it is back in play, so it returns to the
-      // Recent journal instead of staying invisible while being worked on.
-      unhideSessionFromRecent(String(session.id));
       expandJournalProject(projectId);
       // Tag the session with its owning projectId so downstream handlers
       // can correlate it with the selectedProject in the app state.
       onSessionSelect({ ...session, __projectId: projectId });
     },
-    [expandJournalProject, onSessionSelect, unhideSessionFromRecent],
+    [expandJournalProject, onSessionSelect],
   );
 
   const resolveProjectStarState = useCallback(
@@ -776,25 +683,13 @@ export function useSidebarController({
     return keepIds;
   }, [activeSessionIds, groupsOn, groupsTree.pins, isSearching, selectedSessionId]);
 
-  const recentProjects = useMemo(
-    () => buildRecentProjects(sortedProjects, hiddenRecentSessions, sessionOrderByProject),
-    [sortedProjects, hiddenRecentSessions, sessionOrderByProject],
-  );
-
-  const recentSessionsCount = useMemo(
-    () => recentProjects.reduce((count, project) => count + (project.sessions?.length ?? 0), 0),
-    [recentProjects],
-  );
-
   const filteredProjects = useMemo(() => {
     const baseProjects =
       searchMode === 'running'
         ? runningProjects
-        : searchMode === 'recent'
-          ? recentProjects
-          : sortedProjects;
+        : sortedProjects;
     return filterProjects(baseProjects, debouncedSearchQuery);
-  }, [debouncedSearchQuery, sortedProjects, recentProjects, runningProjects, searchMode]);
+  }, [debouncedSearchQuery, sortedProjects, runningProjects, searchMode]);
 
   const filteredArchivedSessions = useMemo(() => {
     const normalizedSearch = debouncedSearchQuery.trim().toLowerCase();
@@ -915,6 +810,9 @@ export function useSidebarController({
 
       if (response.ok) {
         onSessionDelete?.(sessionId);
+        // The «Недавние» tab is built from the status store: re-read it so the
+        // archived chat leaves that list too (and not only after 20 s).
+        void attentionStore.refresh();
         await fetchArchivedSessions();
       } else {
         const errorText = await response.text();
@@ -1126,8 +1024,7 @@ export function useSidebarController({
     sessionDeleteConfirmation,
     filteredProjects,
     runningSessionsCount,
-    recentSessionsCount,
-    hideSessionFromRecent,
+    debouncedSearchQuery,
     expandJournalProject,
     archivedProjects: filteredArchivedProjects,
     archivedSessions: filteredArchivedSessions,

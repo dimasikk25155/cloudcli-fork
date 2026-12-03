@@ -1,14 +1,13 @@
 import React from 'react';
+import { CalendarPlus, Clock } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
-import { cn } from '../../../../lib/utils';
 import type { SessionSortOrder } from '../../types/types';
 
 /**
- * «Новые / Недавние» — order of chats inside every project. «Новые» is the
- * creation order (plus drag order), «Недавние» puts first the chat Dima last
- * wrote in; the agent's replies do not move a chat (server `lastPromptAt`).
- * Replaces the old «Недавние» tab (23.11, Dima's voice note).
+ * Order of chats inside every project, one round icon button: it flips
+ * creation order (calendar) and «by my last message» order (clock). The icon
+ * shows the order that is on now; the hint says what a tap does.
  */
 export default function SessionSortToggle({
   order,
@@ -19,41 +18,23 @@ export default function SessionSortToggle({
   onChange: (order: SessionSortOrder) => void;
   t: TFunction;
 }) {
-  // Same 24 px pill as the project switch, 44 px to the finger on a phone.
-  const segment = (active: boolean, side: 'left' | 'right') => cn(
-    'relative flex h-6 touch-manipulation items-center justify-center whitespace-nowrap rounded-full px-2 text-[11px] font-medium leading-none transition-colors',
-    'max-md:before:absolute max-md:before:-inset-y-2.5',
-    side === 'left' ? 'max-md:before:-left-3 max-md:before:right-0' : 'max-md:before:-right-3 max-md:before:left-0',
-    active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
-  );
-  const createdLabel = t('sessionSort.created', 'Новые');
-  const promptLabel = t('sessionSort.prompt', 'Недавние');
+  const next: SessionSortOrder = order === 'prompt' ? 'created' : 'prompt';
+  const label = order === 'prompt'
+    ? t('sessionSort.promptHint', 'Сверху чат, где ты писал последним')
+    : t('sessionSort.createdHint', 'Чаты по дате создания — новые сверху');
+  const Icon = order === 'prompt' ? Clock : CalendarPlus;
 
   return (
-    <div
-      role="group"
-      aria-label={t('sessionSort.label', 'Порядок чатов')}
-      className="flex flex-shrink-0 items-center rounded-full bg-muted/60 p-0.5"
+    <button
+      type="button"
+      onClick={() => onChange(next)}
+      title={label}
+      aria-label={label}
       data-session-sort={order}
+      // 24 px to the eye, 44 px to the finger on a phone.
+      className="relative flex h-6 w-6 flex-shrink-0 touch-manipulation items-center justify-center rounded-full bg-muted/60 text-muted-foreground transition-colors hover:text-foreground max-md:before:absolute max-md:before:-inset-2.5 max-md:before:content-['']"
     >
-      <button
-        type="button"
-        onClick={() => onChange('created')}
-        aria-pressed={order === 'created'}
-        title={t('sessionSort.createdHint', 'Чаты по дате создания — новые сверху')}
-        className={segment(order === 'created', 'left')}
-      >
-        {createdLabel}
-      </button>
-      <button
-        type="button"
-        onClick={() => onChange('prompt')}
-        aria-pressed={order === 'prompt'}
-        title={t('sessionSort.promptHint', 'Сверху чат, где ты писал последним')}
-        className={segment(order === 'prompt', 'right')}
-      >
-        {promptLabel}
-      </button>
-    </div>
+      <Icon className="h-3.5 w-3.5" aria-hidden />
+    </button>
   );
 }

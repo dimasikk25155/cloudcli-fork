@@ -47,7 +47,6 @@ type SidebarProjectItemProps = {
   onLoadMoreSessions: (projectId: string) => void;
   sessionPreviewKeepIds: ReadonlySet<string> | null;
   activeSessions: SessionActivityMap;
-  isRecentView?: boolean;
   isFoldOnlyHeader?: boolean;
   onNewSession: (project: Project) => void;
   onEditingSessionNameChange: (value: string) => void;
@@ -85,7 +84,6 @@ export default function SidebarProjectItem({
   onLoadMoreSessions,
   sessionPreviewKeepIds,
   activeSessions,
-  isRecentView = false,
   isFoldOnlyHeader = false,
   onNewSession,
   onEditingSessionNameChange,
@@ -192,7 +190,6 @@ export default function SidebarProjectItem({
               isSelected && 'bg-primary/5 border-primary/20',
               isStarred &&
                 !isSelected &&
-                !isRecentView &&
                 'bg-warning/5 border-warning/20',
             )}
             onClick={handleCardTap}
@@ -201,7 +198,7 @@ export default function SidebarProjectItem({
             <div className="flex items-center justify-between">
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 {/* Phone: 52 px, nearer the Home tiles (23.11 «иконки как на рабочем столе»). */}
-                <ProjectIcon project={project} size="touch" starred={isStarred && !isRecentView} />
+                <ProjectIcon project={project} size="touch" starred={isStarred} />
 
                 <div className="min-w-0 flex-1">
                   {isEditing ? (
@@ -238,7 +235,7 @@ export default function SidebarProjectItem({
                         {/* Pinned mark sits by the name, away from the chevron:
                             next to it, it was read as a button (14.11, 16.11).
                             It is static; pin/unpin is a long press on the card. */}
-                        {isStarred && !isRecentView && (
+                        {isStarred && (
                           <Star aria-hidden data-project-pin-mark className="h-3.5 w-3.5 flex-shrink-0 fill-current text-warning" />
                         )}
                         <h3 className="truncate text-[17px] font-normal leading-snug text-foreground" title={project.fullPath}>{project.displayName}</h3>
@@ -298,22 +295,20 @@ export default function SidebarProjectItem({
                 style={{ left: cardMenu.left, top: cardMenu.top }}
                 onClick={(event) => event.stopPropagation()}
               >
-                {!isRecentView && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-foreground active:bg-accent/70"
-                    onClick={() => {
-                      closeCardMenu();
-                      toggleStarProject();
-                    }}
-                  >
-                    <Star className={cn('h-4 w-4', isStarred && 'fill-current text-warning')} />
-                    {isStarred
-                      ? t('projects.unpinProject', 'Открепить')
-                      : t('projects.pinProject', 'Закрепить')}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-foreground active:bg-accent/70"
+                  onClick={() => {
+                    closeCardMenu();
+                    toggleStarProject();
+                  }}
+                >
+                  <Star className={cn('h-4 w-4', isStarred && 'fill-current text-warning')} />
+                  {isStarred
+                    ? t('projects.unpinProject', 'Открепить')
+                    : t('projects.pinProject', 'Закрепить')}
+                </button>
                 <button
                   type="button"
                   role="menuitem"
@@ -339,13 +334,12 @@ export default function SidebarProjectItem({
             isSelected && 'bg-accent text-accent-foreground',
             isStarred &&
               !isSelected &&
-              !isRecentView &&
               'bg-warning/5 hover:bg-warning/10',
           )}
           onClick={selectAndToggleProject}
         >
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <ProjectIcon project={project} size="sm" starred={isStarred && !isRecentView} />
+            <ProjectIcon project={project} size="sm" starred={isStarred} />
             <div className="min-w-0 flex-1 text-left">
               {isEditing ? (
                 <div className="space-y-1">
@@ -404,26 +398,24 @@ export default function SidebarProjectItem({
               </>
             ) : (
               <>
-                {!isRecentView && (
-                  <div
+                <div
+                  className={cn(
+                    'flex h-6 w-6 cursor-pointer items-center justify-center rounded opacity-40 transition-opacity group-hover:opacity-100',
+                    isStarred && 'opacity-100',
+                  )}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    toggleStarProject();
+                  }}
+                  title={isStarred ? t('tooltips.removeFromFavorites') : t('tooltips.addToFavorites')}
+                >
+                  <Star
                     className={cn(
-                      'flex h-6 w-6 cursor-pointer items-center justify-center rounded opacity-40 transition-opacity group-hover:opacity-100',
-                      isStarred && 'opacity-100',
+                      'h-3 w-3',
+                      isStarred ? 'fill-current text-warning' : 'text-muted-foreground',
                     )}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      toggleStarProject();
-                    }}
-                    title={isStarred ? t('tooltips.removeFromFavorites') : t('tooltips.addToFavorites')}
-                  >
-                    <Star
-                      className={cn(
-                        'h-3 w-3',
-                        isStarred ? 'fill-current text-warning' : 'text-muted-foreground',
-                      )}
-                    />
-                  </div>
-                )}
+                  />
+                </div>
                 {isExpanded ? (
                   <ChevronDown className="h-4 w-4 text-muted-foreground transition-colors group-hover:text-foreground" />
                 ) : (
@@ -446,7 +438,6 @@ export default function SidebarProjectItem({
         isLoadingMoreSessions={isLoadingMoreSessions}
         sessionPreviewKeepIds={sessionPreviewKeepIds}
         activeSessions={activeSessions}
-        isRecentView={isRecentView}
         currentTime={currentTime}
         editingSession={editingSession}
         editingSessionName={editingSessionName}

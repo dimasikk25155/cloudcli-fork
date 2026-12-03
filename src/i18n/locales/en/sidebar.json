@@ -137,6 +137,7 @@
     "name": "Alphabetical"
   },
   "search": {
+    "viewLabel": "List view",
     "modeProjects": "Projects",
     "searching": "Searching...",
     "noResults": "No results found",
@@ -175,10 +176,15 @@
   },
   "recent": {
     "title": "Recent",
-    "emptyTitle": "The journal is empty",
-    "emptyDescription": "Sessions you work in show up here and stay until you hide them with the ✕.",
-    "noMatchingSessions": "Nothing found among recent sessions."
+    "archived": "Chat archived",
+    "undo": "Undo",
+    "untitled": "New session",
+    "closeChat": "Archive chat",
+    "emptyHint": "Chats you wrote in or the agent answered in will show up here. ✕ archives.",
+    "noMatchingSessions": "Nothing found",
+    "showMore": "Show more"
   },
+
   "sessionSort": {
     "label": "Chat order",
     "created": "New",

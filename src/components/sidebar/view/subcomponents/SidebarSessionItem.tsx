@@ -29,7 +29,6 @@ type SidebarSessionItemProps = {
   shouldSuppressClick: () => boolean;
   selectedSession: ProjectSession | null;
   isProcessing: boolean;
-  isRecentView?: boolean;
   currentTime: Date;
   editingSession: string | null;
   editingSessionName: string;
@@ -82,7 +81,6 @@ export default function SidebarSessionItem({
   shouldSuppressClick,
   selectedSession,
   isProcessing,
-  isRecentView = false,
   currentTime,
   editingSession,
   editingSessionName,
@@ -393,7 +391,7 @@ export default function SidebarSessionItem({
                     event.stopPropagation();
                     onDeleteSession(session, sessionView.sessionName);
                   }}
-                  title={isRecentView ? t('tooltips.hideFromRecent', 'Remove from journal') : t('tooltips.closeSession', 'Архивировать или удалить')}
+                  title={t('tooltips.closeSession', 'Архивировать или удалить')}
                 >
                   {/* ✕ opens «Архивировать / Удалить навсегда»; a red bin read as instant deletion (23.11). */}
                   <X className="h-3.5 w-3.5 text-muted-foreground" />
@@ -533,7 +531,7 @@ export default function SidebarSessionItem({
                     event.stopPropagation();
                     onDeleteSession(session, sessionView.sessionName);
                   }}
-                  title={isRecentView ? t('tooltips.hideFromRecent', 'Remove from journal') : t('tooltips.closeSession', 'Архивировать или удалить')}
+                  title={t('tooltips.closeSession', 'Архивировать или удалить')}
                 >
                   <X className="h-3 w-3 text-muted-foreground" />
                 </button>

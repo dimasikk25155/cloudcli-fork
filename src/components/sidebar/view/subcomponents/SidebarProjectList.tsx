@@ -36,7 +36,6 @@ export type SidebarProjectListProps = {
   activeSessions: SessionActivityMap;
   isJournalView?: boolean;
   expandedJournalProjects: Set<string>;
-  isRecentView?: boolean;
   isProjectStarred: (projectName: string) => boolean;
   onEditingNameChange: (value: string) => void;
   onToggleProject: (projectName: string) => void;
@@ -78,7 +77,6 @@ export default function SidebarProjectList({
   activeSessions,
   isJournalView = false,
   expandedJournalProjects,
-  isRecentView = false,
   isProjectStarred,
   onEditingNameChange,
   onToggleProject,
@@ -159,7 +157,6 @@ export default function SidebarProjectList({
       onSessionSelect={onSessionSelect}
       onLoadMoreSessions={onLoadMoreSessions}
       activeSessions={activeSessions}
-      isRecentView={isRecentView}
       isFoldOnlyHeader={isJournalView}
       onNewSession={onNewSession}
       onEditingSessionNameChange={onEditingSessionNameChange}
@@ -179,7 +176,7 @@ export default function SidebarProjectList({
         ? state
         : (
           <>
-            {isJournalView || isRecentView
+            {isJournalView
               ? workspaceProjects.map(renderProject)
               : <GroupedProjectList projects={workspaceProjects} renderProject={renderProject} />}
             {codexInboxProjects.length > 0 && (

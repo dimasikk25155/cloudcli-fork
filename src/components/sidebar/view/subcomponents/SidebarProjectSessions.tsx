@@ -63,7 +63,6 @@ type SidebarProjectSessionsProps = {
   /** Чаты, видные всегда (работают, открыт, закреплены); null — без «первых 5». */
   sessionPreviewKeepIds: ReadonlySet<string> | null;
   activeSessions: SessionActivityMap;
-  isRecentView?: boolean;
   currentTime: Date;
   editingSession: string | null;
   editingSessionName: string;
@@ -115,7 +114,6 @@ export default function SidebarProjectSessions({
   isLoadingMoreSessions,
   sessionPreviewKeepIds,
   activeSessions,
-  isRecentView = false,
   currentTime,
   editingSession,
   editingSessionName,
@@ -252,7 +250,6 @@ export default function SidebarProjectSessions({
               shouldSuppressClick={shouldSuppressClick}
               selectedSession={selectedSession}
               isProcessing={activeSessions.has(session.id)}
-              isRecentView={isRecentView}
               currentTime={currentTime}
               editingSession={editingSession}
               editingSessionName={editingSessionName}

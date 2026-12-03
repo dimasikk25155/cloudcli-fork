@@ -58,20 +58,6 @@ export const writeSessionSortOrder = (order: SessionSortOrder): void => {
   window.dispatchEvent(new CustomEvent(SESSION_SORT_CHANGED_EVENT, { detail: order }));
 };
 
-/**
- * Decides whether a session belongs in the Recent journal.
- *
- * Hiding a card is a decision about the card itself. An idle CLI process keeps
- * touching its JSONL file (same content, newer mtime) and can sit in the
- * "running" set for hours after the conversation is finished, so neither
- * "newer than the hide timestamp" nor "currently running" may bring a hidden
- * card back. It returns only when the user opens that session again.
- */
-export const isSessionVisibleInRecentJournal = (
-  session: SessionWithProvider,
-  hiddenSessions: Record<string, string>,
-): boolean => !hiddenSessions[String(session.id)];
-
 const EXPANDED_JOURNAL_PROJECTS_STORAGE_KEY = 'sidebar-expanded-journal-projects';
 
 /**
@@ -401,22 +387,6 @@ export const getProjectNewestCreated = (project: Project): Date => {
  */
 export const getProjectLastActivity = (project: Project): Date => getProjectNewestCreated(project);
 
-const compareProjectsByNewestCreated = (projectA: Project, projectB: Project): number => {
-  const byCreated = getProjectNewestCreated(projectB).getTime() - getProjectNewestCreated(projectA).getTime();
-  if (byCreated !== 0) {
-    return byCreated;
-  }
-
-  const byName = (projectA.displayName || projectA.projectId).localeCompare(
-    projectB.displayName || projectB.projectId,
-  );
-  if (byName !== 0) {
-    return byName;
-  }
-
-  return projectA.projectId.localeCompare(projectB.projectId);
-};
-
 const getProjectPath = (project: Project): string => project.path || project.fullPath || '';
 
 /**
@@ -450,95 +420,6 @@ export const partitionCodexInboxProjects = (
   }
 
   return { workspaceProjects, codexInboxProjects };
-};
-
-export const RECENT_JOURNAL_LIMIT = 20;
-/** Сколько папок проектов показывают «Недавние»: Дима ведёт 8–9 проектов сразу. */
-export const RECENT_JOURNAL_PROJECT_LIMIT = 9;
-
-/**
- * Builds the Recent journal: which sessions appear is decided by activity,
- * how folders and cards are stacked is decided by creation time (or a pinned
- * drag order). Two parallel runs therefore cannot swap places mid-reply.
- *
- * The journal holds the `limit` most active sessions, but never more than
- * `projectLimit` folders — and those folders are always the `projectLimit`
- * most recently active projects, each with at least its latest session, so
- * one busy project cannot push the other parallel ones out of the list.
- */
-export const buildRecentProjects = (
-  sortedProjects: Project[],
-  hiddenSessions: Record<string, string>,
-  sessionOrderByProject: Record<string, string[]>,
-  limit: number = RECENT_JOURNAL_LIMIT,
-  projectLimit: number = RECENT_JOURNAL_PROJECT_LIMIT,
-): Project[] => {
-  const flattened = sortedProjects.flatMap((project) =>
-    getAllSessions(project).map((session) => ({ project, session })),
-  );
-
-  flattened.sort(
-    (a, b) => getSessionDate(b.session).getTime() - getSessionDate(a.session).getTime(),
-  );
-
-  const visible = flattened.filter(({ session }) =>
-    isSessionVisibleInRecentJournal(session, hiddenSessions),
-  );
-
-  const top: typeof visible = [];
-  const takenProjects = new Set<string>();
-  for (const entry of visible) {
-    const projectId = entry.project.projectId;
-    const isNewProject = !takenProjects.has(projectId);
-    if (isNewProject && takenProjects.size >= projectLimit) {
-      continue;
-    }
-    if (!isNewProject && top.length >= limit) {
-      continue;
-    }
-    takenProjects.add(projectId);
-    top.push(entry);
-    if (top.length >= limit && takenProjects.size >= projectLimit) {
-      break;
-    }
-  }
-
-  const byProjectId = new Map<string, Project>();
-  for (const { project, session } of top) {
-    const existing = byProjectId.get(project.projectId);
-    if (existing) {
-      existing.sessions = [...(existing.sessions ?? []), session];
-      continue;
-    }
-    byProjectId.set(project.projectId, {
-      ...project,
-      sessions: [session],
-      sessionMeta: {
-        ...project.sessionMeta,
-        hasMore: false,
-      },
-    });
-  }
-
-  return [...byProjectId.values()]
-    .sort(compareProjectsByNewestCreated)
-    .map((project) => {
-      const sessions = [...(project.sessions ?? [])].sort(
-        (a, b) =>
-          getSessionCreatedDate(b as SessionWithProvider).getTime()
-          - getSessionCreatedDate(a as SessionWithProvider).getTime(),
-      ) as SessionWithProvider[];
-
-      return {
-        ...project,
-        sessions: applyManualSessionOrder(sessions, sessionOrderByProject[project.projectId]),
-        sessionMeta: {
-          ...project.sessionMeta,
-          total: sessions.length,
-          hasMore: false,
-        },
-      };
-    });
 };
 
 /**

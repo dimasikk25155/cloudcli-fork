@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDeviceSettings } from '../../../hooks/useDeviceSettings';
@@ -8,6 +8,7 @@ import { useModEnabled } from '../../../hooks/useModEnabled';
 import { useSidebarGroupsSync } from '../groups/useSidebarGroups';
 import { useSidebarController } from '../hooks/useSidebarController';
 import { useSidebarAutoHideControl } from '../hooks/useSidebarAutoHide';
+import { useRecentChats } from '../hooks/useRecentChats';
 import { SessionMoveContext } from '../sessionMove/SessionMoveContext';
 import { SessionMoveLayer } from '../sessionMove/SessionMoveLayer';
 import { useSessionMoveController } from '../sessionMove/useSessionMoveController';
@@ -15,7 +16,7 @@ import { usePaletteOps } from '../../../contexts/PaletteOpsContext';
 import { settingsTabForAttention } from '../../bottom-bar/bottomBarModel';
 import { usePlannerAttention } from '../../consigliere/usePlannerAttention';
 import type { LLMProvider } from '../../../types/app';
-import type { AttentionItem } from '../../attention/types';
+import type { RecentChatRow } from '../utils/recentChats';
 import AttentionHub from '../../attention/view/AttentionHub';
 import { knownProvider } from '../../attention/utils/provider';
 import type { SessionWithProvider, SidebarProps } from '../types/types';
@@ -23,6 +24,7 @@ import type { SessionWithProvider, SidebarProps } from '../types/types';
 import SidebarCollapsed from './subcomponents/SidebarCollapsed';
 import SidebarContent from './subcomponents/SidebarContent';
 import SidebarModals from './subcomponents/SidebarModals';
+import type RecentChatsList from './subcomponents/RecentChatsList';
 import type { SidebarProjectListProps } from './subcomponents/SidebarProjectList';
 
 function Sidebar({
@@ -77,8 +79,7 @@ function Sidebar({
     searchMode,
     setSearchMode,
     runningSessionsCount,
-    recentSessionsCount,
-    hideSessionFromRecent,
+    debouncedSearchQuery,
     expandJournalProject,
     deletingProjects,
     deleteConfirmation,
@@ -186,23 +187,61 @@ function Sidebar({
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
   }, []);
 
-  // Hub row → the session inside its own project, the same way the archive
-  // opens a session: select the project, then the session.
-  const openAttentionSession = useCallback((item: AttentionItem) => {
-    const project = projects.find((candidate) => candidate.projectId === item.projectId);
+  // A chat opened by id (hub row, «Недавние» row): select its project, then the
+  // session — the same way the archive opens one. The chat need not be loaded in
+  // the project's list. On a phone selecting the project closes the drawer.
+  const openChatById = useCallback((target: { sessionId: string; projectId: string; provider: string; title: string | null }) => {
+    const project = projects.find((candidate) => candidate.projectId === target.projectId);
     if (project) {
       handleProjectSelect(project);
     }
-    const base = { id: item.sessionId, summary: item.title ?? undefined, __projectId: item.projectId || undefined };
-    const provider = knownProvider(item.provider);
+    const base = { id: target.sessionId, summary: target.title ?? undefined, __projectId: target.projectId || undefined };
+    const provider = knownProvider(target.provider);
     if (provider) {
       const session: SessionWithProvider = { ...base, __provider: provider };
-      handleSessionClick(session, item.projectId);
+      handleSessionClick(session, target.projectId);
       return;
     }
     // Engine this client does not know: open the session without claiming a provider.
     onSessionSelect(base);
   }, [handleProjectSelect, handleSessionClick, onSessionSelect, projects]);
+
+  const openAttentionSession = useCallback(
+    (item: { sessionId: string; projectId: string; provider: string; title: string | null }) => openChatById(item),
+    [openChatById],
+  );
+
+  const openRecentChat = useCallback((row: RecentChatRow) => {
+    openChatById({
+      sessionId: row.sessionId,
+      projectId: row.projectId,
+      provider: row.item.provider,
+      title: row.title || row.item.title,
+    });
+  }, [openChatById]);
+
+  const recentChats = useRecentChats({
+    enabled: searchMode === 'recent',
+    projects,
+    query: debouncedSearchQuery,
+    selectedSessionId: selectedSession?.id ? String(selectedSession.id) : null,
+    onArchived: (sessionId) => onSessionDelete?.(sessionId),
+    onRestored: () => { void refreshProjects(); },
+  });
+  const recentListProps: ComponentProps<typeof RecentChatsList> = {
+    rows: recentChats.rows,
+    total: recentChats.total,
+    query: debouncedSearchQuery,
+    selectedSessionId: selectedSession?.id ? String(selectedSession.id) : null,
+    isMobile,
+    showStatus: attentionOn,
+    undo: recentChats.undo,
+    error: recentChats.error,
+    onOpen: openRecentChat,
+    onClose: recentChats.closeChat,
+    onUndo: recentChats.restoreLast,
+    t,
+  };
 
   const handleProjectCreated = () => {
     void paletteOps.refreshProjects();
@@ -226,10 +265,9 @@ function Sidebar({
     deletingProjects,
     getProjectSessions,
     loadingMoreProjects,
-    sessionPreviewKeepIds: searchMode === 'running' || searchMode === 'recent' ? null : sessionPreviewKeepIds,
+    sessionPreviewKeepIds: searchMode === 'running' ? null : sessionPreviewKeepIds,
     activeSessions,
-    isJournalView: searchMode === 'running' || searchMode === 'recent',
-    isRecentView: searchMode === 'recent',
+    isJournalView: searchMode === 'running',
     isProjectStarred,
     onEditingNameChange: setEditingName,
     onToggleProject: toggleProject,
@@ -260,12 +298,6 @@ function Sidebar({
       void updateSessionSummary(projectName, sessionId, summary, provider);
     },
     onDeleteSession: (session, sessionName) => {
-      if (searchMode === 'recent') {
-        // In the Recent journal the ✕ only hides the card from the list — the
-        // session and its history are never touched.
-        hideSessionFromRecent(session);
-        return;
-      }
       showDeleteSessionConfirmation(null, session.id, sessionName, session.__provider);
     },
     t,
@@ -320,7 +352,7 @@ function Sidebar({
             isLoading={isLoading}
             projects={projects}
             runningSessionsCount={runningSessionsCount}
-            recentSessionsCount={recentSessionsCount}
+            recentListProps={recentListProps}
             archivedProjects={archivedProjects}
             archivedSessions={archivedSessions}
             archivedSessionsCount={archivedSessionsCount}

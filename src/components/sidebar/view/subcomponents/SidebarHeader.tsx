@@ -10,10 +10,12 @@ import { cn } from '../../../../lib/utils';
 import type { ProjectSortOrder, SessionSortOrder, SidebarSearchMode } from '../../types/types';
 import AttentionHubButton from '../../../attention/view/AttentionHubButton';
 import { useSidebarAutoHideControl } from '../../hooks/useSidebarAutoHide';
+import { readSidebarView } from '../../utils/recentChats';
 import Neo3Logo from '../../../branding/Neo3Logo';
 
 import ProjectSortToggle from './ProjectSortToggle';
 import SessionSortToggle from './SessionSortToggle';
+import SidebarViewTabs from './SidebarViewTabs';
 
 /**
  * Phone header buttons: round glass, 36 px to the eye and 44 px to the finger.
@@ -32,7 +34,6 @@ type SidebarHeaderProps = {
   isLoading: boolean;
   projectsCount: number;
   runningSessionsCount: number;
-  recentSessionsCount: number;
   archivedSessionsCount: number;
   isArchivedSessionsLoading: boolean;
   searchFilter: string;
@@ -61,7 +62,6 @@ export default function SidebarHeader({
   isLoading,
   projectsCount,
   runningSessionsCount,
-  recentSessionsCount,
   archivedSessionsCount,
   isArchivedSessionsLoading,
   searchFilter,
@@ -82,7 +82,7 @@ export default function SidebarHeader({
   t,
 }: SidebarHeaderProps) {
   const autoHide = useSidebarAutoHideControl();
-  const showSearchTools = (projectsCount > 0 || runningSessionsCount > 0 || recentSessionsCount > 0 || archivedSessionsCount > 0 || isArchivedSessionsLoading) && !isLoading;
+  const showSearchTools = (projectsCount > 0 || searchMode === 'recent' || runningSessionsCount > 0 || archivedSessionsCount > 0 || isArchivedSessionsLoading) && !isLoading;
   const searchPlaceholder = searchMode === 'archived'
     ? t('search.archivedPlaceholder', 'Search archived sessions...')
     : searchMode === 'running'
@@ -92,20 +92,20 @@ export default function SidebarHeader({
         : t('projects.searchPlaceholder');
   const runningBadgeText = runningSessionsCount > 99 ? '99+' : String(runningSessionsCount);
 
-  // One list only (23.11, Dima's voice note): the «Проекты / Недавние» tabs
-  // are gone. The row holds the chat order (Новые / Недавние — by his own
-  // last message), the project order (🕐 / А–Я) and ⚡N. ⚡N toggles the
-  // running view; leaving any other view returns to the projects list.
+  // The row: «Проекты | Недавние» tabs on the left (03.12: the tabs are back,
+  // Dima wants no chat to get lost); on the right the chat order (icon), the
+  // project order (🕐 / А–Я) and ⚡N. The order switches belong to «Проекты»
+  // only. ⚡N toggles the running view; the archive/running views offer the
+  // way back to the list instead of the tabs.
+  const isListView = searchMode === 'projects' || searchMode === 'recent';
   const NavTabs = ({ phone = false }: { phone?: boolean }) => (
     !showSearchTools ? null : (
       <div
         className={cn('flex min-w-0 items-center', phone ? 'gap-3' : 'gap-2')}
         data-sidebar-tabs={phone ? 'phone' : 'desktop'}
       >
-        {searchMode === 'projects' ? (
-          sessionSortOrder && onSessionSortOrderChange && (
-            <SessionSortToggle order={sessionSortOrder} onChange={onSessionSortOrderChange} t={t} />
-          )
+        {isListView ? (
+          <SidebarViewTabs view={searchMode} onChange={onSearchModeChange} t={t} />
         ) : (
           <button
             type="button"
@@ -118,12 +118,15 @@ export default function SidebarHeader({
         )}
 
         <div className={cn('ml-auto flex flex-shrink-0 items-center', phone ? 'gap-3' : 'gap-2')}>
+          {searchMode === 'projects' && sessionSortOrder && onSessionSortOrderChange && (
+            <SessionSortToggle order={sessionSortOrder} onChange={onSessionSortOrderChange} t={t} />
+          )}
           {searchMode === 'projects' && projectSortOrder && onProjectSortOrderChange && (
             <ProjectSortToggle order={projectSortOrder} onChange={onProjectSortOrderChange} t={t} />
           )}
           {runningSessionsCount > 0 && (
             <button
-              onClick={() => onSearchModeChange(searchMode === 'running' ? 'projects' : 'running')}
+              onClick={() => onSearchModeChange(searchMode === 'running' ? readSidebarView() : 'running')}
               aria-pressed={searchMode === 'running'}
               title={t('search.runningTooltip', 'Running sessions')}
               className={cn(

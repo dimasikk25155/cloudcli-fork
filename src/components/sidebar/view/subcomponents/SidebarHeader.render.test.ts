@@ -12,13 +12,12 @@ import SidebarHeader from './SidebarHeader.js';
 const noop = () => undefined;
 const t = ((key: string, fallback?: unknown) => (typeof fallback === 'string' ? fallback : key)) as never;
 
-const render = (searchMode: 'projects' | 'running' = 'projects') => renderToStaticMarkup(React.createElement(SidebarHeader, {
+const render = (searchMode: 'projects' | 'recent' | 'running' = 'projects') => renderToStaticMarkup(React.createElement(SidebarHeader, {
   isPWA: true,
   isMobile: true,
   isLoading: false,
   projectsCount: 30,
   runningSessionsCount: 2,
-  recentSessionsCount: 12,
   archivedSessionsCount: 0,
   isArchivedSessionsLoading: false,
   searchFilter: '',
@@ -59,17 +58,29 @@ const phoneStart = (html: string) => {
 const phoneHeader = (html: string) => html.slice(phoneStart(html));
 const desktopHeader = (html: string) => html.slice(0, phoneStart(html));
 
-test('one list, no tabs: the row holds chat order, project order and ⚡N (23.11)', () => {
-  // Dima's voice note 23.11: «Недавние» as a tab is gone; chats inside each
-  // project are ordered «Новые» (creation) or «Недавние» (his last message).
+test('tabs «Проекты | Недавние» lead the row; the chat order is an icon button without words', () => {
+  // 03.12: the tabs are back. «Недавние» must be in the row once — the chat
+  // order switch is a round icon button, not a second «Недавние» pill.
   for (const kind of ['phone', 'desktop'] as const) {
     const row = rowOf(render(), kind);
-    assert.doesNotMatch(row, /sidebar-nav-tab/, `${kind}: no tabs left`);
-    assert.match(row, /aria-label="Порядок чатов"/);
-    assert.match(row, /data-session-sort="prompt"/);
-    assert.match(row, />Новые</);
-    assert.match(row, />Недавние</);
+    assert.match(row, /data-sidebar-view="projects"/, `${kind}: tabs`);
+    assert.match(row, /aria-pressed="true"[^>]*>Проекты</, `${kind}: Проекты is active`);
+    assert.match(row, /aria-pressed="false"[^>]*>Недавние</, `${kind}: Недавние is not`);
+    assert.equal(row.match(/Недавние/g)?.length, 1, `${kind}: the word once`);
+    assert.match(row, /<button[^>]*data-session-sort="prompt"/);
+    assert.doesNotMatch(row, />Новые</);
     assert.match(row, /aria-label="Project order"/);
+    assert.match(row, /title="Running sessions"/);
+  }
+});
+
+test('on the «Недавние» tab the tab is active and the order switches are hidden', () => {
+  for (const kind of ['phone', 'desktop'] as const) {
+    const row = rowOf(render('recent'), kind);
+    assert.match(row, /data-sidebar-view="recent"/);
+    assert.match(row, /aria-pressed="true"[^>]*>Недавние</);
+    assert.doesNotMatch(row, /data-session-sort/);
+    assert.doesNotMatch(row, /aria-label="Project order"/);
     assert.match(row, /title="Running sessions"/);
   }
 });
@@ -84,7 +95,7 @@ test('phone row fits 320–365 px: the right cluster never shrinks', () => {
 
 test('outside the projects list (⚡N view) the row offers the way back instead of the switches', () => {
   const row = rowOf(render('running'), 'phone');
-  assert.doesNotMatch(row, /Порядок чатов/);
+  assert.doesNotMatch(row, /data-session-sort|data-sidebar-view/);
   assert.match(row, /search\.modeProjects/);
   assert.match(row, /aria-pressed="true"[^>]*title="Running sessions"|title="Running sessions"[^>]*aria-pressed="true"/);
 });

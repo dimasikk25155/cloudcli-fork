@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import { Activity, Archive, Folder, History, RotateCcw, Trash2 } from 'lucide-react';
+import React, { useRef, type ComponentProps } from 'react';
+import { Activity, Archive, Folder, RotateCcw, Trash2 } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { ScrollArea } from '../../../../shared/view/ui';
@@ -11,6 +11,7 @@ import SessionProviderLogo from '../../../llm-logo-provider/SessionProviderLogo'
 import { getAllSessions } from '../../utils/utils';
 import { SessionMoveNewProjectZone } from '../../sessionMove/SessionMoveLayer';
 
+import RecentChatsList from './RecentChatsList';
 import SidebarFooter from './SidebarFooter';
 import SidebarHeader from './SidebarHeader';
 import SidebarResizeHandle, { useSidebarWidth } from './SidebarResizeHandle';
@@ -95,7 +96,7 @@ type SidebarContentProps = {
   isLoading: boolean;
   projects: Project[];
   runningSessionsCount: number;
-  recentSessionsCount: number;
+  recentListProps: ComponentProps<typeof RecentChatsList>;
   archivedProjects: ArchivedProjectListItem[];
   archivedSessions: ArchivedSessionListItem[];
   archivedSessionsCount: number;
@@ -134,7 +135,7 @@ export default function SidebarContent({
   isLoading,
   projects,
   runningSessionsCount,
-  recentSessionsCount,
+  recentListProps,
   archivedProjects,
   archivedSessions,
   archivedSessionsCount,
@@ -190,7 +191,6 @@ export default function SidebarContent({
         isLoading={isLoading}
         projectsCount={projects.length}
         runningSessionsCount={runningSessionsCount}
-        recentSessionsCount={recentSessionsCount}
         archivedSessionsCount={archivedSessionsCount}
         isArchivedSessionsLoading={isArchivedSessionsLoading}
         searchFilter={searchFilter}
@@ -238,23 +238,7 @@ export default function SidebarContent({
             <SidebarProjectList {...projectListProps} />
           )
         ) : searchMode === 'recent' ? (
-          projectListProps.filteredProjects.length === 0 ? (
-            <div className="px-4 py-12 text-center md:py-8">
-              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-lg border border-border/70 bg-muted/50 md:mb-3">
-                <History className="h-6 w-6 text-muted-foreground" />
-              </div>
-              <h3 className="mb-2 text-base font-medium text-foreground md:mb-1">
-                {t('recent.emptyTitle', 'Journal is empty')}
-              </h3>
-              <p className="text-sm text-muted-foreground">
-                {recentSessionsCount > 0
-                  ? t('recent.noMatchingSessions', 'No recent sessions match this search.')
-                  : t('recent.emptyDescription', 'Sessions you work in show up here and stay until you hide them with ✕.')}
-              </p>
-            </div>
-          ) : (
-            <SidebarProjectList {...projectListProps} />
-          )
+          <RecentChatsList {...recentListProps} />
         ) : searchMode === 'archived' ? (
           isArchivedSessionsLoading ? (
             <div className="px-4 py-12 text-center md:py-8">

@@ -99,14 +99,6 @@ export const api = {
     authenticatedFetch('/api/providers/sessions/archived'),
   runningSessions: () =>
     authenticatedFetch('/api/providers/sessions/running'),
-  // Recent-journal hidden list (synced across devices via server app_config).
-  getRecentHidden: () =>
-    authenticatedFetch('/api/providers/recent-hidden'),
-  setRecentHidden: (hidden) =>
-    authenticatedFetch('/api/providers/recent-hidden', {
-      method: 'PUT',
-      body: JSON.stringify({ hidden }),
-    }),
   // Pinned sidebar order: { projectId -> sessionId[] }, synced across devices.
   getSessionOrder: () =>
     authenticatedFetch('/api/providers/session-order'),
