@@ -21,7 +21,7 @@ import BottomBar from '../bottom-bar/BottomBar';
 import { pickNewChatProject, settingsTabForAttention } from '../bottom-bar/bottomBarModel';
 import { usePlannerAttention } from '../consigliere/usePlannerAttention';
 import ToolPanelsHost from '../tools/ToolPanelsHost';
-import { onProjectSessionsRequest } from '../sidebar/utils/openProjectSessions';
+import { getOpenSidebarProject, onProjectSessionsRequest } from '../sidebar/utils/openProjectSessions';
 import { SidebarAutoHideContext, useSidebarAutoHide } from '../sidebar/hooks/useSidebarAutoHide';
 
 import { computeKeyboardInsets } from './keyboard-insets';
@@ -135,14 +135,18 @@ function AppContentInner() {
   const handleBarProjects = useCallback(() => setSidebarOpen((open) => !open), [setSidebarOpen]);
 
   const handleBarNewChat = useCallback(() => {
-    const project = pickNewChatProject(projects);
+    // Шторка открыта — чат в проекте, раскрытом в ней (или в том, чей чат под
+    // ней); на «Домой» — где был последний разговор.
+    const project = pickNewChatProject(projects, sidebarOpen
+      ? { openProjectId: getOpenSidebarProject(), selectedProjectId: selectedProject?.projectId }
+      : {});
     if (project) {
       handleNewSession(project);
     } else {
       // Разговоров ещё не было — выбрать проект можно только в списке.
       setSidebarOpen(true);
     }
-  }, [handleNewSession, projects, setSidebarOpen]);
+  }, [handleNewSession, projects, selectedProject?.projectId, setSidebarOpen, sidebarOpen]);
 
   const handleBarSettings = useCallback(() => {
     openSettings(settingsTabForAttention(plannerAttention.length));

@@ -43,13 +43,26 @@ export function activeBottomBarItem({
   return isHome ? 'home' : null;
 }
 
+export type NewChatContext = {
+  /** Проект, раскрытый в открытой шторке. */
+  openProjectId?: string | null;
+  /** Проект, чат которого сейчас под шторкой. */
+  selectedProjectId?: string | null;
+};
+
 /**
- * Проект для кнопки «новый чат»: тот, где был последний разговор. Служебные
+ * Проект для кнопки «новый чат»: тот, что открыт в шторке; иначе тот, чей чат
+ * под ней; иначе — где был последний разговор. В последнем случае служебные
  * папки (tmp, Codex, скрытые) не в счёт, если их не закрепили, — их нет ни на
  * «Домой», ни в «Всех проектах», и чат там оказался бы неожиданностью.
  * Проектов с разговорами нет — `null`: панель откроет шторку с проектами.
  */
-export function pickNewChatProject(projects: Project[]): Project | null {
+export function pickNewChatProject(projects: Project[], context: NewChatContext = {}): Project | null {
+  for (const id of [context.openProjectId, context.selectedProjectId]) {
+    if (!id) continue;
+    const open = projects.find((project) => project.projectId === id);
+    if (open) return open;
+  }
   let best: Project | null = null;
   let bestTime = 0;
   for (const project of projects) {

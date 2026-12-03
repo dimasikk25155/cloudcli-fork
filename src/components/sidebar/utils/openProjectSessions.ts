@@ -30,3 +30,14 @@ export const onProjectSessionsRequest = (handler: (projectId: string) => void): 
   window.addEventListener(OPEN_PROJECT_SESSIONS_EVENT, listener);
   return () => window.removeEventListener(OPEN_PROJECT_SESSIONS_EVENT, listener);
 };
+
+// Какой проект сейчас раскрыт в шторке. Шторка держит это в своём состоянии,
+// а оранжевая «новый чат» нижней панели живёт в AppContent — читает отсюда
+// в момент нажатия (03.12, просьба Димы: чат — в открытом проекте, не в прошлом).
+let openSidebarProjectId: string | null = null;
+
+export const setOpenSidebarProject = (projectId: string | null): void => {
+  openSidebarProjectId = projectId || null;
+};
+
+export const getOpenSidebarProject = (): string | null => openSidebarProjectId;

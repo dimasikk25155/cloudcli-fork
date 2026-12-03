@@ -37,7 +37,7 @@ import {
   writeSessionSortOrder,
 } from '../utils/utils';
 import { sortProjects } from '../utils/projectSort';
-import { onProjectSessionsRequest } from '../utils/openProjectSessions';
+import { onProjectSessionsRequest, setOpenSidebarProject } from '../utils/openProjectSessions';
 import { useSidebarGroups } from '../groups/useSidebarGroups';
 
 type ArchivedSessionsApiPayload = {
@@ -173,6 +173,15 @@ export function useSidebarController({
       return new Set([selectedProjectId]);
     });
   }, [selectedProject?.projectId]);
+
+  // Раскрытый проект шторки — для кнопки «новый чат» нижней панели.
+  useEffect(() => {
+    const open = searchMode === 'projects' && expandedProjects.size === 1
+      ? [...expandedProjects][0]
+      : null;
+    setOpenSidebarProject(open);
+  }, [expandedProjects, searchMode]);
+  useEffect(() => () => setOpenSidebarProject(null), []);
 
   // «Домой» на телефоне просит показать чаты проекта: раскрыть только его и
   // подвести карточку к верху шторки (после того как список перерисовался).

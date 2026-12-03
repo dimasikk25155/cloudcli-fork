@@ -83,6 +83,25 @@ test('новый чат не уходит в служебную папку, ко
   assert.equal(pickNewChatProject([pinned, project('рабочий', 3)])?.projectId, 'tmp-run');
 });
 
+test('новый чат из шторки — в раскрытом там проекте, а не в последнем', () => {
+  const projects = [project('свежий', 1), project('открытый', 9), project('под-шторкой', 5)];
+  assert.equal(pickNewChatProject(projects, { openProjectId: 'открытый' })?.projectId, 'открытый');
+  // Раскрытого нет — проект чата под шторкой.
+  assert.equal(
+    pickNewChatProject(projects, { openProjectId: null, selectedProjectId: 'под-шторкой' })?.projectId,
+    'под-шторкой',
+  );
+  assert.equal(
+    pickNewChatProject(projects, { openProjectId: 'открытый', selectedProjectId: 'под-шторкой' })?.projectId,
+    'открытый',
+  );
+  // Раскрытый проект без разговоров и служебный — всё равно он: его выбрали руками.
+  const scratch = project('tmp-run', null, { fullPath: '/private/tmp/run', path: '/private/tmp/run' });
+  assert.equal(pickNewChatProject([scratch, ...projects], { openProjectId: 'tmp-run' })?.projectId, 'tmp-run');
+  // Проекта уже нет в списке — как раньше, самый свежий.
+  assert.equal(pickNewChatProject(projects, { openProjectId: 'удалён' })?.projectId, 'свежий');
+});
+
 test('кнопка настроек со счётчиком ведёт на «Инструменты», без него — как обычно', () => {
   assert.equal(settingsTabForAttention(2), 'instruments');
   assert.equal(settingsTabForAttention(0), undefined);
