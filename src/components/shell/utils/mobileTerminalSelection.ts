@@ -1,6 +1,7 @@
 import type { IDisposable, Terminal } from '@xterm/xterm';
 
 import { copyTextToClipboard } from '../../../utils/clipboard';
+import { pasteIntoTerminal } from './terminalPaste';
 
 type TerminalCoords = {
   col: number;
@@ -209,6 +210,7 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
 
     const items: ContextMenuItem[] = [
       { label: 'Copy', action: () => this.copySelection() },
+      { label: 'Paste', action: () => this.pasteFromClipboard() },
       { label: 'Select All', action: () => this.selectAllText() },
     ];
 
@@ -667,6 +669,12 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     if (selectionText) {
       void copyTextToClipboard(selectionText);
     }
+    this.clearSelection();
+  }
+
+  private pasteFromClipboard(): void {
+    // Start the clipboard read inside the tap (iOS gesture), then drop the selection.
+    void pasteIntoTerminal(this.terminal);
     this.clearSelection();
   }
 

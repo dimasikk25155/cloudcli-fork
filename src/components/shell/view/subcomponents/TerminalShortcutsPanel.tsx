@@ -10,6 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import type { Terminal } from '@xterm/xterm';
 import { sendSocketMessage } from '../../utils/socket';
+import { pasteIntoTerminal } from '../../utils/terminalPaste';
 
 type Shortcut =
   | { type: 'key'; id: string; label: string; sequence: string }
@@ -73,20 +74,11 @@ export default function TerminalShortcutsPanel({
     terminalRef.current?.scrollToBottom();
   }, [terminalRef]);
 
-  const pasteFromClipboard = useCallback(async () => {
-    if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) {
-      return;
-    }
-
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text.length > 0) {
-        sendInput(text);
-      }
-    } catch {
-      // Ignore clipboard permission errors.
-    }
-  }, [sendInput]);
+  const pasteFromClipboard = useCallback(() => {
+    // Clipboard first; if the browser refuses, a visible field opens where the
+    // system "Paste" works (iPhone long-press on the terminal has none).
+    void pasteIntoTerminal(terminalRef.current);
+  }, [terminalRef]);
 
   const handleKeyPress = useCallback(
     (seq: string) => {
@@ -117,11 +109,12 @@ export default function TerminalShortcutsPanel({
             void pasteFromClipboard();
           }}
           disabled={!isConnected}
-          className={ICON_BTN}
+          className={`${ICON_BTN} flex items-center gap-1 px-2`}
           title={t('terminalShortcuts.paste', { defaultValue: 'Paste' })}
           aria-label={t('terminalShortcuts.paste', { defaultValue: 'Paste' })}
         >
           <Clipboard className="h-4 w-4" />
+          <span className="text-xs font-medium">{t('terminalShortcuts.paste', { defaultValue: 'Paste' })}</span>
         </button>
 
         {MOBILE_KEYS.map((key) => {

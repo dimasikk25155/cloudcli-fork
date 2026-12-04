@@ -112,6 +112,7 @@
     "uiScale": "Interface scale"
   },
   "terminalShortcuts": {
+    "paste": "Paste",
     "title": "Terminal Shortcuts",
     "sectionKeys": "Keys",
     "sectionNavigation": "Navigation",

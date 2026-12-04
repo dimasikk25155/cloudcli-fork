@@ -234,22 +234,10 @@ export function useShellTerminal({
         (event.ctrlKey || event.metaKey) &&
         event.key?.toLowerCase() === 'v'
       ) {
-        // Block native paste so data is only injected after clipboard-read resolves.
-        event.preventDefault();
-        event.stopPropagation();
-
-        if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
-          navigator.clipboard
-            .readText()
-            .then((text) => {
-              sendSocketMessage(wsRef.current, {
-                type: 'input',
-                data: text,
-              });
-            })
-            .catch(() => {});
-        }
-
+        // Keep xterm from sending ^V, but do NOT preventDefault: the browser's
+        // own paste event then reaches xterm's textarea and pastes the text.
+        // The old readText() path silently ate Ctrl+V whenever the browser
+        // refused clipboard access (Windows: only right-click paste worked).
         return false;
       }
 
