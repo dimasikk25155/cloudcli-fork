@@ -112,6 +112,7 @@
     "uiScale": "Масштаб интерфейса"
   },
   "terminalShortcuts": {
+    "paste": "Вставить",
     "title": "Горячие клавиши терминала",
     "sectionKeys": "Клавиши",
     "sectionNavigation": "Навигация",
