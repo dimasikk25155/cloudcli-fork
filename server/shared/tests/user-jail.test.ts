@@ -12,11 +12,29 @@ import {
   jailCommand,
   jailInstruction,
   jailSupported,
+  githubOriginOf,
   prepareCodexHome,
   prepareGrokSessionDir,
+  prepareJailDeploy,
   SANDBOX_EXEC,
+  SECURITY_TOOL,
   userJailFor,
 } from '@/shared/user-jail.js';
+
+/** Sets env vars for one test and restores them after. */
+function withEnv(t: { after: (fn: () => void) => void }, values: Record<string, string | undefined>): void {
+  const previous = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
 
 test('userJailFor: admins run free, teammates are fenced to the project folder', async (t) => {
   const tempDirectory = await realpath(await mkdtemp(path.join(tmpdir(), 'user-jail-')));
@@ -31,11 +49,15 @@ test('userJailFor: admins run free, teammates are fenced to the project folder',
     await rm(tempDirectory, { recursive: true, force: true });
   });
   delete process.env.NEO3_USER_JAIL;
+  const secretsFile = path.join(tempDirectory, 'secrets.env');
+  const deployDir = path.join(tempDirectory, 'team-deploy');
+  withEnv(t, { NEO3_SECRETS_FILE: secretsFile, NEO3_TEAM_DEPLOY_DIR: deployDir });
   closeConnection();
   process.env.DATABASE_PATH = path.join(tempDirectory, 'auth.db');
   await initializeDatabase();
   const dima = Number(userDb.createUserWithRole('dima', 'hash', 'admin').id);
   const slavik = Number(userDb.createUserWithRole('slavik', 'hash', 'user').id);
+  const sergei = Number(userDb.createUserWithRole('sergei', 'hash', 'user').id);
   const project = path.join(tempDirectory, 'project');
   await mkdir(project);
 
@@ -50,8 +72,92 @@ test('userJailFor: admins run free, teammates are fenced to the project folder',
   assert.equal(userJailFor(slavik, path.join(tempDirectory, 'missing')), 'deny');
   assert.equal(userJailFor(slavik, '/'), 'deny');
 
+
+  // The team Claude token closes the keychain; deployers come from config.json.
+  await writeFile(secretsFile, 'OTHER=1\nNEO3_TEAM_CLAUDE_TOKEN="sk-ant-oat01-test"\n');
+  await mkdir(deployDir);
+  await writeFile(path.join(deployDir, 'config.json'), JSON.stringify({ users: ['slavik'] }));
+  assert.deepEqual(userJailFor(sergei, project), { root: project, userId: sergei, keychainClosed: true });
+  // Deployer without a GitHub origin: ssh open, no git config.
+  assert.deepEqual(userJailFor(slavik, project), {
+    root: project, userId: slavik, keychainClosed: true, deploy: { files: [] },
+  });
+
   process.env.NEO3_USER_JAIL = 'off';
   assert.equal(userJailFor(slavik, project), null);
+});
+
+test('githubOriginOf: only the origin remote on GitHub', async (t) => {
+  const dir = await realpath(await mkdtemp(path.join(tmpdir(), 'user-jail-origin-')));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(path.join(dir, '.git'));
+  const config = (url: string) => writeFile(path.join(dir, '.git', 'config'),
+    `[core]\n\tbare = false\n[remote "upstream"]\n\turl = https://github.com/other/thing.git\n[remote "origin"]\n\turl = ${url}\n`);
+  for (const url of ['https://github.com/dima/shop.git', 'https://github.com/dima/shop', 'git@github.com:dima/shop.git',
+    'ssh://git@ssh.github.com:443/dima/shop.git', 'https://x-access-token@github.com/dima/shop.git']) {
+    await config(url);
+    assert.deepEqual(githubOriginOf(dir), { owner: 'dima', repo: 'shop' }, url);
+  }
+  await config('https://gitlab.com/dima/shop.git');
+  assert.equal(githubOriginOf(dir), null);
+  assert.equal(githubOriginOf(path.join(dir, 'missing')), null);
+});
+
+test('prepareJailDeploy: git pushes with the repo deploy key, never Dima sign-in', async (t) => {
+  const dir = await realpath(await mkdtemp(path.join(tmpdir(), 'user-jail-deploy-')));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const home = path.join(dir, 'home');
+  const deployDir = path.join(dir, 'team-deploy');
+  const project = path.join(dir, 'shop');
+  await mkdir(path.join(project, '.git'), { recursive: true });
+  await mkdir(home);
+  await writeFile(path.join(home, '.gitconfig'), '[user]\n\tname = Dima\n');
+  await writeFile(path.join(project, '.git', 'config'), '[remote "origin"]\n\turl = https://github.com/dima/shop.git\n');
+
+  // No key for this repo yet: deploy rights without a git config.
+  assert.deepEqual(prepareJailDeploy(project, 2, home, deployDir), { files: [] });
+
+  await mkdir(path.join(deployDir, 'github'), { recursive: true });
+  await writeFile(path.join(deployDir, 'github', 'dima__shop'), 'KEY');
+  await writeFile(path.join(deployDir, 'github', 'known_hosts'), 'HOSTS');
+  const deploy = prepareJailDeploy(project, 2, home, deployDir);
+  const gitConfig = path.join(deployDir, 'users', '2', 'gitconfig-dima__shop');
+  assert.deepEqual(deploy, {
+    gitConfig,
+    files: [path.join(deployDir, 'github', 'dima__shop'), path.join(deployDir, 'github', 'known_hosts'), gitConfig],
+  });
+  const text = readFileSync(gitConfig, 'utf8');
+  assert.match(text, new RegExp(`path = ${path.join(home, '.gitconfig')}`));
+  // Helpers reset after the include: Dima's osxkeychain helper is gone.
+  assert.ok(text.indexOf('helper =') > text.indexOf('[include]'));
+  assert.match(text, /\[url "ssh:\/\/git@ssh\.github\.com:443\/dima\/shop\.git"\]/);
+  assert.match(text, /insteadOf = https:\/\/github\.com\/dima\/shop\.git/);
+  assert.match(text, /sshCommand = ssh -F \/dev\/null -i '[^']*dima__shop' -o IdentitiesOnly=yes/);
+
+  const jailed = jailCommand({ root: project, deploy }, 'claude', ['-p']);
+  assert.deepEqual(jailed.args.slice(2), ['/usr/bin/env', `GIT_CONFIG_GLOBAL=${gitConfig}`, 'claude', '-p']);
+  // The key, known_hosts and config are readable inside the jail.
+  const profile = buildJailProfile({ root: project, deploy }, home, null);
+  assert.ok(profile.includes(`(literal "${path.join(deployDir, 'github', 'dima__shop')}")`));
+});
+
+test('buildJailProfile: team token closes the keychain, deployers keep ssh', () => {
+  const home = '/Users/dima';
+  const open = buildJailProfile({ root: '/Users/dima/p' }, home, null);
+  assert.match(open, /\(subpath "\/Users\/dima\/Library\/Keychains"\)/);
+  assert.ok(!open.includes(SECURITY_TOOL));
+  assert.match(open, /\(deny network-outbound \(remote tcp "\*:22"\)\)/);
+
+  const closed = buildJailProfile({ root: '/Users/dima/p', keychainClosed: true }, home, null);
+  assert.ok(!closed.includes('Library/Keychains'));
+  assert.match(closed, new RegExp(`\\(deny process-exec [^\\n]*\\(literal "${SECURITY_TOOL}"\\)`));
+
+  const deployer = buildJailProfile({ root: '/Users/dima/p', keychainClosed: true, deploy: { files: [] } }, home, null);
+  assert.ok(!deployer.includes('"*:22"'));
+  // Dima's git sign-in stays blocked for deployers too.
+  assert.match(deployer, /git-credential-osxkeychain/);
+  // ssh agent of Dima's session is closed to everyone.
+  assert.match(deployer, /com\\\.apple\\\.launchd/);
 });
 
 test('buildJailProfile: home closed, project open, Dima history closed again', () => {
@@ -78,6 +184,10 @@ test('buildJailProfile: home closed, project open, Dima history closed again', (
   assert.match(instruction, /git push/);
   assert.match(instruction, /AGENTS\.md/, 'project-level exceptions (Sergey publishes his lines)');
   assert.match(instruction, /\/p\./);
+  const deployer = jailInstruction({ root: '/p', deploy: { files: [] } });
+  assert.match(deployer, /Дима разрешил этому человеку деплой/);
+  assert.match(deployer, /боевой базы/, 'database, DNS, mailings and payments still wait for Dima');
+  assert.doesNotMatch(deployer, /Любой деплой — только после согласия Димы/);
   // Dima's setup: readable, never writable.
   assert.match(profile, /\(deny file-write\* [^\n]*\(literal "\/Users\/d\/\.claude\/settings\.json"\)/);
   assert.match(profile, /\(subpath "\/Users\/d\/\.claude\/skills"\)/);

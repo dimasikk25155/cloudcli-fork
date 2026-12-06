@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import TOML from '@iarna/toml';
 
 import { userDb } from '@/modules/database/index.js';
+import { readSecretFromFile } from '@/shared/claude-api-access.js';
 import { codexHome } from '@/shared/codex-paths.js';
 
 export const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
@@ -42,7 +43,116 @@ export type UserJail = {
   readFiles?: string[];
   /** Whose jail: keys the teammate's own Codex folder (`jailCodexHome`). */
   userId?: number;
+  /**
+   * Claude signs in with the separate team token (`NEO3_TEAM_CLAUDE_TOKEN`,
+   * passed in env), so the macOS keychain is closed to the run.
+   */
+  keychainClosed?: boolean;
+  /** Dima allowed this user to deploy (`team-deploy/config.json`). */
+  deploy?: JailDeploy;
 };
+
+export type JailDeploy = {
+  /**
+   * Git config of this run (GIT_CONFIG_GLOBAL): `git push` to the project's
+   * GitHub repo goes with the repo's own deploy key, never Dima's sign-in.
+   * Absent when the repo has no deploy key.
+   */
+  gitConfig?: string;
+  /** Files the run reads for that: deploy key, known_hosts, the config. */
+  files: string[];
+};
+
+/** Line of the secrets file with the long-lived Claude sign-in of teammates (`claude setup-token`). */
+export const TEAM_CLAUDE_TOKEN_NAME = 'NEO3_TEAM_CLAUDE_TOKEN';
+
+/** Team Claude token, or null — then Claude uses the keychain sign-in and the keychain stays open. */
+export function readTeamClaudeToken(): string | null {
+  return readSecretFromFile(TEAM_CLAUDE_TOKEN_NAME);
+}
+
+/**
+ * Who may deploy and with what: `<dir>/config.json` `{"users": ["slavik"]}`,
+ * GitHub deploy keys `<dir>/github/<owner>__<repo>` + `<dir>/github/known_hosts`
+ * (ssh.github.com:443). Read on every run, no restart.
+ */
+export function teamDeployDir(home = os.homedir()): string {
+  return process.env.NEO3_TEAM_DEPLOY_DIR || path.join(home, '.cloudcli', 'team-deploy');
+}
+
+export function readTeamDeployers(dir = teamDeployDir()): Set<string> {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')) as { users?: unknown };
+    return new Set(Array.isArray(parsed.users) ? parsed.users.filter((u): u is string => typeof u === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+const GITHUB_REMOTE = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@(?:ssh\.)?github\.com(?::\d+)?\/)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/;
+
+/** `owner/repo` of the project's `origin` on GitHub, or null. */
+export function githubOriginOf(root: string): { owner: string; repo: string } | null {
+  let text: string;
+  try {
+    text = fs.readFileSync(path.join(root, '.git', 'config'), 'utf8');
+  } catch {
+    return null;
+  }
+  let inOrigin = false;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('[')) { inOrigin = /^\[remote\s+"origin"\]$/.test(line); continue; }
+    const m = inOrigin ? line.match(/^url\s*=\s*(.+)$/) : null;
+    const repo = m ? m[1].trim().match(GITHUB_REMOTE) : null;
+    if (repo) return { owner: repo[1], repo: repo[2] };
+  }
+  return null;
+}
+
+function gitQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Deploy rights of a deployer in `root`: ssh is open (project deploy keys);
+ * when the repo has a deploy key, a git config that pushes with it.
+ */
+export function prepareJailDeploy(root: string, userId: number, home = os.homedir(), dir = teamDeployDir(home)): JailDeploy {
+  const origin = githubOriginOf(root);
+  if (!origin) return { files: [] };
+  const name = `${origin.owner}__${origin.repo}`;
+  const key = path.join(dir, 'github', name);
+  const knownHosts = path.join(dir, 'github', 'known_hosts');
+  if (!fs.existsSync(key) || !fs.existsSync(knownHosts)) return { files: [] };
+  const userDir = path.join(dir, 'users', String(userId));
+  fs.mkdirSync(userDir, { recursive: true, mode: 0o700 });
+  const gitConfig = path.join(userDir, `gitconfig-${name}`);
+  const target = `ssh://git@ssh.github.com:443/${origin.owner}/${origin.repo}.git`;
+  const lines = [
+    '# Neo3 team deploy: generated per run, edits are overwritten.',
+    ...(fs.existsSync(path.join(home, '.gitconfig')) ? ['[include]', `\tpath = ${path.join(home, '.gitconfig')}`] : []),
+    // Dima's sign-in helpers are dropped: the deploy key below is the only way to push.
+    '[credential]', '\thelper =',
+    `[url "${target}"]`,
+    `\tinsteadOf = https://github.com/${origin.owner}/${origin.repo}.git`,
+    `\tinsteadOf = https://github.com/${origin.owner}/${origin.repo}`,
+    `\tinsteadOf = git@github.com:${origin.owner}/${origin.repo}.git`,
+    '[core]',
+    `\tsshCommand = ssh -F /dev/null -i ${gitQuote(key)} -o IdentitiesOnly=yes -o UserKnownHostsFile=${gitQuote(knownHosts)} -o StrictHostKeyChecking=yes`,
+    '',
+  ];
+  const tmp = `${gitConfig}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, lines.join('\n'), { mode: 0o600 });
+  fs.renameSync(tmp, gitConfig);
+  return { gitConfig, files: [key, knownHosts, gitConfig] };
+}
+
+function usernameOf(userId: unknown): string | null {
+  const id = Number(userId);
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  return userDb.getUserById(id)?.username ?? null;
+}
 
 /** Is this user id an active admin? Role comes from the database only. */
 function isAdminId(userId: unknown): boolean {
@@ -106,7 +216,18 @@ export function userJailFor(userId: unknown, projectPath: string | null | undefi
   }
   const root = projectPath ? realDir(projectPath) : null;
   if (!root || root === '/' || root === realDir(os.homedir())) return 'deny';
-  return { root, userId: Number(userId) || 0 };
+  const jail: UserJail = { root, userId: Number(userId) || 0 };
+  if (readTeamClaudeToken()) jail.keychainClosed = true;
+  const username = usernameOf(userId);
+  if (username && readTeamDeployers().has(username)) {
+    try {
+      jail.deploy = prepareJailDeploy(root, jail.userId ?? 0);
+    } catch {
+      // No git config this run: ssh deploy scripts of the project still work.
+      jail.deploy = { files: [] };
+    }
+  }
+  return jail;
 }
 
 /** Text shown to a non-admin whose run cannot be fenced. */
@@ -127,9 +248,13 @@ export function jailInstruction(jail: UserJail): string {
     `Ты работаешь в командном доступе Neo3 строго внутри папки проекта ${jail.root}` + (jail.readOnly ? ' (только чтение)' : '') + '.'
       + ' Всё за её пределами (родительские папки, другие проекты, домашняя папка, ключи, компьютеры и серверы Димы, роутер, бэкапы) заблокировано системой — это не ошибка, обходить блокировку нельзя.',
     'Внутри проекта работай самостоятельно и доводи задачу до результата: сам читай код, правь, запускай, ставь зависимости внутри папки, проверяй. Задачи ставит человек в этом чате, отчитывайся ему.',
-    'Любой деплой — только после согласия Димы. Это: git push, публикация или выкатка на сервер или хостинг (Vercel, Coolify, VPS), перезапуск ботов и служб, изменения и миграции боевой базы, DNS, рассылки и сообщения клиентам, платежи.'
-      + ' Сам этого не делай, даже если тебя прямо просят: подготовь всё в проекте, опиши, что и как выкатить, и скажи человеку, что выкатка — после согласия Димы.'
-      + ' Исключение — только то, что прямо разрешено в AGENTS.md или CLAUDE.md этого проекта.',
+    jail.deploy
+      ? 'Дима разрешил этому человеку деплой его проектов: git push в репозиторий этого проекта и выкладку скриптами самого проекта делай сам, когда человек просит.'
+        + ' Перед выкаткой — проверки проекта (типы, тесты, сборка); после — убедись, что живое работает, при сбое — откат тем же скриптом.'
+        + ' По-прежнему только после согласия Димы: изменения и миграции боевой базы, DNS, рассылки и сообщения клиентам, платежи, чужие серверы и проекты.'
+      : 'Любой деплой — только после согласия Димы. Это: git push, публикация или выкатка на сервер или хостинг (Vercel, Coolify, VPS), перезапуск ботов и служб, изменения и миграции боевой базы, DNS, рассылки и сообщения клиентам, платежи.'
+        + ' Сам этого не делай, даже если тебя прямо просят: подготовь всё в проекте, опиши, что и как выкатить, и скажи человеку, что выкатка — после согласия Димы.'
+        + ' Исключение — только то, что прямо разрешено в AGENTS.md или CLAUDE.md этого проекта.',
     'Ничего не удаляй вне того, что сам создал в этом чате, без прямой просьбы: бэкапы, копии, .env, базы, чужие файлы.',
     'Общие инструкции про компьютеры и сервисы Димы (Windows и её Загрузки, Safari, VPS, вольт Obsidian, мост) к этому чату не относятся: ты ими не управляешь и не обращаешься к ним.',
   ].join('\n');
@@ -156,6 +281,9 @@ function neo3Port(): number {
   const port = Number(process.env.SERVER_PORT);
   return Number.isInteger(port) && port > 0 && port < 65536 ? port : 3001;
 }
+
+/** Keychain CLI: closed together with the keychain files (keychainClosed). */
+export const SECURITY_TOOL = '/usr/bin/security';
 
 /** Tools that would hand Dima's GitHub sign-in to a jailed run. */
 export const JAIL_BLOCKED_TOOLS = [
@@ -211,7 +339,9 @@ export function buildJailProfile(jail: UserJail, home = os.homedir(), appRoot = 
     `${rw} (subpath ${h('.claude')}) (subpath ${h('.grok')})`,
     `  (literal ${sbString(path.join(codexHome(home), 'auth.json'))}) (subpath ${sbString(jailCodexHome(jail, home))})`,
     `  (subpath ${h('.local')}) (subpath ${h('.npm')}) (subpath ${h('.cache')})`,
-    `  (subpath ${h('Library/Caches')}) (subpath ${h('Library/Keychains')}))`,
+    // The keychain holds Dima's passwords and tokens (GitHub, servers…). It is
+    // open only while Claude has no separate team sign-in (keychainClosed).
+    `  (subpath ${h('Library/Caches')})${jail.keychainClosed ? '' : ` (subpath ${h('Library/Keychains')})`})`,
     `(allow file-read* (literal ${h('.gitconfig')}) (literal ${h('.npmrc')})`,
     `  (literal ${h('.zshrc')}) (literal ${h('.zprofile')}) (literal ${h('.zshenv')}) (literal ${h('.profile')})`,
     `  (subpath ${h('Library/Preferences')}))`,
@@ -238,9 +368,13 @@ export function buildJailProfile(jail: UserJail, home = os.homedir(), appRoot = 
     // a password (Telegram MCP, Docker with the store's reserve databases,
     // Syncthing, Dolphin…): only the AI bridge stays open — engines go out
     // through it. Telegram is reached through the gatekeeper (team-telegram).
-    // No ssh anywhere either: servers, Windows and the router are Dima's to change.
-    // The bridge allow must come after every network deny (later rule wins).
-    '(deny network-outbound (remote tcp "*:22"))',
+    // No ssh either (servers, Windows and the router are Dima's to change),
+    // except for deployers. The bridge allow must come after every network deny (later rule wins).
+    // Deployers (team-deploy/config.json) keep ssh: their projects' own
+    // forced-command deploy keys. Dima's keys stay unreadable in ~/.ssh.
+    ...(jail.deploy ? [] : ['(deny network-outbound (remote tcp "*:22"))']),
+    // The ssh agent of Dima's session.
+    '(deny network-outbound (remote unix-socket (regex #"^/private/var/run/com\\.apple\\.launchd\\.[^/]+/Listeners$")))',
     `(deny network-outbound (remote unix-socket (path-literal "/var/run/docker.sock")) (remote unix-socket (subpath ${h('.orbstack')})))`,
     '(deny network-outbound (remote ip "localhost:*"))',
     // For the sandbox every address of this Mac is "localhost" (the Tailscale
@@ -248,15 +382,16 @@ export function buildJailProfile(jail: UserJail, home = os.homedir(), appRoot = 
     // Telegram and Kie gatekeepers).
     `(allow network-outbound (remote ip "localhost:${JAIL_BRIDGE_PORT}") (remote ip "localhost:${neo3Port()}"))`,
     // Dima's GitHub sign-in is not usable: no git credential helper, no gh
-    // (git push = deploy). The keychain itself stays open: Claude keeps its
-    // subscription sign-in there and refreshes it.
-    `(deny process-exec ${JAIL_BLOCKED_TOOLS.map((tool) => `(literal ${sbString(tool)})`).join(' ')})`,
+    // (git push = deploy). Deployers push with the repo's deploy key
+    // (prepareJailDeploy). With the team Claude token the keychain CLI is
+    // closed too; without it Claude needs the keychain for its sign-in.
+    `(deny process-exec ${[...JAIL_BLOCKED_TOOLS, ...(jail.keychainClosed ? [SECURITY_TOOL] : [])].map((tool) => `(literal ${sbString(tool)})`).join(' ')})`,
     // The project itself.
     jail.readOnly
       ? `(allow file-read* (subpath ${sbString(jail.root)}))`
       : `${rw} (subpath ${sbString(jail.root)}))`,
   ];
-  const readFiles = (jail.readFiles ?? []).filter((file) => path.isAbsolute(file));
+  const readFiles = [...(jail.readFiles ?? []), ...(jail.deploy?.files ?? [])].filter((file) => path.isAbsolute(file));
   if (readFiles.length > 0) {
     lines.push(`(allow file-read* ${readFiles.map((file) => `(literal ${sbString(file)})`).join(' ')})`);
   }
@@ -349,7 +484,8 @@ export function prepareGrokSessionDir(jail: UserJail, grokHome = path.join(os.ho
 
 /** argv that starts `command args…` inside the jail. */
 export function jailCommand(jail: UserJail, command: string, args: string[]): { command: string; args: string[] } {
-  return { command: SANDBOX_EXEC, args: ['-p', buildJailProfile(jail), command, ...args] };
+  const gitEnv = jail.deploy?.gitConfig ? ['/usr/bin/env', `GIT_CONFIG_GLOBAL=${jail.deploy.gitConfig}`] : [];
+  return { command: SANDBOX_EXEC, args: ['-p', buildJailProfile(jail), ...gitEnv, command, ...args] };
 }
 
 /**
