@@ -34,7 +34,8 @@ export type WorkbenchTabKind =
   | 'autopilot'
   | 'plugin'
   | 'safari'
-  | 'newtab';
+  | 'newtab'
+  | 'file';
 
 /** «Новая вкладка» of the «+» button: a launcher that turns into the picked tab. */
 export const NEW_TAB_KIND = 'newtab' satisfies WorkbenchTabKind;

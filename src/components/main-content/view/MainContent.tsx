@@ -31,12 +31,16 @@ import { useModEnabled } from '../../../hooks/useModEnabled';
 import { useSafariLiveAutoOpen } from '../../safari-live/useSafariLiveAutoOpen';
 import { useAuth } from '../../auth/context/AuthContext';
 import {
+  FILE_TAB_FOLDER_EVENT,
   WorkbenchCanvas,
   WorkbenchLayout,
   WorkbenchToggle,
+  needsFolderProbe,
   openWorkbenchTab,
+  planChatFileOpen,
   useWorkbench,
   useWorkbenchAccountSync,
+  type FileTabFolderDetail,
 } from '../../workbench';
 import MobileCanvasButton from './subcomponents/MobileCanvasButton';
 
@@ -224,10 +228,47 @@ function MainContent({
     [openFileAsModal, selectedProject?.projectId],
   );
 
+  // Рабочий стол включён: путь-файл из чата открывается вкладкой справа (на
+  // телефоне — холстом во весь экран), где бы он ни лежал; папка — прежним окном.
+  // `path-info` спрашиваем только, чтобы отличить папку.
+  const canvasSessionId = selectedSession?.id ?? null;
+  const openPathOnCanvas = useCallback(
+    async (projectId: string, filePath: string) => {
+      let info: { isDirectory?: boolean; path?: string } | null = null;
+      if (needsFolderProbe(filePath)) {
+        try {
+          const response = await api.pathInfo(projectId, filePath);
+          const body = await response.json().catch(() => null);
+          if (response.ok && body) info = body;
+        } catch {
+          // Без ответа — это не папка: вкладка сама спросит сервер и всё объяснит.
+        }
+      }
+      const plan = planChatFileOpen({ workbenchOn: true, filePath, projectId, canvasSessionId, info });
+      if (plan.action === 'folder') setFolderPath(plan.path);
+      else if (plan.action === 'tab') openWorkbenchTab(plan.sessionId, plan.tab);
+    },
+    [canvasSessionId],
+  );
+
+  useEffect(() => {
+    if (!workbenchOn) return undefined;
+    const onFolder = (event: Event) => {
+      const detail = (event as CustomEvent<FileTabFolderDetail>).detail;
+      if (detail?.path) setFolderPath(detail.path);
+    };
+    window.addEventListener(FILE_TAB_FOLDER_EVENT, onFolder);
+    return () => window.removeEventListener(FILE_TAB_FOLDER_EVENT, onFolder);
+  }, [workbenchOn]);
+
   const openPathFromChat = useCallback(
     async (filePath: string) => {
       const projectId = selectedProject?.projectId;
       if (!projectId) return;
+      if (workbenchOn) {
+        await openPathOnCanvas(projectId, filePath);
+        return;
+      }
 
       try {
         const response = await api.pathInfo(projectId, filePath);
@@ -263,7 +304,7 @@ function MainContent({
         resolvedFileOpen(filePath);
       }
     },
-    [openResolvedFile, resolvedFileOpen, selectedProject?.projectId, setOpenAsModal],
+    [openPathOnCanvas, openResolvedFile, resolvedFileOpen, selectedProject?.projectId, setOpenAsModal, workbenchOn],
   );
 
   const loadBrowserUseSettings = useCallback(async () => {

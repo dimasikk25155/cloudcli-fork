@@ -91,6 +91,18 @@ test('tabs are kept per session and survive a reload', () => {
   assert.deepEqual(reloaded.getSession('s3').tabs, []);
 });
 
+test('a file tab survives a reload with its ref (projectId + path as named)', () => {
+  const storage = memoryStorage();
+  const ref = 'p%201|%2FVolumes%2F%D0%90%D1%80%D1%85%D0%B8%D0%B2%2Freport.html';
+  const first = createWorkbenchStore({ storage });
+  first.openTab('s1', { kind: 'file', title: 'report.html', ref });
+
+  const reloaded = createWorkbenchStore({ storage }).getSession('s1');
+  assert.deepEqual(reloaded.tabs, [{ id: `file:${ref}`, kind: 'file', title: 'report.html', ref }]);
+  assert.equal(reloaded.activeTabId, `file:${ref}`);
+  assert.equal(reloaded.open, true);
+});
+
 test('the width is remembered and sent to the account as a JSON string', () => {
   const storage = memoryStorage();
   const saved: string[] = [];

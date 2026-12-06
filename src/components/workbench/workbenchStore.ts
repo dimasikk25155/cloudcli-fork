@@ -44,7 +44,7 @@ export const DEFAULT_LAYOUT: Readonly<WorkbenchLayout> = { ratio: 0.5 };
 
 const TAB_KINDS: ReadonlySet<string> = new Set<WorkbenchTabKind>([
   'inspector', 'limits', 'artifacts', 'artifact', 'btw', 'chat', 'advisor', 'report',
-  'terminal', 'files', 'stats', 'autopilot', 'plugin', 'safari', NEW_TAB_KIND,
+  'terminal', 'files', 'stats', 'autopilot', 'plugin', 'safari', NEW_TAB_KIND, 'file',
 ]);
 const EMPTY_SESSION: WorkbenchSessionState = Object.freeze({ open: false, tabs: [], activeTabId: null }) as WorkbenchSessionState;
 
