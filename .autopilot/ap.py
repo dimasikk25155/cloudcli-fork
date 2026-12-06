@@ -14,17 +14,19 @@
     python3 .autopilot/ap.py ticket 02 review
     python3 .autopilot/ap.py ticket 02 repair --note "пустой адрес проходит — R01.1"
     python3 .autopilot/ap.py ticket 02 done --tests 34/0 --commit a1b2c3d
-    python3 .autopilot/ap.py ticket 03 retry | fail --note "…" | reset
+    python3 .autopilot/ap.py ticket 03 retry | fail --note "…" | reset   # retry и repair — не больше двух
+    python3 .autopilot/ap.py ticket 03 reset --by-user "«давай ещё раз, ключ добавил»"   # упавший — только так
     python3 .autopilot/ap.py stage build done | fail --note "…"
     python3 .autopilot/ap.py add concerns "src/notify.ts:40 — два формата даты"
     python3 .autopilot/ap.py add debt.emptyEnv TELEGRAM_BOT_TOKEN
     python3 .autopilot/ap.py coverage found=2 fixed=1 deferred=1 --item "R07 — отложено: …"
     python3 .autopilot/ap.py add report "Два формата даты в уведомлениях — оставлено"
-    python3 .autopilot/ap.py blind checked=12 matched=11 --mismatch "R07 — статус не виден"
+    python3 .autopilot/ap.py blind checked=12 matched=11 --mismatch "R07 — статус не виден"   # два раза за прогон
     python3 .autopilot/ap.py tests 34/0                 # последний полный прогон
     python3 .autopilot/ap.py ask briefing --note "три вопроса в чате"   # ждём пользователя
     python3 .autopilot/ap.py answered                   # ответил (stage/ticket закрывают сами)
     python3 .autopilot/ap.py finish --result "Бот принимает заявки и пишет их в таблицу"
+    python3 .autopilot/ap.py finish --result "…" --by-user "«сдавай как есть»"   # если finish отказал
     python3 .autopilot/ap.py reopen                     # второй бриф в сданном прогоне
     python3 .autopilot/ap.py commits                    # коммиты сданных тасков ещё в истории?
     python3 .autopilot/ap.py                            # просто синхронизировать
@@ -34,7 +36,7 @@
 пройденные этапы закрыты, снимок вписан в dashboard.html, сервер жив. Время
 ставит сам скрипт, с секундами и поясом, — агент его не пишет никогда.
 
-Флаги: --check-update (сверить версию навыка с GitHub), --no-serve, --stop.
+Флаги: --check-update (сверить версию навыка с GitHub), --no-serve, --stop, --help.
 Работает на macOS, Linux и Windows (в том числе из Git Bash).
 """
 
@@ -136,7 +138,7 @@ def log(state, event, **kw):
 
 
 def set_gate(state, g, ok, **kw):
-    """Гейт решается событием, которое его проверяет: G1 — открытием спецификации,
+    """Гейт решается событием, которое его проверяет: G1 — манифестом (refresh_g1),
     G2 — coverage, G3 — check-plan, G4 — blind. Повторная проверка перезаписывает."""
     rec = {"ok": bool(ok), "at": state["updatedAt"]}
     rec.update({k: v for k, v in kw.items() if v is not None})
@@ -225,10 +227,28 @@ def manifest_rows(state):
     return None if rows is None else [(r["id"], r["status"]) for r in rows]
 
 
+def refresh_g1(state, create=False):
+    """G1 решает манифест, а его правят и после спецификации: гейт идёт за таблицей,
+    иначе остаётся красным про вопросы, которых давно нет, — или зелёным про закрытые,
+    которые открылись снова."""
+    g = (state.get("gates") or {}).get("G1")
+    if g is None and not create:
+        return
+    rows = [r for r in manifest_table(state) or [] if not r["id"].startswith("D")]
+    if not rows:
+        return
+    n = sum(1 for r in rows if r["status"] == "open")
+    if g is None or (g["ok"], g.get("open")) != (n == 0, n):
+        set_gate(state, "G1", n == 0, open=n, total=len(rows))
+    else:
+        g["total"] = len(rows)
+
+
 def recount(state):
     table = manifest_table(state)
     if table is None:
         return
+    refresh_g1(state)
     # Список для страницы — слова пользователя и что с ними стало. Основание нужно
     # только там, где требование не сделано как написано.
     state["reqList"] = [dict({"id": r["id"], "text": r["text"], "status": r["status"]},
@@ -305,12 +325,22 @@ def parse_ticket(path):
     return {
         "id": tid, "title": title,
         "requirements": ids(get("требования", "requirements")),
-        "blockedBy": [x.zfill(2) for x in re.findall(r"\d+", get("зависит от", "blocked by"))],
+        "blockedBy": re.findall(r"[A-Za-z]*\d+[a-z]?", get("зависит от", "blocked by")),
         "wave": int(wave.group()) if wave else None,
         "zone": re.findall(r"`([^`]+)`", get("зона", "zone")),
         "review": get("ревью", "review") or None,
         "model": get("модель", "model") or None,
     }
+
+
+def dep_id(ref, ids):
+    """Ссылка из «Зависит от» → id таска. `2`, `02`, `T2` — это таск 02; ссылка, которая
+    сама есть id таска (`F1`, `E34`), остаётся как есть; любая другая — тоже как есть,
+    и check-plan назовёт её несуществующей. Цифры из чужой ссылки не вынимаются никогда."""
+    if ref in ids:
+        return ref
+    m = re.match(r"^[Tt]?(\d+)$", ref)
+    return m.group(1).zfill(2) if m else ref
 
 
 def publish_tickets(state):
@@ -330,6 +360,9 @@ def publish_tickets(state):
         t.setdefault("retries", 0)
         t.setdefault("repairs", 0)
         out.append(t)
+    ids = {t["id"] for t in out}
+    for t in out:
+        t["blockedBy"] = [dep_id(b, ids) for b in t["blockedBy"]]
     state["tickets"] = out
     rows = dict(manifest_rows(state) or [])
     where = {}
@@ -807,10 +840,7 @@ def cmd_stage(state, pos, opt):
     if isinstance(opt.get("note"), str):
         s["note"] = opt["note"]
     if sid == "spec" and action in ("start", "done"):
-        rows = [r for r in manifest_table(state) or [] if not r["id"].startswith("D")]
-        if rows:
-            n = sum(1 for r in rows if r["status"] == "open")
-            set_gate(state, "G1", n == 0, open=n, total=len(rows))
+        refresh_g1(state, create=True)
     log(state, "stage", id=sid, act=action,
         note=opt["note"] if action in ("skip", "fail") and isinstance(opt.get("note"), str) else None)
 
@@ -832,6 +862,30 @@ def close_requirements(state, tk, opt, t):
     manifest_update(state, changes)
 
 
+CAP = 2      # дозапросов и свежих перезапусков на таск — phases/5-repair.md
+
+
+def refuse_ticket(tk, act, by_user, commit):
+    """Лимиты ремонта — не совет, а отказ: оркестратор долгого прогона забывает
+    текст правила, а отказ команды забыть нельзя. Упавший таск снова пускает
+    в работу только пользователь — его словами в --by-user."""
+    i = tk["id"]
+    if tk.get("status") == "failed":
+        if act == "reset" and by_user:
+            return
+        die("таск %s упал — дальше решает пользователь. Скажи ему, что блокирует, и жди ответа; "
+            "перезапуск только по его словам: ticket %s reset --by-user \"<цитата>\"" % (i, i))
+    if act == "retry" and tk.get("retries", 0) >= CAP:
+        die("таск %s: два свежих перезапуска уже были — третьего нет. "
+            "ticket %s fail --note \"что блокирует\" и вопрос пользователю" % (i, i))
+    if act == "repair" and tk.get("repairs", 0) >= CAP:
+        die("таск %s: два дозапроса уже были — дальше свежий контекст (ticket %s retry) "
+            "или fail с вопросом пользователю" % (i, i))
+    if act == "done" and not commit and not tk.get("commit"):
+        die("таск %s: нет --commit — сдан только закоммиченный таск. Git отказал — это сбой машины, "
+            "не ремонт: ticket %s fail --note \"что ответил git\" и вопрос пользователю" % (i, i))
+
+
 def cmd_ticket(state, pos, opt):
     acts = [p for p in pos if p in TICKET_STATUSES]
     ids = [p for p in pos if p not in TICKET_STATUSES]
@@ -839,11 +893,15 @@ def cmd_ticket(state, pos, opt):
         die("ticket <id…> start|review|repair|done|fail|retry|reset")
     act = acts[0]
     known = {t["id"]: t for t in state.get("tickets") or []}
+    by_user = opt.get("by-user") if isinstance(opt.get("by-user"), str) else None
     t = now()
-    for i in ids:
+    for i in ids:                                    # сначала все отказы — потом запись
         tk = known.get(i)
         if tk is None:
             die("таска %s нет — сначала `ap.py tickets`" % i)
+        refuse_ticket(tk, act, by_user, opt.get("commit") if isinstance(opt.get("commit"), str) else None)
+    for i in ids:
+        tk = known[i]
         tk["status"] = TICKET_STATUSES[act]
         if act == "start":
             tk.setdefault("startedAt", t)
@@ -863,6 +921,9 @@ def cmd_ticket(state, pos, opt):
         elif act == "reset":
             for k in ("startedAt", "finishedAt"):
                 tk.pop(k, None)
+            if by_user:
+                tk.setdefault("reopenedByUser", []).append(by_user)
+                tk["repairs"] = tk["retries"] = 0
         if act == "done":
             close_requirements(state, tk, opt, t)
         if opt.get("tests"):
@@ -871,7 +932,8 @@ def cmd_ticket(state, pos, opt):
         if isinstance(opt.get("commit"), str):
             tk["commit"] = opt["commit"][:12]
     log(state, "ticket", ids=ids, act=act, tests=tests_pair(opt["tests"]) if opt.get("tests") else None,
-        note=opt["note"] if act in ("repair", "fail") and isinstance(opt.get("note"), str) else None)
+        note=opt["note"] if act in ("repair", "fail") and isinstance(opt.get("note"), str)
+        else by_user if act == "reset" else None)
 
 
 def cmd_set(state, pos):
@@ -896,21 +958,42 @@ def cmd_add(state, pos):
         log(state, "add", key=key, n=len(fresh))
 
 
+NUMBERS = {"coverage": ("found", "fixed", "deferred"), "blind": ("checked", "matched")}
+BLIND_ROUNDS = 2    # слепая приёмка и одна перепроверка — phases/8-final.md
+
+
 def cmd_numbers(state, name, pos, multi):
+    """Гейт решают числа, поэтому без всех чисел команда ничего не пишет: пропавший
+    счётчик — не ноль, а незаписанный результат."""
+    keys = NUMBERS[name]
+    usage = "%s %s" % (name, " ".join(k + "=N" for k in keys))
     d = {}
     for p in pos:
-        k, _, v = p.partition("=")
-        d[k] = int(v) if v.isdigit() else v
+        k, eq, v = p.partition("=")
+        if not eq or k not in keys or not v.isdigit():
+            die("%s: не понял «%s» — пишется так: %s" % (name, p, usage))
+        d[k] = int(v)
+    missing = [k for k in keys if k not in d]
+    if missing:
+        die("%s: нет %s — пишется так: %s" % (name, ", ".join(missing), usage))
     if name == "blind":
+        if d["matched"] > d["checked"]:
+            die("blind: matched=%d больше checked=%d" % (d["matched"], d["checked"]))
+        # Приёмка и одна перепроверка после таска F2 — третьего круга нет:
+        # каждый прогон находит новое, и «ещё один круг» не кончается никогда.
+        rounds = state.get("blindRounds", 0)
+        if rounds >= BLIND_ROUNDS:
+            die("blind: приёмка и её перепроверка уже были — третьего круга нет. "
+                "Что ещё расходится — add report \"…\" и в отчёт как известный баг")
+        state["blindRounds"] = rounds + 1
         d["mismatches"] = multi.get("mismatch", [])
         state[name] = d
-        set_gate(state, "G4", not d["mismatches"], checked=d.get("checked"), matched=d.get("matched"))
+        set_gate(state, "G4", not d["mismatches"], checked=d["checked"], matched=d["matched"])
     else:
         d["items"] = multi.get("item", [])
         state[name] = d
-        num = lambda k: d.get(k) if isinstance(d.get(k), int) else 0
-        set_gate(state, "G2", num("found") <= num("fixed") + num("deferred"),
-                 found=num("found"), fixed=num("fixed"), deferred=num("deferred"))
+        set_gate(state, "G2", d["found"] <= d["fixed"] + d["deferred"],
+                 found=d["found"], fixed=d["fixed"], deferred=d["deferred"])
 
 
 def cmd_ask(state, pos, opt):
@@ -927,7 +1010,45 @@ def cmd_ask(state, pos, opt):
     log(state, "ask", kind=kind, note=note)
 
 
+def landing_problems(state):
+    """Что мешает назвать сборку сданной: (отказ, оговорка). Отказ останавливает finish;
+    оговорка — расхождение, оставшееся после обеих приёмок: чинить его больше нечем,
+    сборка сдаётся, но не зелёной."""
+    refuse, caveat = [], []
+    gates = state.get("gates") or {}
+    g = gates.get("G1")
+    if g is None:
+        refuse.append("G1: манифест не проверен")
+    elif not g["ok"]:
+        refuse.append("G1: открытых требований — %s" % g.get("open"))
+    for gid, what in (("G2", "спецификация не сверена с брифом"), ("G3", "трасса манифест ↔ таски не сверена")):
+        if gid not in gates:
+            refuse.append("%s: %s" % (gid, what))
+        elif not gates[gid]["ok"]:
+            refuse.append("%s: не пройден" % gid)
+    g = gates.get("G4")
+    if g is None:
+        refuse.append("G4: слепой приёмки не было")
+    elif not g["ok"]:
+        line = "G4: расхождений с брифом — %d" % len((state.get("blind") or {}).get("mismatches") or [])
+        (caveat if state.get("blindRounds", 0) >= BLIND_ROUNDS else refuse).append(line)
+    for tk in state.get("tickets") or []:
+        if tk.get("status") != "done":
+            refuse.append("таск %s: %s" % (tk["id"], tk.get("status")))
+        elif not tk.get("commit"):
+            refuse.append("таск %s: сдан без коммита" % tk["id"])
+    refuse += ["таск %s: коммита %s нет в истории" % pair for pair in lost_commits(state)]
+    return refuse, caveat
+
+
 def cmd_finish(state, opt):
+    refresh_g1(state, create=True)
+    refuse, caveat = landing_problems(state)
+    by_user = opt.get("by-user") if isinstance(opt.get("by-user"), str) else None
+    if refuse and not by_user:
+        die("сборка не сдана:\n  ! %s\nПочини это. Починить нельзя — скажи пользователю, что не так; "
+            "сдать как есть можно только по его словам: finish --result \"…\" --by-user \"<цитата>\""
+            % "\n  ! ".join(refuse))
     t = now()
     notes = []
     for s in state.get("stages") or []:
@@ -938,9 +1059,10 @@ def cmd_finish(state, opt):
             s["status"], s["finishedAt"] = "done", t
         elif s.get("status") == "pending":
             s["status"], s["note"], s["finishedAt"] = "skipped", s.get("note") or "не понадобился", t
-    for tk in state.get("tickets") or []:
-        if tk.get("status") in ("in-progress", "review", "repair", "pending"):
-            notes.append("! таск %s закрыт незавершённым (%s)" % (tk["id"], tk["status"]))
+    problems = refuse + caveat
+    if problems:
+        state["landedWith"] = dict({"problems": problems}, **({"byUser": by_user} if refuse else {}))
+        notes += ["! сдано с оговоркой — " + p for p in problems]
     d = state.get("dir") or ""
     if d.endswith("--wip"):
         new = d[: -len("--wip")]
@@ -953,8 +1075,8 @@ def cmd_finish(state, opt):
             notes.append("! не смог переименовать %s — оставляю как есть" % d)
     state["finishedAt"] = t
     state["result"] = opt.get("result") if isinstance(opt.get("result"), str) else None
-    register_row(state, "сдан", state["result"])
-    log(state, "finish", result=state["result"])
+    register_row(state, "сдан с оговорками" if problems else "сдан", state["result"])
+    log(state, "finish", result=state["result"], problems=len(problems))
     return notes
 
 
@@ -965,6 +1087,7 @@ def cmd_reopen(state):
         state["dir"] = d + "--wip"
     state["finishedAt"] = None
     state["blind"] = None
+    state["blindRounds"] = 0
     for s in state.get("stages") or []:
         if s.get("id") != "preflight":
             for k in ("startedAt", "finishedAt", "note"):
@@ -972,16 +1095,15 @@ def cmd_reopen(state):
             s["status"] = "pending"
     stage(state, "manifest").update(status="active", startedAt=now())
     state["result"] = None
+    state.pop("landedWith", None)
     state["gates"] = {}
     register_row(state, "в работе", None)
     log(state, "reopen")
 
 
-def cmd_commits(state):
-    """Возобновление верит state.js, а история могла уйти из-под него: reset, rebase,
-    другая ветка. Сданный таск, чьего коммита нет в HEAD, — строка «!»; сбрасывает
-    его оркестратор, потому что код после rebase может лежать на месте под другим sha."""
-    notes = []
+def lost_commits(state):
+    """[(таск, sha)] — сданные таски, чьего коммита нет в HEAD."""
+    lost = []
     for tk in state.get("tickets") or []:
         c = tk.get("commit")
         if tk.get("status") != "done" or not c:
@@ -989,13 +1111,24 @@ def cmd_commits(state):
         r = subprocess.run(["git", "-C", ROOT, "merge-base", "--is-ancestor", c, "HEAD"],
                            capture_output=True)
         if r.returncode:
-            notes.append("! таск %s: коммита %s нет в истории — `ap.py ticket %s reset`"
-                         % (tk["id"], c, tk["id"]))
-    return notes or ["коммиты сданных тасков на месте"]
+            lost.append((tk["id"], c))
+    return lost
+
+
+def cmd_commits(state):
+    """Возобновление верит state.js, а история могла уйти из-под него: reset, rebase,
+    другая ветка. Сданный таск, чьего коммита нет в HEAD, — строка «!»; сбрасывает
+    его оркестратор, потому что код после rebase может лежать на месте под другим sha."""
+    return (["! таск %s: коммита %s нет в истории — `ap.py ticket %s reset`" % (i, c, i)
+             for i, c in lost_commits(state)] or ["коммиты сданных тасков на месте"])
 
 
 def main():
     argv = sys.argv[1:]
+    # Справка ничего не трогает: ни state.js, ни гейты, ни сервер.
+    if "--help" in argv or "-h" in argv or argv[:1] == ["help"]:
+        print(__doc__.strip())
+        return
     if "--stop-now" in argv:
         stop_now()
         return
