@@ -106,3 +106,42 @@ test('windowsMirrorOnMac maps C:\\Neo3 Файлы to the Syncthing folder in hom
   assert.equal(windowsMirrorOnMac('C:\\Users\\x\\b.png', '/h'), null);
   assert.equal(windowsMirrorOnMac('C:\\Neo3 Файлы\\..\\secret.txt', '/h'), null);
 });
+
+/**
+ * Reads a PowerShell single-quoted literal the way PowerShell does: any of the
+ * five single-quote characters ends it, unless it is followed by another one.
+ */
+function readPowerShellLiteral(line: string): { value: string; rest: string } {
+  const quotes = new Set(["'", '\u2018', '\u2019', '\u201A', '\u201B']);
+  assert.ok(quotes.has(line[0]), line);
+  let value = '';
+  let index = 1;
+  while (index < line.length) {
+    const char = line[index];
+    if (quotes.has(char)) {
+      if (quotes.has(line[index + 1])) {
+        value += line[index + 1];
+        index += 2;
+        continue;
+      }
+      return { value, rest: line.slice(index + 1) };
+    }
+    value += char;
+    index += 1;
+  }
+  assert.fail(`unterminated literal: ${line}`);
+}
+
+test('typographic single quotes in a path stay inside the PowerShell literal', async (t) => {
+  const quotes = ["'", '\u2018', '\u2019', '\u201A', '\u201B'];
+  for (const quote of quotes) {
+    const winPath = `C:\\a${quote}+(Start-Process calc)+${quote}.txt`;
+    const { exec, calls } = fakeWindows({});
+    const source = createWindowsFileSource({ exec, cacheDir: await tempDir(t) });
+    await source.fetch(winPath);
+    const assignment = /^\$p = (.*)$/m.exec(calls[0].script)![1];
+    const literal = readPowerShellLiteral(assignment);
+    assert.equal(literal.rest, '', `nothing after the literal for U+${quote.codePointAt(0)!.toString(16)}`);
+    assert.equal(literal.value.replace(/[\u2018\u2019\u201A\u201B]/g, "'"), winPath.replace(/[\u2018\u2019\u201A\u201B]/g, "'"));
+  }
+});

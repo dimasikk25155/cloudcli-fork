@@ -24,8 +24,12 @@ const SSH_UNREACHABLE = 255;
 const BYTES_BEGIN = 'NEO3B64:';
 const BYTES_END = ':NEO3END';
 
-/** PowerShell single-quoted literal: only `'` needs doubling. */
-const psLiteral = (value: string) => `'${value.replace(/'/g, "''")}'`;
+/**
+ * PowerShell single-quoted literal. PowerShell ends it on any of five single
+ * quotes — `'` and the typographic U+2018–U+201B — so each is doubled; nothing
+ * else is special inside such a literal.
+ */
+const psLiteral = (value: string) => `'${value.replace(/['\u2018\u2019\u201A\u201B]/g, (quote) => quote + quote)}'`;
 const encodeCommand = (script: string) => Buffer.from(script, 'utf16le').toString('base64');
 
 const statScript = (winPath: string) => [
