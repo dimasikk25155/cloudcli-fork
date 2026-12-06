@@ -25,6 +25,8 @@ const contentTypeFor = (file: string, kind: string | null) => {
   const type = mime.lookup(file) || 'application/octet-stream';
   return kind === 'video' && type === 'application/mp4' ? 'video/mp4' : type;
 };
+/** A type the browser may run as a page (html, xhtml, svg, any xml): it never goes out without the sandbox. */
+const ACTIVE_TYPE = /^[^;]*(?:html|xml|svg)/i;
 const fail = (res: Response, error: unknown) => {
   const status = error instanceof PreviewError ? error.status : (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 404 : 500;
   res.status(status).type('text/plain').send(error instanceof PreviewError ? error.message : status === 404 ? 'Файл не найден' : 'Не удалось открыть превью');
@@ -65,9 +67,11 @@ export function createFilePreviewRoutes(deps: Dependencies) {
       const { file, sandbox, kind } = await service.serve(req.params.token, req.params[0]);
       // Pages and SVG keep an opaque origin even when opened directly; a PDF or a
       // video must not get `sandbox`, or the browser's own viewer does not start.
-      if (sandbox) res.setHeader('Content-Security-Policy', SANDBOX_CSP);
+      // Decided by the type actually sent: `.shtml`, `.xhtml`, `.svgz`, `.xml` run as pages too.
+      const type = contentTypeFor(file, kind);
+      if (sandbox || ACTIVE_TYPE.test(type)) res.setHeader('Content-Security-Policy', SANDBOX_CSP);
       if (req.query.download === '1') res.attachment(path.basename(file));
-      res.type(contentTypeFor(file, kind));
+      res.type(type);
       // Stream without buffering large media; `send` answers Range requests (206).
       // Single-file grants are already checked, their real path may sit in a dot folder (the Windows cache).
       res.sendFile(file, { cacheControl: false, dotfiles: kind ? 'allow' : 'deny' }, (error) => {

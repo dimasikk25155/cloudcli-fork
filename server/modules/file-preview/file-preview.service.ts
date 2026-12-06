@@ -6,8 +6,8 @@ import type { FileViewKind } from '../../../shared/file-open.js';
 
 const ASSET_EXTENSIONS = new Set(['.html', '.htm', '.css', '.js', '.mjs', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.ico', '.woff', '.woff2', '.ttf', '.otf', '.mp4', '.webm', '.mp3', '.wav', '.ogg']);
 const inside = (root: string, file: string) => file.startsWith(`${root}${path.sep}`);
-const safeRelative = (relative: string) => !relative.split(/[\\/]/).some((part) => part.startsWith('.') || /^(?:secrets?|credentials?)(?:[.-]|$)/i.test(part));
-/** The one «private path» rule of previews: no dot segment, no `secret*` / `credential*` segment. */
+const safeRelative = (relative: string) => !relative.split(/[\\/]/).some((part) => part.startsWith('.') || /^(?:secret|credential)/i.test(part));
+/** The one «private path» rule of previews: no dot segment, no segment starting with `secret` / `credential` (any case). */
 export const isPreviewSafePath = safeRelative;
 
 export class PreviewError extends Error {
@@ -120,7 +120,11 @@ export function createFilePreviewService({ now = Date.now, ttlMs = 30 * 60_000, 
       if (!grant) throw new PreviewError(403, 'Превью истекло. Откройте файл заново');
       if (grant.only === undefined) return { file: await resource(token, relative), sandbox: true, kind: grant.kind ?? null };
       if (normalizeRelative(relative) !== grant.only.split(path.sep).join('/')) throw new PreviewError(403, 'Ресурс недоступен');
-      const resolved = path.join(grant.root, grant.only);
+      const granted = path.join(grant.root, grant.only);
+      // The grant was issued for this real path: a file (or a folder above it)
+      // swapped for a link afterwards must not lead anywhere else.
+      const resolved = await fs.realpath(granted);
+      if (resolved.normalize('NFC') !== granted.normalize('NFC')) throw new PreviewError(403, 'Ресурс недоступен');
       if (!(await fs.stat(resolved)).isFile()) throw new PreviewError(404, 'Файл не найден');
       return { file: resolved, sandbox: /\.(?:html?|svg)$/i.test(resolved), kind: grant.kind ?? null };
     },

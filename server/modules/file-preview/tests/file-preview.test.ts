@@ -250,3 +250,58 @@ test('a file grant refuses private paths: dot folders, secrets, credentials — 
   assert.throws(() => service.issueFile({ file: path.join(root, '.cache', 'x', 'a.png'), userId: 1, projectId: 'p', kind: 'image' }), { status: 403 });
   assert.doesNotThrow(() => service.issueFile({ file: path.join(root, '.cache', 'x', 'a.png'), userId: 1, projectId: 'p', kind: 'image', root: path.join(root, '.cache', 'x') }));
 });
+
+test('a single-file grant whose file is swapped for a link to another file answers 403', async (t) => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'swap-grant-')));
+  const outside = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'swap-outside-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => fs.rm(outside, { recursive: true, force: true }));
+  await fs.writeFile(path.join(outside, 'secret.txt'), 'TOP-SECRET');
+  await fs.writeFile(path.join(root, 'notes.txt'), 'notes');
+  await fs.mkdir(path.join(root, 'dir'));
+  await fs.writeFile(path.join(root, 'dir', 'clip.mp4'), 'clip');
+  const service = createFilePreviewService();
+  const origin = await serveAssets(t, service);
+  const notes = service.issueFile({ file: path.join(root, 'notes.txt'), userId: 1, projectId: 'p', kind: 'text' });
+  const clip = service.issueFile({ file: path.join(root, 'dir', 'clip.mp4'), userId: 1, projectId: 'p', kind: 'video' });
+  assert.equal(await (await fetch(new URL(notes.url, origin))).text(), 'notes');
+
+  await fs.rm(path.join(root, 'notes.txt'));
+  await fs.symlink(path.join(outside, 'secret.txt'), path.join(root, 'notes.txt'));
+  const swapped = await fetch(new URL(notes.url, origin));
+  assert.equal(swapped.status, 403);
+  assert.doesNotMatch(await swapped.text(), /TOP-SECRET/);
+
+  // The folder above the file swapped for a link out works the same way.
+  await fs.rm(path.join(root, 'dir'), { recursive: true });
+  await fs.writeFile(path.join(outside, 'clip.mp4'), 'TOP-SECRET');
+  await fs.symlink(outside, path.join(root, 'dir'));
+  assert.equal((await fetch(new URL(clip.url, origin))).status, 403);
+});
+
+test('types the browser runs as a page (.shtml, .xhtml, .xht, .svgz, .xml) never come without the sandbox', async (t) => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'active-types-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const service = createFilePreviewService();
+  const origin = await serveAssets(t, service);
+  for (const name of ['x.shtml', 'x.xhtml', 'x.xht', 'x.svgz', 'x.xml']) {
+    await fs.writeFile(path.join(root, name), '<html xmlns="http://www.w3.org/1999/xhtml"><script>parent.x=1</script></html>');
+    for (const kind of ['binary', 'image'] as const) {
+      const response = await fetch(new URL(service.issueFile({ file: path.join(root, name), userId: 1, projectId: 'p', kind }).url, origin));
+      assert.equal(response.status, 200, name);
+      const type = response.headers.get('content-type') ?? '';
+      const csp = response.headers.get('content-security-policy') ?? '';
+      assert.ok(/^sandbox allow-scripts;/.test(csp) || type === 'application/octet-stream', `${name} (${kind}): ${type} without sandbox`);
+    }
+  }
+});
+
+test('secret and credential names are closed whole: secret_key.txt, credentials_backup.json', async (t) => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'closed-names-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const service = createFilePreviewService();
+  for (const relative of ['secret_key.txt', 'credentials_backup.json', 'Secretkeys/a.txt', 'credential_store/b.json']) {
+    assert.throws(() => service.issueFile({ file: path.join(root, relative), userId: 1, projectId: 'p', kind: 'text' }), { status: 403 }, relative);
+    assert.throws(() => service.issueFile({ file: path.join(root, relative), userId: 1, projectId: 'p', kind: 'text', root }), { status: 403 }, `${relative} below root`);
+  }
+});

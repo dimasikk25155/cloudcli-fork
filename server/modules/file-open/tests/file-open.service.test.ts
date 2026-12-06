@@ -262,3 +262,43 @@ test('Windows paths: mirror on the Mac first, then the Windows source; offline, 
   assert.deepEqual(calls, [winPath, winPath, winPath, winPath]);
   assert.deepEqual(await w.make({ windows: null }).open(ask(winPath, project)), { status: 'windows_offline', requested: winPath });
 });
+
+test('the project of the chat is walked whole first: a deep project file wins over many namesakes in big foreign roots', async (t) => {
+  const w = await world(t);
+  const project = path.join(w.projects, 'neo3');
+  const own = await w.write(path.join(project, 'src', 'components', 'workbench', 'file-view', 'FileTabView.tsx'));
+  const dirs = 40;
+  const roots: string[] = [];
+  for (let index = 0; index < 3; index += 1) {
+    const root = path.join(w.projects, `foreign-${index}`);
+    roots.push(root);
+    for (let folder = 0; folder < 25; folder += 1) await w.write(path.join(root, `pkg-${folder}`, 'FileTabView.tsx'));
+  }
+  roots.push(w.home);
+  const service = w.make({ roots, limits: { dirs } });
+  const result = expectFound(await service.open(ask(path.join(project, 'FileTabView.tsx'), project)));
+  assert.equal(result.file.path, own);
+  assert.equal(result.file.inProject, true);
+  assert.equal(w.issued.at(-1)!.file, own);
+  // The named folder holds the project and the big roots: the project still comes whole.
+  const fromParent = expectFound(await service.open(ask(path.join(w.projects, 'FileTabView.tsx'), project)));
+  assert.equal(fromParent.file.path, own);
+});
+
+test('the search does not enter secret*/credential* folders: their paths never reach the list', async (t) => {
+  const w = await world(t);
+  const project = path.join(w.projects, 'vault');
+  await w.write(path.join(project, 'secret_store', 'notes.md'));
+  await w.write(path.join(project, 'credentials_backup', 'deep', 'notes.md'));
+  await w.write(path.join(project, 'Secrets', 'notes.md'));
+  const service = w.make();
+  assert.deepEqual(await service.open(ask('notes.md', project)), { status: 'not_found', requested: 'notes.md' });
+  await w.write(path.join(project, 'docs', 'notes.md'));
+  const other = path.join(w.projects, 'other');
+  await w.write(path.join(other, 'credential-keys', 'notes.md'));
+  await w.write(path.join(other, 'plain', 'notes.md'));
+  const result = expectFound(await w.make({ roots: [other] }).open(ask('notes.md', project)));
+  const shown = [result.file, ...result.others].map((item) => item.path);
+  assert.deepEqual(shown.sort(), [path.join(project, 'docs', 'notes.md'), path.join(other, 'plain', 'notes.md')].sort());
+  assert.equal((await service.open(ask(path.join(project, 'secret_key.txt'), project))).status, 'forbidden');
+});

@@ -153,20 +153,24 @@ export function createFileOpenService(deps: FileOpenServiceDeps): { open(args: F
   /**
    * Files named `name` (case-insensitive, NFC) under the seeds, breadth first
    * in seed order. Links to folders are followed (projects moved to T7 are
-   * links); a real path is entered once, so link loops end.
+   * links); a real path is entered once, so link loops end. Private folders
+   * (dot, `secret*`, `credential*`) are never entered: their paths stay out
+   * of the list. Each tier of seeds gets its own folder and time budget and is
+   * walked before the next one starts — the hint and the chat's project come
+   * whole before roots like the home folder can eat the budget.
    */
-  const searchByName = async (name: string, seeds: string[], fence: Fence | null): Promise<Located[]> => {
-    const target = nfc(name).toLowerCase();
+  type SearchState = { target: string; entered: Set<string>; seen: Set<string>; found: Located[] };
+  const searchTier = async (state: SearchState, seeds: string[], fence: Fence | null): Promise<void> => {
+    const { target, entered, seen, found } = state;
     const deadline = Date.now() + budgetMs;
     const queue = seeds.map((dir) => ({ dir, depth: 0 }));
-    const entered = new Set<string>();
-    const seen = new Set<string>();
-    const found: Located[] = [];
-    while (queue.length > 0 && entered.size < maxDirs && Date.now() <= deadline && found.length < MAX_CANDIDATES) {
+    let walked = 0;
+    while (queue.length > 0 && walked < maxDirs && Date.now() <= deadline && found.length < MAX_CANDIDATES) {
       const { dir, depth } = queue.shift()!;
       const real = await realpathOr(dir);
       if (!real || entered.has(real) || !withinFence(fence, real)) continue;
       entered.add(real);
+      walked += 1;
       let entries;
       try {
         entries = await fs.readdir(dir, { withFileTypes: true });
@@ -174,7 +178,7 @@ export function createFileOpenService(deps: FileOpenServiceDeps): { open(args: F
         continue;
       }
       for (const entry of entries) {
-        if (entry.name.startsWith('.')) continue;
+        if (!isPreviewSafePath(entry.name)) continue;
         const full = path.join(dir, entry.name);
         let isDirectory = entry.isDirectory();
         let isFile = entry.isFile();
@@ -187,7 +191,7 @@ export function createFileOpenService(deps: FileOpenServiceDeps): { open(args: F
           if (depth < maxDepth && !IGNORED_DIRS.has(entry.name)) queue.push({ dir: full, depth: depth + 1 });
           continue;
         }
-        if (!isFile || nfc(entry.name).toLowerCase() !== target || !isPreviewSafePath(entry.name)) continue;
+        if (!isFile || nfc(entry.name).toLowerCase() !== target) continue;
         const realFile = await realpathOr(full);
         const stats = await statOr(full);
         if (!realFile || !stats || seen.has(realFile) || !withinFence(fence, realFile)) continue;
@@ -196,7 +200,14 @@ export function createFileOpenService(deps: FileOpenServiceDeps): { open(args: F
         if (found.length >= MAX_CANDIDATES) break;
       }
     }
-    return found;
+  };
+  const searchByName = async (name: string, tiers: string[][], fence: Fence | null): Promise<Located[]> => {
+    const state: SearchState = { target: nfc(name).toLowerCase(), entered: new Set(), seen: new Set(), found: [] };
+    for (const seeds of tiers) {
+      if (state.found.length >= MAX_CANDIDATES) break;
+      await searchTier(state, seeds, fence);
+    }
+    return state.found;
   };
 
   /** Nearest existing folder on the named path — the agent was usually right about where. */
@@ -304,14 +315,14 @@ export function createFileOpenService(deps: FileOpenServiceDeps): { open(args: F
       const volume = await offlineVolume(named);
       if (volume) return { status: 'archive_offline', requested, volume };
 
-      // Not where the agent said: look for the name nearby, in the project, then in the other roots.
-      const hint = await nearestFolder(named);
-      const seeds = [...new Set([
-        ...(hint && withinFence(fence, hint) && !isPrivate(hint, anchors) ? [hint] : []),
-        projectRoot,
-        ...otherRoots,
-      ])];
-      const candidates = await searchByName(path.basename(named), seeds, fence);
+      // Not where the agent said: look for the name nearby, in the project, then in the
+      // other roots — each walked whole on its own budget. A named folder that holds the
+      // project (`~/Antigravity Project`) goes after it, or it would eat the project's budget.
+      const nearest = await nearestFolder(named);
+      const hint = nearest && withinFence(fence, nearest) && !isPrivate(nearest, anchors) ? nearest : null;
+      const near = !hint ? [[projectRoot]] : isInside(hint, projectRoot) ? [[projectRoot], [hint]] : [[hint], [projectRoot]];
+      const rest = [...new Set(otherRoots)].filter((root) => root !== projectRoot && root !== hint);
+      const candidates = await searchByName(path.basename(named), [...near, rest], fence);
       if (candidates.length === 0) {
         const projectVolume = await offlineVolume(projectRoot);
         return projectVolume ? { status: 'archive_offline', requested, volume: projectVolume } : { status: 'not_found', requested };
