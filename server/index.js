@@ -23,9 +23,10 @@ import { broadcastProjectEvent, chatRunRegistry, createAgentRunControl, createAu
 import { getConnectableHost } from '../shared/networkHosts.js';
 
 import { findAppRoot, getModuleDir } from './utils/runtime-paths.js';
-import { findByBasename, resolveProjectFilePath } from './utils/file-reference-resolver.js';
+import { findByBasename, getSearchRoots, resolveProjectFilePath } from './utils/file-reference-resolver.js';
 import fileShareRoutes, { serveSharedFile } from './routes/file-share.js';
 import { createFilePreviewRoutes } from './modules/file-preview/file-preview.routes.js';
+import { createFileOpenRouter } from './modules/file-open/index.js';
 import autopilotRoutes, { serveAutopilotAsset } from './routes/autopilot.js';
 import {
     queryClaudeSDK,
@@ -345,6 +346,8 @@ app.use('/api/agent-workspace', authenticateToken, workspaceRoutes);
 // Projects API Routes (protected)
 app.use('/api/projects/:projectId/code-status', authenticateToken, codeStatusRoutes);
 app.use('/api/projects/:projectId/files/preview', authenticateToken, filePreviewRoutes.create);
+// «Открыть файл где угодно»: найти названный в чате файл (мак, T7, Windows) и выдать ссылку просмотра.
+app.use('/api/projects/:projectId/file-open', authenticateToken, createFileOpenRouter({ searchRoots: getSearchRoots }));
 // Артефакты проекта — до общего /api/projects, как code-status и file preview.
 app.use('/api/projects/:projectId/artifacts', authenticateToken, artifactsRoutes);
 app.use('/api/projects', authenticateToken, projectModuleRoutes);

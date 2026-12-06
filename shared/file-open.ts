@@ -1,0 +1,95 @@
+/**
+ * «Открыть файл где угодно»: контракт `POST /api/projects/:projectId/file-open`
+ * и вкладки рабочего стола вида `file`. Сервер (`server/modules/file-open`) и
+ * клиент (`src/components/workbench/file-view`) берут типы и чистые функции
+ * только отсюда.
+ */
+
+/** Где лежит найденный файл: на маке, на архивном диске (T7) или на Windows. */
+export type FileOrigin = 'mac' | 'archive' | 'windows';
+
+/** Как вкладка показывает файл. */
+export type FileViewKind = 'html' | 'image' | 'pdf' | 'video' | 'audio' | 'markdown' | 'text' | 'binary';
+
+export type FileOpenCandidate = {
+  /** Как показать человеку: путь мака или Windows-путь `C:\…`. */
+  path: string;
+  name: string;
+  /** Папка для подписи. */
+  dir: string;
+  origin: FileOrigin;
+  size: number | null;
+  /** ms */
+  mtime: number | null;
+  /** Внутри проекта чата (по realpath). */
+  inProject: boolean;
+};
+
+export type FileOpenView = {
+  kind: FileViewKind;
+  /** `/api/file-preview/<token>/<rel>` — без авторизации, токен = доступ. */
+  url: string;
+  /** Тот же url + `?download=1`. */
+  downloadUrl: string;
+  expiresAt: number;
+  /** Можно открыть в прежнем редакторе (мак/архив + текстовый вид). */
+  editable: boolean;
+};
+
+export type FileOpenResult =
+  | { status: 'found'; requested: string; exact: boolean; file: FileOpenCandidate; view: FileOpenView; others: FileOpenCandidate[] }
+  | { status: 'choose'; requested: string; candidates: FileOpenCandidate[] }
+  | { status: 'not_found'; requested: string }
+  | { status: 'archive_offline'; requested: string; volume: string }
+  | { status: 'windows_offline'; requested: string }
+  | { status: 'too_large'; requested: string; file: FileOpenCandidate; limitBytes: number }
+  | { status: 'forbidden'; requested: string; message: string };
+
+export const FILE_OPEN_WINDOWS_LIMIT_BYTES = 100 * 1024 * 1024;
+export const FILE_OPEN_TEXT_LIMIT_BYTES = 2 * 1024 * 1024;
+
+const KIND_BY_EXTENSION: Record<string, FileViewKind> = {};
+const register = (kind: FileViewKind, extensions: string) => {
+  for (const extension of extensions.split(',')) KIND_BY_EXTENSION[extension] = kind;
+};
+register('html', 'html,htm');
+register('image', 'png,jpg,jpeg,gif,webp,avif,svg,ico,bmp');
+register('pdf', 'pdf');
+register('video', 'mp4,webm,mov,m4v');
+register('audio', 'mp3,wav,ogg,oga,m4a,flac,aac,opus');
+register('markdown', 'md,markdown');
+register('text', 'txt,log,csv,tsv,json,jsonl,yaml,yml,toml,ini,xml,ts,tsx,js,jsx,mjs,cjs,py,rb,go,rs,java,kt,swift,c,h,cpp,hpp,cs,php,sh,zsh,bash,ps1,sql,css,scss,less,vue,svelte,conf,cfg');
+
+/** Files known by their whole name rather than an extension. */
+const TEXT_NAMES = new Set(['env.example', '.env.example', 'gitignore', '.gitignore', 'dockerfile', 'makefile']);
+
+/** Вид просмотра по имени файла; неизвестное → `binary`. Принимает и путь мака, и Windows-путь. */
+export function fileViewKindForPath(filePath: string): FileViewKind {
+  const name = String(filePath ?? '').split(/[\\/]/).pop()!.toLowerCase();
+  if (TEXT_NAMES.has(name) || name.endsWith('.env.example')) return 'text';
+  const dot = name.lastIndexOf('.');
+  if (dot < 0 || dot === name.length - 1) return 'binary';
+  return KIND_BY_EXTENSION[name.slice(dot + 1)] ?? 'binary';
+}
+
+/** `C:\…`, `c:/…` (любая буква диска) или UNC `\\server\…`. */
+export function isWindowsPath(value: string): boolean {
+  return typeof value === 'string' && (/^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]/.test(value));
+}
+
+/** `ref` вкладки `file`: одна пара «проект + путь как назван» = одна вкладка. */
+export function fileTabRef(projectId: string, requestedPath: string): string {
+  return `${encodeURIComponent(projectId)}|${encodeURIComponent(requestedPath)}`;
+}
+
+/** Обратное к `fileTabRef`; испорченная строка → null. */
+export function parseFileTabRef(ref: string): { projectId: string; path: string } | null {
+  if (typeof ref !== 'string') return null;
+  const parts = ref.split('|');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  try {
+    return { projectId: decodeURIComponent(parts[0]), path: decodeURIComponent(parts[1]) };
+  } catch {
+    return null;
+  }
+}

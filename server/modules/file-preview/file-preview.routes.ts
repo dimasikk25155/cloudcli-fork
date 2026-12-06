@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import express from 'express';
 import type { Request, Response } from 'express';
 import mime from 'mime-types';
@@ -15,6 +17,13 @@ type Dependencies = {
   access?: (user: User, projectId: string) => boolean;
   admin?: (user: User) => boolean;
   resolve: (options: { filePath: string; projectRoot: string; user: User; allowSearch: boolean }) => Promise<{ ok: true; resolved: string } | { ok: false; status: number; error: string }>;
+};
+const SANDBOX_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https: http:; style-src 'unsafe-inline' https: http:; img-src data: blob: https: http:; font-src data: https: http:; media-src blob: https: http:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+/** Text of a single-file grant is shown as plain text (never run); `mime` calls `.mp4` application/mp4, which `<video>` may refuse. */
+const contentTypeFor = (file: string, kind: string | null) => {
+  if (kind === 'text' || kind === 'markdown') return 'text/plain; charset=utf-8';
+  const type = mime.lookup(file) || 'application/octet-stream';
+  return kind === 'video' && type === 'application/mp4' ? 'video/mp4' : type;
 };
 const fail = (res: Response, error: unknown) => {
   const status = error instanceof PreviewError ? error.status : (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 404 : 500;
@@ -46,18 +55,22 @@ export function createFilePreviewRoutes(deps: Dependencies) {
   const assets = express.Router();
   assets.get<{ token: string; 0: string }>('/:token/*', async (req, res) => {
     res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Access-Control-Allow-Origin': '*' });
-    // Opaque origin even when opened directly, rather than only in an iframe.
-    res.setHeader('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https: http:; style-src 'unsafe-inline' https: http:; img-src data: blob: https: http:; font-src data: https: http:; media-src blob: https: http:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
     try {
       const copy = service.document(req.params.token, req.params[0]);
       if (copy !== null) {
+        res.setHeader('Content-Security-Policy', SANDBOX_CSP);
         res.type('text/html; charset=utf-8').send(copy);
         return;
       }
-      const file = await service.resource(req.params.token, req.params[0]);
-      res.type(mime.lookup(file) || 'application/octet-stream');
-      // Stream assets without buffering large media. The URL preserves CSS and module resolution.
-      res.sendFile(file, { cacheControl: false, dotfiles: 'deny' }, (error) => {
+      const { file, sandbox, kind } = await service.serve(req.params.token, req.params[0]);
+      // Pages and SVG keep an opaque origin even when opened directly; a PDF or a
+      // video must not get `sandbox`, or the browser's own viewer does not start.
+      if (sandbox) res.setHeader('Content-Security-Policy', SANDBOX_CSP);
+      if (req.query.download === '1') res.attachment(path.basename(file));
+      res.type(contentTypeFor(file, kind));
+      // Stream without buffering large media; `send` answers Range requests (206).
+      // Single-file grants are already checked, their real path may sit in a dot folder (the Windows cache).
+      res.sendFile(file, { cacheControl: false, dotfiles: kind ? 'allow' : 'deny' }, (error) => {
         if (error && !res.headersSent) fail(res, error);
       });
     } catch (error) { fail(res, error); }

@@ -49,7 +49,7 @@ const expandHome = (filePath) => {
  * Roots the requesting user is allowed to read from, most specific first so a
  * deep project wins over a broad one (e.g. the home directory) when both match.
  */
-function getSearchRoots(user, currentRoot) {
+export function getSearchRoots(user, currentRoot) {
     let projects;
     try {
         projects = projectsDb.getProjectPaths();

@@ -2,9 +2,13 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
+import type { FileViewKind } from '../../../shared/file-open.js';
+
 const ASSET_EXTENSIONS = new Set(['.html', '.htm', '.css', '.js', '.mjs', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.ico', '.woff', '.woff2', '.ttf', '.otf', '.mp4', '.webm', '.mp3', '.wav', '.ogg']);
 const inside = (root: string, file: string) => file.startsWith(`${root}${path.sep}`);
 const safeRelative = (relative: string) => !relative.split(/[\\/]/).some((part) => part.startsWith('.') || /^(?:secrets?|credentials?)(?:[.-]|$)/i.test(part));
+/** The one «private path» rule of previews: no dot segment, no `secret*` / `credential*` segment. */
+export const isPreviewSafePath = safeRelative;
 
 export class PreviewError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -12,7 +16,8 @@ export class PreviewError extends Error {
 
 /** «Копия документа»: the page itself comes from memory, the rest of the grant from disk. */
 type GrantDocument = { relPath: string; html: string };
-type Grant = { root: string; expiresAt: number; userId: number; projectId: string; document?: GrantDocument };
+/** `only` — a single-file grant: just this name inside `root`, any extension. */
+type Grant = { root: string; expiresAt: number; userId: number; projectId: string; document?: GrantDocument; only?: string; kind?: FileViewKind };
 const MAX_GRANTS = 500;
 const MAX_DOCUMENT_GRANTS = 20;
 const DOCUMENT_PATH = /\.(?:html?|svg)$/i;
@@ -36,6 +41,17 @@ export function createFilePreviewService({ now = Date.now, ttlMs = 30 * 60_000, 
     prune();
     const grant = grants.get(token);
     return grant && canAccess(grant.userId, grant.projectId) ? grant : null;
+  };
+  const resource = async (token: string, relative: string) => {
+    const grant = liveGrant(token);
+    if (!grant) throw new PreviewError(403, 'Превью истекло. Откройте файл заново');
+    if (!relative || !safeRelative(relative) || relative.includes('\0') || path.isAbsolute(relative)) throw new PreviewError(403, 'Ресурс недоступен');
+    const candidate = path.resolve(grant.root, relative);
+    if (!inside(grant.root, candidate)) throw new PreviewError(403, 'Ресурс вне папки превью');
+    const resolved = await fs.realpath(candidate);
+    if (!inside(grant.root, resolved) || !safeRelative(path.relative(grant.root, resolved)) || !ASSET_EXTENSIONS.has(path.extname(resolved).toLowerCase())) throw new PreviewError(403, 'Ресурс недоступен');
+    if (!(await fs.stat(resolved)).isFile()) throw new PreviewError(404, 'Файл не найден');
+    return resolved;
   };
   return {
     /**
@@ -73,16 +89,41 @@ export function createFilePreviewService({ now = Date.now, ttlMs = 30 * 60_000, 
       const token = issueToken({ root, expiresAt, userId, projectId });
       return { url: `/api/file-preview/${token}/${relative.split(path.sep).map(encodeURIComponent).join('/')}`, expiresAt };
     },
-    async resource(token: string, relative: string) {
+    /**
+     * Grant for «open a file anywhere» (`server/modules/file-open`): `file` is a
+     * real path the caller already checked. `root` — an optional trusted folder
+     * that encloses the file (the project, the Windows cache entry): `html`
+     * grants it (or the file's folder) so pages keep their assets; any other
+     * kind grants exactly this one file. Private paths (dot segments, `secret*`,
+     * `credential*`) are refused for all — below `root`, or the whole path.
+     */
+    issueFile({ file, userId, projectId, kind, root }: { file: string; userId: number; projectId: string; kind: FileViewKind; root?: string }): { url: string; expiresAt: number } {
+      if (!canAccess(userId, projectId)) throw new PreviewError(403, 'Нет доступа к проекту');
+      const resolved = path.resolve(file);
+      const trusted = root && inside(path.resolve(root), resolved) ? path.resolve(root) : null;
+      // Without a trusted enclosing folder every component of the path is checked.
+      if (!safeRelative(trusted ? path.relative(trusted, resolved) : resolved)) throw new PreviewError(403, 'Этот файл нельзя открыть');
+      const grantRoot = kind === 'html' && trusted ? trusted : path.dirname(resolved);
+      const relative = path.relative(grantRoot, resolved);
+      const expiresAt = now() + ttlMs;
+      const token = issueToken({ root: grantRoot, expiresAt, userId, projectId, kind, ...(kind === 'html' ? {} : { only: relative }) });
+      return { url: `/api/file-preview/${token}/${relative.split(path.sep).map(encodeURIComponent).join('/')}`, expiresAt };
+    },
+    /**
+     * What the asset route serves for a path of a grant: the real file, and
+     * whether it needs the sandbox CSP. Page grants (`issue`, html `issueFile`)
+     * keep the old rules: asset extensions only, sandbox on everything.
+     * Single-file grants serve only their file; sandbox only for html/svg.
+     */
+    async serve(token: string, relative: string): Promise<{ file: string; sandbox: boolean; kind: FileViewKind | null }> {
       const grant = liveGrant(token);
       if (!grant) throw new PreviewError(403, 'Превью истекло. Откройте файл заново');
-      if (!relative || !safeRelative(relative) || relative.includes('\0') || path.isAbsolute(relative)) throw new PreviewError(403, 'Ресурс недоступен');
-      const candidate = path.resolve(grant.root, relative);
-      if (!inside(grant.root, candidate)) throw new PreviewError(403, 'Ресурс вне папки превью');
-      const resolved = await fs.realpath(candidate);
-      if (!inside(grant.root, resolved) || !safeRelative(path.relative(grant.root, resolved)) || !ASSET_EXTENSIONS.has(path.extname(resolved).toLowerCase())) throw new PreviewError(403, 'Ресурс недоступен');
+      if (grant.only === undefined) return { file: await resource(token, relative), sandbox: true, kind: grant.kind ?? null };
+      if (normalizeRelative(relative) !== grant.only.split(path.sep).join('/')) throw new PreviewError(403, 'Ресурс недоступен');
+      const resolved = path.join(grant.root, grant.only);
       if (!(await fs.stat(resolved)).isFile()) throw new PreviewError(404, 'Файл не найден');
-      return resolved;
+      return { file: resolved, sandbox: /\.(?:html?|svg)$/i.test(resolved), kind: grant.kind ?? null };
     },
+    resource,
   };
 }

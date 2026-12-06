@@ -160,3 +160,93 @@ test('at most 20 document grants live at once: the oldest is dropped', async () 
   assert.equal(service.document(grants[20].token, 'a.html'), '<p>20</p>');
   assert.equal(service.document(grants[20].token, 'b.html'), null, 'another path of the grant is not the document');
 });
+
+async function serveAssets(t: { after(fn: () => Promise<void>): void }, service: ReturnType<typeof createFilePreviewService>) {
+  const routes = createFilePreviewRoutes({ service, resolve: async () => ({ ok: false, status: 400, error: 'unused' }) });
+  const app = express();
+  app.use('/api/file-preview', routes.assets);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  return `http://127.0.0.1:${address.port}`;
+}
+
+test('a single-file grant serves only its file, any type, with the sandbox only for html/svg', async (t) => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'single-grant-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'отчёт.pdf'), '%PDF-1.4 body');
+  await fs.writeFile(path.join(root, 'neighbour.png'), 'png');
+  await fs.writeFile(path.join(root, 'clip.mp4'), Buffer.alloc(1000, 7));
+  await fs.writeFile(path.join(root, 'pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  await fs.writeFile(path.join(root, 'main.ts'), 'export const a = 1;');
+  await fs.writeFile(path.join(root, 'data.weird'), 'raw');
+  let allowed = true;
+  const service = createFilePreviewService({ canAccess: () => allowed });
+  const origin = await serveAssets(t, service);
+  const open = (file: string, kind: Parameters<typeof service.issueFile>[0]['kind']) => service.issueFile({ file: path.join(root, file), userId: 1, projectId: 'p', kind });
+
+  const pdf = open('отчёт.pdf', 'pdf');
+  assert.match(pdf.url, /^\/api\/file-preview\/[a-f0-9]+\/%D0%BE%D1%82%D1%87%D1%91%D1%82\.pdf$/);
+  const pdfResponse = await fetch(new URL(pdf.url, origin));
+  assert.equal(pdfResponse.status, 200);
+  assert.equal(pdfResponse.headers.get('content-type'), 'application/pdf');
+  assert.equal(pdfResponse.headers.get('content-security-policy'), null);
+  assert.equal(pdfResponse.headers.get('content-disposition'), null);
+  assert.equal(await pdfResponse.text(), '%PDF-1.4 body');
+  const token = pdf.url.split('/')[3];
+  assert.equal((await fetch(`${origin}/api/file-preview/${token}/neighbour.png`)).status, 403, 'another file of the folder');
+  assert.equal((await fetch(`${origin}/api/file-preview/${token}/..%2Fx.pdf`)).status, 403);
+
+  const download = await fetch(new URL(`${pdf.url}?download=1`, origin));
+  assert.equal(download.status, 200);
+  const disposition = download.headers.get('content-disposition')!;
+  assert.match(disposition, /^attachment; filename="[^"]*\.pdf"; filename\*=UTF-8''%D0%BE%D1%82%D1%87%D1%91%D1%82\.pdf$/);
+
+  const video = open('clip.mp4', 'video');
+  const ranged = await fetch(new URL(video.url, origin), { headers: { Range: 'bytes=0-99' } });
+  assert.equal(ranged.status, 206);
+  assert.equal(ranged.headers.get('content-range'), 'bytes 0-99/1000');
+  assert.equal(ranged.headers.get('content-type'), 'video/mp4');
+  assert.equal((await ranged.arrayBuffer()).byteLength, 100);
+
+  const svg = await fetch(new URL(open('pic.svg', 'image').url, origin));
+  assert.match(svg.headers.get('content-security-policy')!, /^sandbox allow-scripts;/);
+  const code = await fetch(new URL(open('main.ts', 'text').url, origin));
+  assert.equal(code.headers.get('content-type'), 'text/plain; charset=utf-8');
+  assert.equal(code.headers.get('content-security-policy'), null);
+  assert.equal(code.headers.get('x-content-type-options'), 'nosniff');
+  const raw = await fetch(new URL(open('data.weird', 'binary').url, origin));
+  assert.equal(raw.status, 200, 'any extension of a single-file grant');
+
+  allowed = false;
+  assert.equal((await fetch(new URL(pdf.url, origin))).status, 403);
+});
+
+test('an html file grant covers its folder (or the trusted root) and keeps the sandbox', async (t) => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'html-file-grant-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, 'site', 'pages'), { recursive: true });
+  await fs.writeFile(path.join(root, 'site', 'pages', 'report.html'), '<link href="../style.css">');
+  await fs.writeFile(path.join(root, 'site', 'style.css'), 'h1{}');
+  const service = createFilePreviewService();
+  const origin = await serveAssets(t, service);
+  const page = service.issueFile({ file: path.join(root, 'site', 'pages', 'report.html'), userId: 1, projectId: 'p', kind: 'html', root: path.join(root, 'site') });
+  assert.match(page.url, /\/pages\/report\.html$/);
+  const response = await fetch(new URL(page.url, origin));
+  assert.match(response.headers.get('content-security-policy')!, /^sandbox allow-scripts;/);
+  assert.equal((await fetch(new URL('../style.css', new URL(page.url, origin)))).status, 200);
+});
+
+test('a file grant refuses private paths: dot folders, secrets, credentials — below a trusted root or anywhere without one', async (t) => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'private-file-grant-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const service = createFilePreviewService();
+  for (const relative of ['.env', '.secrets.env', 'credentials.json', '.hidden/a.png', 'secrets/a.txt', 'secret-plan.md']) {
+    assert.throws(() => service.issueFile({ file: path.join(root, relative), userId: 1, projectId: 'p', kind: 'text' }), { status: 403 }, relative);
+    assert.throws(() => service.issueFile({ file: path.join(root, relative), userId: 1, projectId: 'p', kind: 'text', root }), { status: 403 }, `${relative} below root`);
+  }
+  assert.throws(() => service.issueFile({ file: path.join(root, '.cache', 'x', 'a.png'), userId: 1, projectId: 'p', kind: 'image' }), { status: 403 });
+  assert.doesNotThrow(() => service.issueFile({ file: path.join(root, '.cache', 'x', 'a.png'), userId: 1, projectId: 'p', kind: 'image', root: path.join(root, '.cache', 'x') }));
+});
