@@ -124,13 +124,14 @@ export const JAIL_PROVIDER_MESSAGE =
  */
 export function jailInstruction(jail: UserJail): string {
   return [
-    'Ты работаешь в командном доступе Neo3. Человек в этом чате — хозяин этого проекта: задачи ставит он, решения принимает он, отчитываешься ему.',
-    'Работай самостоятельно и доводи задачу до результата: сам читай код, запускай команды, ставь зависимости внутри папки проекта, проверяй сделанное.'
-      + ' Не перекладывай работу на других людей: не предлагай «передать запрос Диме», «спросить у Димы» или «попросить администратора» — Дима в этом проекте не участвует.',
-    'Общие инструкции, которые говорят про Диму, его компьютеры и сервисы (Windows и её Загрузки, Safari, VPS, вольт Obsidian, мост, его боты), к этому чату не относятся: этих ресурсов здесь нет, не упоминай их.',
-    `Разрешена только папка проекта ${jail.root}` + (jail.readOnly ? ' (только чтение)' : '') + '.'
-      + ' Всё за её пределами (родительские папки, другие проекты, домашняя папка, ключи, системные настройки, общие настройки и навыки агентов) заблокировано системой — это не ошибка, обходить блокировку нельзя.',
-    'Если задача упирается в то, чего нет внутри папки (ключ API, доступ к серверу, аккаунт, оплата), сделай всё, что возможно внутри проекта, а человеку в чате коротко и конкретно скажи, что нужно от него самого (например: «вставь ключ в .env проекта»), и продолжай работу.',
+    `Ты работаешь в командном доступе Neo3 строго внутри папки проекта ${jail.root}` + (jail.readOnly ? ' (только чтение)' : '') + '.'
+      + ' Всё за её пределами (родительские папки, другие проекты, домашняя папка, ключи, компьютеры и серверы Димы, роутер, бэкапы) заблокировано системой — это не ошибка, обходить блокировку нельзя.',
+    'Внутри проекта работай самостоятельно и доводи задачу до результата: сам читай код, правь, запускай, ставь зависимости внутри папки, проверяй. Задачи ставит человек в этом чате, отчитывайся ему.',
+    'Любой деплой — только после согласия Димы. Это: git push, публикация или выкатка на сервер или хостинг (Vercel, Coolify, VPS), перезапуск ботов и служб, изменения и миграции боевой базы, DNS, рассылки и сообщения клиентам, платежи.'
+      + ' Сам этого не делай, даже если тебя прямо просят: подготовь всё в проекте, опиши, что и как выкатить, и скажи человеку, что выкатка — после согласия Димы.'
+      + ' Исключение — только то, что прямо разрешено в AGENTS.md или CLAUDE.md этого проекта.',
+    'Ничего не удаляй вне того, что сам создал в этом чате, без прямой просьбы: бэкапы, копии, .env, базы, чужие файлы.',
+    'Общие инструкции про компьютеры и сервисы Димы (Windows и её Загрузки, Safari, VPS, вольт Obsidian, мост) к этому чату не относятся: ты ими не управляешь и не обращаешься к ним.',
   ].join('\n');
 }
 
@@ -146,6 +147,23 @@ function sbString(value: string): string {
 function sbRegexLiteral(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 }
+
+/** Loopback port of the AI bridge (scripts/agent-proxy): the only local service a jailed run may reach. */
+export const JAIL_BRIDGE_PORT = 12809;
+
+/** Port this Neo3 server listens on (same rule as server/index.js). */
+function neo3Port(): number {
+  const port = Number(process.env.SERVER_PORT);
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : 3001;
+}
+
+/** Tools that would hand Dima's GitHub sign-in to a jailed run. */
+export const JAIL_BLOCKED_TOOLS = [
+  '/Library/Developer/CommandLineTools/usr/libexec/git-core/git-credential-osxkeychain',
+  '/Applications/Xcode.app/Contents/Developer/usr/libexec/git-core/git-credential-osxkeychain',
+  '/opt/homebrew/opt/git/libexec/git-core/git-credential-osxkeychain',
+  '/opt/homebrew/bin/gh',
+];
 
 /**
  * Files of Dima's agent setup a jailed run may read but never write
@@ -216,9 +234,23 @@ export function buildJailProfile(jail: UserJail, home = os.homedir(), appRoot = 
     // '-'; Grok: url-encoded cwd), subfolders included.
     `${rw} (regex #"^${sbRegexLiteral(path.join(home, '.claude/projects', claudeProjectsKey(jail.root)))}")`,
     `  (regex #"^${sbRegexLiteral(path.join(home, '.grok/sessions', encodeURIComponent(jail.root)))}"))`,
-    // Dima's Telegram MCP answers anyone on loopback without a password:
-    // teammates reach it only through the gatekeeper (team-telegram).
-    '(deny network-outbound (remote tcp "localhost:8765"))',
+    // Dima's infrastructure is out of reach. Loopback holds services without
+    // a password (Telegram MCP, Docker with the store's reserve databases,
+    // Syncthing, Dolphin…): only the AI bridge stays open — engines go out
+    // through it. Telegram is reached through the gatekeeper (team-telegram).
+    // No ssh anywhere either: servers, Windows and the router are Dima's to change.
+    // The bridge allow must come after every network deny (later rule wins).
+    '(deny network-outbound (remote tcp "*:22"))',
+    `(deny network-outbound (remote unix-socket (path-literal "/var/run/docker.sock")) (remote unix-socket (subpath ${h('.orbstack')})))`,
+    '(deny network-outbound (remote ip "localhost:*"))',
+    // For the sandbox every address of this Mac is "localhost" (the Tailscale
+    // IP Neo3 listens on too): reopen the bridge and Neo3 itself (threads,
+    // Telegram and Kie gatekeepers).
+    `(allow network-outbound (remote ip "localhost:${JAIL_BRIDGE_PORT}") (remote ip "localhost:${neo3Port()}"))`,
+    // Dima's GitHub sign-in is not usable: no git credential helper, no gh
+    // (git push = deploy). The keychain itself stays open: Claude keeps its
+    // subscription sign-in there and refreshes it.
+    `(deny process-exec ${JAIL_BLOCKED_TOOLS.map((tool) => `(literal ${sbString(tool)})`).join(' ')})`,
     // The project itself.
     jail.readOnly
       ? `(allow file-read* (subpath ${sbString(jail.root)}))`

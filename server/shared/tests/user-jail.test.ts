@@ -72,14 +72,23 @@ test('buildJailProfile: home closed, project open, Dima history closed again', (
   assert.deepEqual(jailCommand({ root: '/p' }, '/bin/sh', ['-c', 'ls']).args.slice(-3), ['/bin/sh', '-c', 'ls']);
   assert.equal(jailCommand({ root: '/p' }, '/bin/sh', []).command, SANDBOX_EXEC);
   const instruction = jailInstruction({ root: '/p' });
-  assert.match(instruction, /хозяин этого проекта/);
+  assert.match(instruction, /строго внутри папки проекта/);
   assert.match(instruction, /самостоятельно/);
-  assert.doesNotMatch(instruction, /предложи переслать/, 'no more "send it to Dima"');
+  assert.match(instruction, /Любой деплой — только после согласия Димы/);
+  assert.match(instruction, /git push/);
+  assert.match(instruction, /AGENTS\.md/, 'project-level exceptions (Sergey publishes his lines)');
   assert.match(instruction, /\/p\./);
   // Dima's setup: readable, never writable.
   assert.match(profile, /\(deny file-write\* [^\n]*\(literal "\/Users\/d\/\.claude\/settings\.json"\)/);
   assert.match(profile, /\(subpath "\/Users\/d\/\.claude\/skills"\)/);
   assert.match(profile, /\(subpath "\/Users\/d\/\.local\/bin"\)/);
+  // Infrastructure: no ssh, no Docker, no loopback except the bridge and Neo3; no keychain sign-ins.
+  const net = profile.slice(profile.indexOf('(deny network-outbound (remote tcp "*:22"))'));
+  assert.ok(net.indexOf('(deny network-outbound (remote ip "localhost:*"))') < net.indexOf('(allow network-outbound (remote ip "localhost:12809")'),
+    'the bridge allow must come after the loopback deny');
+  assert.match(profile, /docker\.sock/);
+  assert.match(profile, /\(deny process-exec [^\n]*git-credential-osxkeychain"\)/);
+  assert.match(profile, /\(deny process-exec [^\n]*\(literal "\/opt\/homebrew\/bin\/gh"\)/);
 });
 
 test('the jail really holds: inside the project yes, above it no', { skip: !jailSupported() }, async (t) => {
@@ -136,6 +145,9 @@ test('the jail really holds: inside the project yes, above it no', { skip: !jail
   assert.notEqual(run(`echo x > ${at('.local', 'bin', 'claude')}`).status, 0);
   assert.equal(run(`echo x > ${at('.claude', 'todos', 't.json')}`).status, 0);
   assert.equal(run(`echo x > ${at('.local', 'state', 's')}`).status, 0);
+
+  // Local services of the Mac are out of reach.
+  assert.notEqual(run('/usr/bin/nc -z -G 2 127.0.0.1 1').status, 0);
 
   assert.equal(run('cat readme.txt').stdout, 'hello\n');
   assert.equal(run('echo ok > new.txt && cat new.txt').stdout, 'ok\n');
