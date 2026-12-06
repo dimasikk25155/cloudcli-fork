@@ -71,7 +71,15 @@ test('buildJailProfile: home closed, project open, Dima history closed again', (
 
   assert.deepEqual(jailCommand({ root: '/p' }, '/bin/sh', ['-c', 'ls']).args.slice(-3), ['/bin/sh', '-c', 'ls']);
   assert.equal(jailCommand({ root: '/p' }, '/bin/sh', []).command, SANDBOX_EXEC);
-  assert.match(jailInstruction({ root: '/p' }), /Диме/);
+  const instruction = jailInstruction({ root: '/p' });
+  assert.match(instruction, /хозяин этого проекта/);
+  assert.match(instruction, /самостоятельно/);
+  assert.doesNotMatch(instruction, /предложи переслать/, 'no more "send it to Dima"');
+  assert.match(instruction, /\/p\./);
+  // Dima's setup: readable, never writable.
+  assert.match(profile, /\(deny file-write\* [^\n]*\(literal "\/Users\/d\/\.claude\/settings\.json"\)/);
+  assert.match(profile, /\(subpath "\/Users\/d\/\.claude\/skills"\)/);
+  assert.match(profile, /\(subpath "\/Users\/d\/\.local\/bin"\)/);
 });
 
 test('the jail really holds: inside the project yes, above it no', { skip: !jailSupported() }, async (t) => {
@@ -107,6 +115,27 @@ test('the jail really holds: inside the project yes, above it no', { skip: !jail
   assert.equal(run(`cat ${JSON.stringify(path.join(ownGrok, 'chat.jsonl'))}`).stdout, 'own\n');
   assert.equal(run(`cat ${JSON.stringify(path.join(codexHome, 'auth.json'))}`).stdout, '{}');
   assert.equal(run(`echo x > ${JSON.stringify(path.join(codexHome, 'note'))}`).status, 0);
+
+  // Dima's agent setup: the engine reads it, the teammate cannot change it;
+  // engine caches next to it stay writable.
+  await mkdir(path.join(home, '.claude', 'skills', 'x'), { recursive: true });
+  await mkdir(path.join(home, '.claude', 'todos'), { recursive: true });
+  await mkdir(path.join(home, '.local', 'bin'), { recursive: true });
+  await mkdir(path.join(home, '.local', 'state'), { recursive: true });
+  await writeFile(path.join(home, '.claude', 'settings.json'), '{}');
+  await writeFile(path.join(home, '.claude', 'CLAUDE.md'), 'dima\n');
+  const at = (...rel: string[]) => JSON.stringify(path.join(home, ...rel));
+  assert.equal(run(`cat ${at('.claude', 'settings.json')}`).stdout, '{}');
+  assert.equal(run(`cat ${at('.claude', 'CLAUDE.md')}`).stdout, 'dima\n');
+  assert.notEqual(run(`echo x > ${at('.claude', 'settings.json')}`).status, 0);
+  assert.notEqual(run(`echo x >> ${at('.claude', 'CLAUDE.md')}`).status, 0);
+  assert.notEqual(run(`echo x > ${at('.claude', 'settings.json.tmp')} && mv ${at('.claude', 'settings.json.tmp')} ${at('.claude', 'settings.json')}`).status, 0);
+  assert.equal(run(`cat ${at('.claude', 'settings.json')}`).stdout, '{}');
+  assert.notEqual(run(`echo x > ${at('.claude', 'skills', 'x', 'SKILL.md')}`).status, 0);
+  assert.notEqual(run(`mkdir ${at('.claude', 'hooks')}`).status, 0);
+  assert.notEqual(run(`echo x > ${at('.local', 'bin', 'claude')}`).status, 0);
+  assert.equal(run(`echo x > ${at('.claude', 'todos', 't.json')}`).status, 0);
+  assert.equal(run(`echo x > ${at('.local', 'state', 's')}`).status, 0);
 
   assert.equal(run('cat readme.txt').stdout, 'hello\n');
   assert.equal(run('echo ok > new.txt && cat new.txt').stdout, 'ok\n');

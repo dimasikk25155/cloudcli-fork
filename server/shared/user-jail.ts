@@ -112,7 +112,7 @@ export function userJailFor(userId: unknown, projectPath: string | null | undefi
 /** Text shown to a non-admin whose run cannot be fenced. */
 export const JAIL_DENIED_MESSAGE =
   'Запуск отклонён: у этого чата нет папки проекта, а работать вне своей папки нельзя. '
-  + 'Если нужен доступ шире — передай запрос Диме.';
+  + 'Открой чат внутри своего проекта.';
 
 /** Text for engines that cannot be fenced (Cursor, Kimi, OpenCode, Gemini…). */
 export const JAIL_PROVIDER_MESSAGE =
@@ -124,10 +124,13 @@ export const JAIL_PROVIDER_MESSAGE =
  */
 export function jailInstruction(jail: UserJail): string {
   return [
-    `Ты работаешь в командном доступе: разрешена только папка проекта ${jail.root}`
-      + (jail.readOnly ? ' (только чтение)' : '') + '.',
-    'Файлы и команды за её пределами (родительские папки, другие проекты, домашняя папка, ключи, системные настройки) заблокированы системой — это не ошибка, обходить блокировку нельзя.',
-    'Если задача требует чего-то вне папки проекта, не пытайся обойти: прямо скажи пользователю, что нужен доступ шире, и предложи переслать готовый запрос Диме — он выполнит его от своего пользователя.',
+    'Ты работаешь в командном доступе Neo3. Человек в этом чате — хозяин этого проекта: задачи ставит он, решения принимает он, отчитываешься ему.',
+    'Работай самостоятельно и доводи задачу до результата: сам читай код, запускай команды, ставь зависимости внутри папки проекта, проверяй сделанное.'
+      + ' Не перекладывай работу на других людей: не предлагай «передать запрос Диме», «спросить у Димы» или «попросить администратора» — Дима в этом проекте не участвует.',
+    'Общие инструкции, которые говорят про Диму, его компьютеры и сервисы (Windows и её Загрузки, Safari, VPS, вольт Obsidian, мост, его боты), к этому чату не относятся: этих ресурсов здесь нет, не упоминай их.',
+    `Разрешена только папка проекта ${jail.root}` + (jail.readOnly ? ' (только чтение)' : '') + '.'
+      + ' Всё за её пределами (родительские папки, другие проекты, домашняя папка, ключи, системные настройки, общие настройки и навыки агентов) заблокировано системой — это не ошибка, обходить блокировку нельзя.',
+    'Если задача упирается в то, чего нет внутри папки (ключ API, доступ к серверу, аккаунт, оплата), сделай всё, что возможно внутри проекта, а человеку в чате коротко и конкретно скажи, что нужно от него самого (например: «вставь ключ в .env проекта»), и продолжай работу.',
   ].join('\n');
 }
 
@@ -143,6 +146,29 @@ function sbString(value: string): string {
 function sbRegexLiteral(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 }
+
+/**
+ * Files of Dima's agent setup a jailed run may read but never write
+ * (relative to home): global instructions and settings of every engine.
+ */
+export const JAIL_PROTECTED_FILES = [
+  '.claude/CLAUDE.md', '.claude/settings.json', '.claude/settings.local.json',
+  '.claude/keybindings.json', '.claude/config.json',
+  '.grok/AGENTS.md', '.grok/config.toml',
+];
+
+/**
+ * Folders of Dima's agent setup a jailed run may read but never write:
+ * hooks, skills, plugins, agents, commands, scripts of the engines, and
+ * ~/.local/bin + ~/.local/share (his CLI tools and the engine binaries).
+ */
+export const JAIL_PROTECTED_DIRS = [
+  '.claude/agents', '.claude/commands', '.claude/hooks', '.claude/skills', '.claude/skills-backup',
+  '.claude/plugins', '.claude/local-plugins', '.claude/scripts', '.claude/statusline',
+  '.claude/workflows', '.claude/dev-mods', '.claude/output-styles', '.claude/rules',
+  '.grok/bin', '.grok/bundled', '.grok/vendor', '.grok/installed-plugins',
+  '.local/bin', '.local/share', '.local/lib',
+];
 
 /**
  * Seatbelt profile for one jail. Later rules win, so the order is:
@@ -181,6 +207,11 @@ export function buildJailProfile(jail: UserJail, home = os.homedir(), appRoot = 
     `(deny file-read* (literal ${h('.claude/history.jsonl')}) (subpath ${h('.claude/file-history')}))`,
     `(deny file-read* file-write* (subpath ${h('.grok/sessions')}) (subpath ${h('.grok/memory-v2')})`,
     `  (subpath ${h('.grok/logs')}) (subpath ${h('.grok/memtrace')}))`,
+    // Dima's own agent setup is readable (engines load it) but never writable:
+    // a teammate's agent must not plant a hook, skill, setting or script that
+    // later runs as Dima. Engines keep writing their caches, todos and chats.
+    `(deny file-write* ${JAIL_PROTECTED_FILES.map((rel) => `(literal ${h(rel)})`).join(' ')}`,
+    `  ${JAIL_PROTECTED_DIRS.map((rel) => `(subpath ${h(rel)})`).join(' ')})`,
     // …except this project's own chats (Claude: cwd with non-alphanumerics →
     // '-'; Grok: url-encoded cwd), subfolders included.
     `${rw} (regex #"^${sbRegexLiteral(path.join(home, '.claude/projects', claudeProjectsKey(jail.root)))}")`,
