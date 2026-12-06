@@ -20,6 +20,7 @@ import {
   isSeenable,
   type AttentionGroupKey,
 } from '../utils/attentionModel';
+import { ATTENTION_TEXT_COLOR } from '../utils/attentionColors';
 
 import AttentionStatusDot from './AttentionStatusDot';
 
@@ -76,10 +77,10 @@ function cacheNoteOf(item: AttentionItem, nowMs: number, ttlMin: number) {
 const rawProviderLabel = (provider: string) => provider;
 
 const GROUP_ACCENT: Record<AttentionGroupKey, string> = {
-  waiting: 'text-warning',
-  failed: 'text-destructive',
-  done: 'text-info',
-  working: 'text-success',
+  waiting: ATTENTION_TEXT_COLOR.waiting,
+  failed: ATTENTION_TEXT_COLOR.failed,
+  done: ATTENTION_TEXT_COLOR.done,
+  working: ATTENTION_TEXT_COLOR.working,
 };
 
 function SectionHeader({ title, count, accent }: { title: string; count?: number; accent?: string }) {

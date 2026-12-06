@@ -9,6 +9,7 @@ import type { AttentionItem } from '../attention/types';
 import { useAttention } from '../attention/useAttention';
 import { describeAttention } from '../attention/utils/attentionModel';
 import { knownProvider } from '../attention/utils/provider';
+import { ATTENTION_DOT_COLOR } from '../attention/utils/attentionColors';
 
 import MasterSessionSection from './MasterSessionSection';
 import { canMarkAllRead, canMarkRead, sessionHubGroups, type SessionHubGroupKey } from './sessionHubModel';
@@ -16,10 +17,10 @@ import { canMarkAllRead, canMarkRead, sessionHubGroups, type SessionHubGroupKey 
 const AGE_TICK_MS = 30_000;
 
 const DOT: Record<SessionHubGroupKey, string> = {
-  waiting: 'bg-warning',
-  working: 'bg-success animate-pulse',
-  failed: 'bg-destructive',
-  done: 'bg-info',
+  waiting: ATTENTION_DOT_COLOR.waiting,
+  working: `${ATTENTION_DOT_COLOR.working} animate-pulse`,
+  failed: ATTENTION_DOT_COLOR.failed,
+  done: ATTENTION_DOT_COLOR.done,
 };
 
 type SessionHubPanelProps = {
@@ -68,7 +69,7 @@ export default function SessionHubPanel({ onClose, onOpenSession, getProviderLab
         )}
       >
         <DialogTitle>Диалоги</DialogTitle>
-        <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-border px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:pt-3 pwa-panel-header">
+        <div className="pwa-panel-header flex flex-shrink-0 items-center justify-between gap-3 border-b border-border px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:pt-3">
           <div className="flex min-w-0 items-center gap-2">
             <PanelBackButton onClick={onClose} />
             <MessagesSquare className="h-4 w-4 flex-shrink-0 text-primary" aria-hidden />
