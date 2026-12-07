@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { allowedClaudeModel, claudeModelFamily, providerAllowed, teamLimitsFor } from '@/shared/team-limits.js';
+import { buildGrokArgs } from '../../grok-cli.js';
+import { allowedClaudeModel, generationAllowed, providerAllowed, teamLimitsFor } from '@/shared/team-limits.js';
 import { jailInstruction } from '@/shared/user-jail.js';
 
 function configFile(content: unknown): string {
@@ -14,52 +15,55 @@ function configFile(content: unknown): string {
   return file;
 }
 
-test('no config: teammates get Claude Sonnet/Haiku only, every engine, no rules', () => {
+test('no config: every model and engine, no paid generation, no rules', () => {
   const limits = teamLimitsFor('sergey-s', path.join(os.tmpdir(), 'neo3-no-such-limits.json'));
-  assert.deepEqual(limits.claudeModels, ['sonnet', 'haiku']);
+  assert.equal(limits.claudeModels, null);
   assert.equal(limits.providers, null);
+  assert.deepEqual(limits.generation, []);
   assert.equal(limits.rules, null);
-  assert.equal(allowedClaudeModel(limits, 'opus[1m]'), 'sonnet[1m]');
-  assert.equal(allowedClaudeModel(limits, 'fable'), 'sonnet[1m]');
-  assert.equal(allowedClaudeModel(limits, ''), 'sonnet[1m]', 'empty = CLI default Opus → Sonnet');
-  assert.equal(allowedClaudeModel(limits, 'kimi-k2'), 'sonnet[1m]', 'paid side routes are not open either');
-  assert.equal(allowedClaudeModel(limits, 'sonnet[1m]'), 'sonnet[1m]');
-  assert.equal(allowedClaudeModel(limits, 'claude-haiku-5-5'), 'claude-haiku-5-5');
+  assert.equal(allowedClaudeModel(limits, 'opus[1m]'), 'opus[1m]');
+  assert.equal(allowedClaudeModel(limits, undefined), undefined);
+  assert.ok(!generationAllowed(limits.generation, 'grok'));
+  assert.ok(!generationAllowed(limits.generation, 'kie'));
 });
 
-test('per-user entry overrides the default field by field, login case-insensitive', () => {
+test('layers: project over user over default; pavlodar clips get Grok, not Kie', () => {
   const file = configFile({
-    default: { claudeModels: ['sonnet'] },
-    users: { Pavlodar: { providers: ['grok'], rules: 'Только Grok, ≤10 % в сутки.' }, slavik: { claudeModels: ['opus', 'sonnet'] } },
-  });
-  const pavlodar = teamLimitsFor('pavlodar', file);
-  assert.deepEqual(pavlodar.providers, ['grok']);
-  assert.ok(providerAllowed(pavlodar, 'grok'));
-  assert.ok(!providerAllowed(pavlodar, 'claude'));
-  assert.deepEqual(pavlodar.claudeModels, ['sonnet']);
-  assert.equal(pavlodar.rules, 'Только Grok, ≤10 % в сутки.');
-  const slavik = teamLimitsFor('slavik', file);
-  assert.equal(allowedClaudeModel(slavik, 'opus[1m]'), 'opus[1m]');
-  assert.equal(claudeModelFamily('claude-opus-5-5'), 'opus');
-});
-
-test('jail instruction carries Dima\'s rules and the always-answer-in-text line', () => {
-  const text = jailInstruction({ root: '/tmp/p', spendRules: 'Только Grok.' });
-  assert.match(text, /Правила трат от Димы для этого доступа \(обязательны\): Только Grok\./);
-  assert.match(text, /всегда отвечай по существу текстом/);
-  assert.doesNotMatch(jailInstruction({ root: '/tmp/p' }), /Правила трат от Димы/);
-});
-
-test('project entry wins over the user: pavlodar is Grok-only in the clips folder, free elsewhere', () => {
-  const file = configFile({
-    users: { pavlodar: { claudeModels: ['sonnet'] } },
-    projects: { '/Users/x/Antigravity Project/pavlodar': { providers: ['grok'], rules: 'Только Grok.' }, Tyres: { rules: 'Шины.' } },
+    default: { generation: [] },
+    users: { Slavik: { generation: ['grok', 'kie'] }, pavlodar: { claudeModels: ['sonnet'] } },
+    projects: { '/Users/x/Antigravity Project/pavlodar': { generation: ['grok'], rules: 'Клипы.' }, Tyres: { rules: 'Шины.' } },
   });
   const clips = teamLimitsFor('pavlodar', file, '/Users/x/Antigravity Project/pavlodar');
-  assert.deepEqual(clips.providers, ['grok']);
-  assert.equal(clips.rules, 'Только Grok.');
-  const other = teamLimitsFor('pavlodar', file, '/Users/x/Antigravity Project/autoshop');
-  assert.equal(other.providers, null);
-  assert.equal(other.rules, null);
+  assert.ok(generationAllowed(clips.generation, 'grok'));
+  assert.ok(!generationAllowed(clips.generation, 'kie'));
+  assert.equal(clips.rules, 'Клипы.');
+  assert.equal(allowedClaudeModel(clips, 'opus[1m]'), 'sonnet[1m]', 'an explicit family list still applies');
+  const shop = teamLimitsFor('pavlodar', file, '/Users/x/Antigravity Project/autoshop');
+  assert.deepEqual(shop.generation, []);
   assert.equal(teamLimitsFor('pavlodar', file, '/Users/x/Antigravity Project/Tyres').rules, 'Шины.');
+  const slavik = teamLimitsFor('slavik', file, '/Users/x/Antigravity Project/generate');
+  assert.ok(generationAllowed(slavik.generation, 'kie'));
+  assert.ok(providerAllowed(slavik, 'claude'));
+});
+
+test('instruction: closed generation says Dima did not grant it; open names the service', () => {
+  const closed = jailInstruction({ root: '/tmp/p' });
+  assert.match(closed, /Дима не дал этому пользователю доступ к генерации в этом проекте/);
+  assert.match(closed, /всегда отвечай по существу текстом/);
+  const grok = jailInstruction({ root: '/tmp/p', generation: ['grok'], spendRules: 'Клипы.' });
+  assert.match(grok, /Дима разрешил генерацию в этом доступе: Grok Imagine/);
+  assert.match(grok, /включая Kie\.ai/);
+  assert.match(grok, /Правила от Димы для этого доступа \(обязательны\): Клипы\./);
+});
+
+test('Grok args: teammate without grok generation loses the Imagine tools; with it keeps them', () => {
+  const base = { prompt: 'hi', resolvedSessionId: 's1', permissionMode: 'default' };
+  const closed = buildGrokArgs({ ...base, jail: { root: '/tmp/p', generation: [] } } as never);
+  const at = closed.indexOf('--disallowed-tools');
+  assert.ok(at >= 0);
+  assert.equal(closed[at + 1], 'image_gen,image_edit,image_to_video,reference_to_video');
+  const open = buildGrokArgs({ ...base, jail: { root: '/tmp/p', generation: ['grok'] } } as never);
+  assert.ok(!open.includes('--disallowed-tools'));
+  const dima = buildGrokArgs({ ...base } as never);
+  assert.ok(!dima.includes('--disallowed-tools'));
 });

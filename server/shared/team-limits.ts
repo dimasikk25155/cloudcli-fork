@@ -1,48 +1,58 @@
 /**
- * Spending limits of teammates (non-admin users) on Dima's subscriptions.
+ * Limits of teammates (non-admin users) on Dima's paid services.
  *
- * Teammates run Claude, Codex and Grok on Dima's own accounts, so a careless
- * Opus session of a friend eats Dima's weekly limit. The server decides per
- * run, from `~/.cloudcli/team-limits/config.json` (read on every run, no
- * restart):
+ * Models are open: a teammate picks any model the catalog offers. What is
+ * limited is paid generation — Grok Imagine (Dima's grok.com subscription)
+ * and Kie.ai. By default a teammate generates nothing; Dima opens it per user
+ * or per project. The server decides per run, from
+ * `~/.cloudcli/team-limits/config.json` (read on every run, no restart):
  *
  * {
- *   "default": { "claudeModels": ["sonnet", "haiku"] },
- *   "users": { "slavik": { "claudeModels": ["sonnet", "haiku", "opus"] } },
+ *   "default": { "generation": [] },
+ *   "users": { "slavik": { "generation": ["grok", "kie"] } },
  *   "projects": {
  *     "/Users/dimasik/Antigravity Project/pavlodar": {
- *       "providers": ["grok"],
- *       "rules": "Только Grok по подписке Димы, платные API не использовать, ≤10 % недельного лимита Grok в сутки."
+ *       "generation": ["grok"],
+ *       "rules": "Клипы — только Grok Imagine, Kie запрещён, ≤10 % недельного лимита Grok в сутки."
  *     }
  *   }
  * }
  *
+ * - `generation`: paid generators allowed — `grok` (Imagine tools of the Grok
+ *   CLI; otherwise they are removed from the run) and `kie` (the team-kie MCP,
+ *   which also needs the login in team-kie/config.json).
  * - `providers`: engines this user may start (absent = Claude, Codex, Grok).
- * - `claudeModels`: Claude model families allowed (opus, sonnet, haiku, fable);
- *   a forbidden one becomes Sonnet, the chat still answers.
- * - `rules`: Dima's words, added to the agent's instruction for this user.
+ * - `claudeModels`: optional Claude families (opus, sonnet, haiku, fable);
+ *   absent = every model. A forbidden one becomes Sonnet.
+ * - `rules`: Dima's words, added to the agent's instruction.
  * Layers, each overriding the previous field by field: `default` → the user
- * (by login) → the project (by full path or folder name). No file = the built-in
- * default: no Opus and no Fable for teammates.
+ * (by login) → the project (by full path or folder name).
  */
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+export type TeamGenerator = 'grok' | 'kie';
+
 export type TeamLimits = {
   providers: string[] | null;
-  claudeModels: string[];
+  /** null = every Claude model. */
+  claudeModels: string[] | null;
+  /** Paid generators Dima opened for this user in this project. */
+  generation: string[];
   rules: string | null;
 };
 
 type RawLimits = {
   providers?: unknown;
   claudeModels?: unknown;
+  generation?: unknown;
   rules?: unknown;
 };
 
-export const TEAM_DEFAULT_CLAUDE_MODELS = ['sonnet', 'haiku'];
+/** Grok CLI built-in tools that spend Dima's Imagine quota. */
+export const GROK_GENERATION_TOOLS = ['image_gen', 'image_edit', 'image_to_video', 'reference_to_video'];
 /** The model a forbidden Claude choice falls back to. */
 export const TEAM_FALLBACK_CLAUDE_MODEL = 'sonnet[1m]';
 
@@ -90,9 +100,14 @@ export function teamLimitsFor(
   const rules = pick('rules');
   return {
     providers: stringList(pick('providers')),
-    claudeModels: stringList(pick('claudeModels')) ?? TEAM_DEFAULT_CLAUDE_MODELS,
+    claudeModels: stringList(pick('claudeModels')),
+    generation: stringList(pick('generation')) ?? [],
     rules: typeof rules === 'string' && rules.trim() ? rules.trim() : null,
   };
+}
+
+export function generationAllowed(generation: readonly string[] | null | undefined, generator: TeamGenerator): boolean {
+  return Array.isArray(generation) && generation.includes(generator);
 }
 
 /** Claude model family of a model id/alias (`opus[1m]`, `claude-opus-5-5` → opus). */
@@ -106,19 +121,19 @@ export function claudeModelFamily(model: unknown): string | null {
 }
 
 /**
- * The Claude model a teammate's run may use: the requested one when its family
- * is allowed, otherwise Sonnet. An empty request (CLI default = Opus on Dima's
- * plan) also becomes Sonnet unless Opus is allowed.
+ * The Claude model a teammate's run may use. No family list = the request as
+ * is. With a list: an allowed family passes, anything else (an empty request
+ * = the CLI default Opus, other routes) becomes Sonnet unless Opus is listed.
  */
-export function allowedClaudeModel(limits: TeamLimits, requested: unknown): string {
-  const family = claudeModelFamily(requested);
-  if (family && limits.claudeModels.includes(family)) {
-    return String(requested);
-  }
-  if (!family && typeof requested === 'string' && requested.trim() && limits.claudeModels.includes('opus')) {
+export function allowedClaudeModel(limits: TeamLimits, requested: unknown): unknown {
+  if (!limits.claudeModels) {
     return requested;
   }
-  return TEAM_FALLBACK_CLAUDE_MODEL;
+  const family = claudeModelFamily(requested);
+  if (family) {
+    return limits.claudeModels.includes(family) ? requested : TEAM_FALLBACK_CLAUDE_MODEL;
+  }
+  return limits.claudeModels.includes('opus') ? requested : TEAM_FALLBACK_CLAUDE_MODEL;
 }
 
 export function providerAllowed(limits: TeamLimits, provider: string): boolean {

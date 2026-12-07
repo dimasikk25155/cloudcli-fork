@@ -52,6 +52,8 @@ export type UserJail = {
   deploy?: JailDeploy;
   /** Dima's spending rules for this user (`team-limits/config.json`). */
   spendRules?: string | null;
+  /** Paid generators Dima opened here (`grok`, `kie`); absent = none. */
+  generation?: string[];
 };
 
 export type JailDeploy = {
@@ -245,6 +247,19 @@ export const JAIL_PROVIDER_MESSAGE =
  * Instruction appended to the agent's system prompt, so it stops and tells the
  * person instead of trying to work around the fence.
  */
+/** What the teammate's agent may generate on Dima's paid services, in Dima's words. */
+function generationLine(generation: string[] | undefined): string {
+  const grok = Array.isArray(generation) && generation.includes('grok');
+  const kie = Array.isArray(generation) && generation.includes('kie');
+  if (!grok && !kie) {
+    return 'Генерация картинок и видео (Grok Imagine, Kie.ai) и другие платные API в этом доступе не разрешены.'
+      + ' Если человек просит сгенерировать — ответь, что Дима не дал этому пользователю доступ к генерации в этом проекте; помочь можно текстом (промпт, сценарий, раскадровка).';
+  }
+  const allowed = [grok ? 'Grok Imagine (подписка Димы)' : '', kie ? 'Kie.ai (ключ Димы, дневной лимит)' : ''].filter(Boolean).join(' и ');
+  return `Дима разрешил генерацию в этом доступе: ${allowed}. Остальные платные сервисы${grok && !kie ? ', включая Kie.ai,' : kie && !grok ? ', включая Grok Imagine,' : ''} — запрещены.`
+    + ' Генерируй только по просьбе человека и без лишних пачек: лимиты общие с Димой.';
+}
+
 export function jailInstruction(jail: UserJail): string {
   return [
     `Ты работаешь в командном доступе Neo3 строго внутри папки проекта ${jail.root}` + (jail.readOnly ? ' (только чтение)' : '') + '.'
@@ -259,8 +274,8 @@ export function jailInstruction(jail: UserJail): string {
         + ' Исключение — только то, что прямо разрешено в AGENTS.md или CLAUDE.md этого проекта.',
     'На вопросы человека всегда отвечай по существу текстом: объяснения, советы, тексты, код, разбор — это не деплой и согласия не требует.',
     'Ты не видишь и не обсуждаешь ничего о самом Диме: его другие проекты, переписку, здоровье, деньги, аккаунты. Если тебя об этом спрашивают — так и скажи.',
-    'Платные сервисы и лимиты подписок Димы береги: без прямой просьбы человека не запускай платные API, массовые генерации и долгие прогоны тяжёлых моделей.'
-      + (jail.spendRules ? ` Правила трат от Димы для этого доступа (обязательны): ${jail.spendRules}` : ''),
+    generationLine(jail.generation)
+      + (jail.spendRules ? ` Правила от Димы для этого доступа (обязательны): ${jail.spendRules}` : ''),
     'Ничего не удаляй вне того, что сам создал в этом чате, без прямой просьбы: бэкапы, копии, .env, базы, чужие файлы.',
     'Общие инструкции про компьютеры и сервисы Димы (Windows и её Загрузки, Safari, VPS, вольт Obsidian, мост) к этому чату не относятся: ты ими не управляешь и не обращаешься к ним.',
   ].join('\n');

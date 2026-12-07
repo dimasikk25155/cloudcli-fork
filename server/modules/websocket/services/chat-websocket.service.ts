@@ -54,7 +54,7 @@ import { canAccessSession, isAdminUser } from '@/shared/project-access.js';
 import { teamTelegram, teamTelegramUrl } from '@/modules/team-telegram/index.js';
 import { teamKie, teamKieUrl } from '@/modules/team-kie/index.js';
 import { JAIL_DENIED_MESSAGE, JAIL_PROVIDER_MESSAGE, JAILED_PROVIDERS, userJailFor } from '@/shared/user-jail.js';
-import { allowedClaudeModel, providerAllowed, teamLimitsFor, teamProviderMessage } from '@/shared/team-limits.js';
+import { allowedClaudeModel, generationAllowed, providerAllowed, teamLimitsFor, teamProviderMessage } from '@/shared/team-limits.js';
 import { threadsApiUrl, type ThreadsRunEnv } from '@/shared/threads-env.js';
 import type {
   AnyRecord,
@@ -658,14 +658,16 @@ function startChatSend(
     runtimeOptions.holdBackground = true;
   }
   if (jail) {
-    if (provider === 'claude' && teamLimits) {
-      // No Opus/Fable for teammates unless Dima allowed it: Sonnet instead.
+    if (provider === 'claude' && teamLimits?.claudeModels) {
+      // Only when Dima listed Claude families for this teammate (default: every model).
       runtimeOptions.model = allowedClaudeModel(teamLimits, runtimeOptions.model);
     }
     const assetsRoot = getGlobalImageAssetsDir();
     runtimeOptions.jail = {
       ...jail,
       ...(teamLimits?.rules ? { spendRules: teamLimits.rules } : {}),
+      // Paid generation is closed unless Dima opened it (team-limits `generation`).
+      generation: teamLimits?.generation ?? [],
       readFiles: [...imageAttachments, ...fileAttachments].map((attachment) => path.resolve(assetsRoot, String(attachment.path))),
     };
     // Dima's Telegram, read-only, downloads into this project (team-telegram).
@@ -675,7 +677,7 @@ function startChatSend(
     };
     // Kie.ai with Dima's key kept on the server, for teammates listed in its
     // config (team-kie); the run's team token above is the credential.
-    if (teamKie.allowedUser(Number(userId) || 0)) {
+    if (teamKie.allowedUser(Number(userId) || 0) && generationAllowed(teamLimits?.generation, 'kie')) {
       runtimeOptions.teamKie = { url: teamKieUrl() };
     }
   }

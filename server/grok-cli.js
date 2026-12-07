@@ -12,6 +12,7 @@ import { workModeInstruction } from './shared/work-mode.js';
 import { withNeo3SessionMarker } from './shared/neo3-session.js';
 import { withThreadsEnv } from './shared/threads-env.js';
 import { jailCommand, jailInstruction, prepareGrokSessionDir } from './shared/user-jail.js';
+import { GROK_GENERATION_TOOLS, generationAllowed } from './shared/team-limits.js';
 import {
   appendImagesInputTag,
   appendVisibleImagePathsTag,
@@ -843,6 +844,12 @@ export function buildGrokArgs({ prompt, promptJson, promptFile, sessionId, resol
   // writes are not, until the user has answered the clarifying questions.
   if (permissionMode === 'plan' || (permissionMode === 'planBypass' && planBypassPhase !== 'run')) {
     args.push('--disallowed-tools', 'search_replace,write');
+  }
+
+  // Teammate run: Imagine spends Dima's grok.com quota — the generation tools
+  // are removed unless Dima opened Grok generation here (team-limits).
+  if (jail?.root && !generationAllowed(jail.generation, 'grok')) {
+    args.push('--disallowed-tools', GROK_GENERATION_TOOLS.join(','));
   }
 
   for (const rule of grokRelayNoteAllowRules(autoRelayNoteDir, wirePermissionMode)) {
