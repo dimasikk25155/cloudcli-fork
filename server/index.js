@@ -374,7 +374,7 @@ app.use('/api/notifications', authenticateToken, notificationRoutes);
 app.use('/api/attention/answer', pendingAnswersRoutes);
 app.use('/api/attention', authenticateToken, sessionAttentionRoutes);
 
-app.use('/api/nightshift', authenticateToken, nightshiftRoutes);
+app.use('/api/nightshift', authenticateToken, requireAdmin, nightshiftRoutes);
 
 // Saved step chains and their run history (protected)
 app.use('/api/pipelines', authenticateToken, pipelinesRoutes);
@@ -520,7 +520,8 @@ const expandWorkspacePath = (inputPath) => {
 };
 
 // Browse filesystem endpoint for project suggestions - uses existing getFileTree
-app.get('/api/browse-filesystem', authenticateToken, async (req, res) => {
+// Admin only: a teammate never browses or creates folders on Dima's Mac.
+app.get('/api/browse-filesystem', authenticateToken, requireAdmin, async (req, res) => {
     try {
         const { path: dirPath } = req.query;
 
@@ -624,7 +625,7 @@ app.get('/api/browse-filesystem', authenticateToken, async (req, res) => {
     }
 });
 
-app.post('/api/create-folder', authenticateToken, async (req, res) => {
+app.post('/api/create-folder', authenticateToken, requireAdmin, async (req, res) => {
     try {
         const { path: folderPath } = req.body;
         if (!folderPath) {

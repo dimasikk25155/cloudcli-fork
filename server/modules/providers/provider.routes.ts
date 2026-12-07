@@ -944,10 +944,20 @@ router.get('/search/sessions', asyncHandler(async (req: Request, res: Response) 
   });
 
   try {
+    const user = (req as Request & { user?: { id?: unknown; role?: unknown } }).user;
+    const canSeeProject = projectAccessFor(user as never);
     await sessionConversationsSearchService.search({
       query,
       limit,
       signal: abortController.signal,
+      // Teammates: only projects granted to them (by the project row of the path).
+      canSeeProjectPath: user && isAdminUser(user as never)
+        ? undefined
+        : (projectPath) => {
+          if (!projectPath) return false;
+          const row = projectsDb.getProjectPath(projectPath);
+          return Boolean(row?.project_id) && canSeeProject(row!.project_id);
+        },
       onProgress: ({ projectResult, totalMatches, scannedProjects, totalProjects }) => {
         if (closed) {
           return;
