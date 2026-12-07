@@ -7,6 +7,7 @@ import { verifyWebSocketClient } from '@/modules/websocket/services/websocket-au
 import { handlePluginWsProxy } from '@/modules/websocket/services/plugin-websocket-proxy.service.js';
 import { handleShellConnection } from '@/modules/websocket/services/shell-websocket.service.js';
 import { handleDesktopNotificationsConnection } from '@/modules/notifications/index.js';
+import { isAdminUser } from '@/shared/project-access.js';
 import type { AuthenticatedWebSocketRequest } from '@/shared/types.js';
 
 type WebSocketServerDependencies = {
@@ -90,6 +91,11 @@ export function createWebSocketServer(
     }
 
     if (pathname.startsWith('/plugin-ws/')) {
+      // Plugins run on Dima's machine with his stored plugin secrets: admins only.
+      if (!isAdminUser(incomingRequest.user)) {
+        try { ws.close(1008, 'Admin access required'); } catch { /* already closing */ }
+        return;
+      }
       handlePluginWsProxy(ws, pathname, dependencies.getPluginPort);
       return;
     }

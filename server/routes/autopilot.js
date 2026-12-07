@@ -4,7 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 
-import { authenticateToken, JWT_SECRET } from '../middleware/auth.js';
+import { authenticateToken, requireProjectParamAccess, JWT_SECRET } from '../middleware/auth.js';
 import { projectsDb } from '../modules/database/index.js';
 
 // Дашборд скилла autopilot внутри Neo3.
@@ -62,7 +62,7 @@ export function readDashboardToken(token) {
  * Вкладка спрашивает это сама и показывается только на «да» — иначе она висела
  * бы в шапке у каждого проекта, где автопилот никогда не запускали.
  */
-router.get('/projects/:projectId/autopilot/status', authenticateToken, async (req, res) => {
+router.get('/projects/:projectId/autopilot/status', authenticateToken, requireProjectParamAccess, async (req, res) => {
   try {
     const projectRoot = await projectsDb.getProjectPathById(req.params.projectId);
     if (!projectRoot) {

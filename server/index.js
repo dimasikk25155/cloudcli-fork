@@ -139,7 +139,7 @@ import { browserUseService } from './modules/browser-use/browser-use.service.js'
 import { startEnabledPluginServers, stopAllPlugins, getPluginPort } from './utils/plugin-process-manager.js';
 import { initializeDatabase, projectsDb, sessionsDb } from './modules/database/index.js';
 import { configureWebPush } from './services/vapid-keys.js';
-import { validateApiKey, authenticateToken, authenticateWebSocket, requireAdmin } from './middleware/auth.js';
+import { validateApiKey, authenticateToken, authenticateWebSocket, requireAdmin, requireProjectParamAccess } from './middleware/auth.js';
 import { noStoreApi } from './middleware/no-store.js';
 import { IS_PLATFORM } from './constants/config.js';
 import { createUpstreamChecker, mountUpstreamRoutes } from './modules/upstream-updates/index.js';
@@ -344,7 +344,7 @@ app.use('/api/agent-workspace', authenticateToken, workspaceRoutes);
 
 // Projects API Routes (protected)
 app.use('/api/projects/:projectId/code-status', authenticateToken, codeStatusRoutes);
-app.use('/api/projects/:projectId/files/preview', authenticateToken, filePreviewRoutes.create);
+app.use('/api/projects/:projectId/files/preview', authenticateToken, requireProjectParamAccess, filePreviewRoutes.create);
 // Артефакты проекта — до общего /api/projects, как code-status и file preview.
 app.use('/api/projects/:projectId/artifacts', authenticateToken, artifactsRoutes);
 app.use('/api/projects', authenticateToken, projectModuleRoutes);
@@ -356,7 +356,7 @@ app.use('/api/assets', authenticateToken, assetsRoutes);
 app.use('/api/git', authenticateToken, gitRoutes);
 
 // Cursor API Routes (protected)
-app.use('/api/cursor', authenticateToken, cursorRoutes);
+app.use('/api/cursor', authenticateToken, requireAdmin, cursorRoutes);
 
 // Commands API Routes (protected)
 app.use('/api/commands', authenticateToken, commandsRoutes);
@@ -450,7 +450,7 @@ app.use('/api/plugins', authenticateToken, pluginsRoutes);
 app.use('/api/browser-use-mcp', browserUseMcpRoutes);
 
 // Browser API Routes (protected)
-app.use('/api/browser-use', authenticateToken, browserUseRoutes);
+app.use('/api/browser-use', authenticateToken, requireAdmin, browserUseRoutes);
 
 // Unified provider MCP routes (protected)
 app.use('/api/providers', authenticateToken, providerRoutes);
@@ -707,7 +707,7 @@ async function isBinaryFile(resolved) {
 }
 
 // Read file content endpoint
-app.get('/api/projects/:projectId/file', authenticateToken, async (req, res) => {
+app.get('/api/projects/:projectId/file', authenticateToken, requireProjectParamAccess, async (req, res) => {
     try {
         const { projectId } = req.params;
         const { filePath } = req.query;
@@ -754,7 +754,7 @@ app.get('/api/projects/:projectId/file', authenticateToken, async (req, res) => 
 });
 
 // Serve raw file bytes for previews and downloads.
-app.get('/api/projects/:projectId/files/content', authenticateToken, async (req, res) => {
+app.get('/api/projects/:projectId/files/content', authenticateToken, requireProjectParamAccess, async (req, res) => {
     try {
         const { projectId } = req.params;
         const { path: filePath } = req.query;
@@ -828,7 +828,7 @@ app.get('/api/projects/:projectId/files/content', authenticateToken, async (req,
 // three and showed `// Error loading file: 404` for the last two. One cheap
 // round-trip decides it — and when nothing is there, the same answer already
 // carries files with that name found elsewhere, so the dead end offers a way out.
-app.get('/api/projects/:projectId/path-info', authenticateToken, async (req, res) => {
+app.get('/api/projects/:projectId/path-info', authenticateToken, requireProjectParamAccess, async (req, res) => {
     try {
         const { projectId } = req.params;
         const { path: filePath } = req.query;
@@ -888,7 +888,7 @@ app.get('/api/projects/:projectId/path-info', authenticateToken, async (req, res
 });
 
 // Save file content endpoint
-app.put('/api/projects/:projectId/file', authenticateToken, async (req, res) => {
+app.put('/api/projects/:projectId/file', authenticateToken, requireProjectParamAccess, async (req, res) => {
     try {
         const { projectId } = req.params;
         const { filePath, content } = req.body;
@@ -954,7 +954,7 @@ app.put('/api/projects/:projectId/file', authenticateToken, async (req, res) => 
     }
 });
 
-app.get('/api/projects/:projectId/files', authenticateToken, async (req, res) => {
+app.get('/api/projects/:projectId/files', authenticateToken, requireProjectParamAccess, async (req, res) => {
     try {
 
         // Using fsPromises from import
@@ -1029,7 +1029,7 @@ function validateFilename(name) {
 }
 
 // POST /api/projects/:projectId/files/create - Create new file or directory
-app.post('/api/projects/:projectId/files/create', authenticateToken, async (req, res) => {
+app.post('/api/projects/:projectId/files/create', authenticateToken, requireProjectParamAccess, async (req, res) => {
     try {
         const { projectId } = req.params;
         const { path: parentPath, type, name } = req.body;
@@ -1106,7 +1106,7 @@ app.post('/api/projects/:projectId/files/create', authenticateToken, async (req,
 });
 
 // PUT /api/projects/:projectId/files/rename - Rename file or directory
-app.put('/api/projects/:projectId/files/rename', authenticateToken, async (req, res) => {
+app.put('/api/projects/:projectId/files/rename', authenticateToken, requireProjectParamAccess, async (req, res) => {
     try {
         const { projectId } = req.params;
         const { oldPath, newName } = req.body;
@@ -1183,7 +1183,7 @@ app.put('/api/projects/:projectId/files/rename', authenticateToken, async (req, 
 });
 
 // DELETE /api/projects/:projectId/files - Delete file or directory
-app.delete('/api/projects/:projectId/files', authenticateToken, async (req, res) => {
+app.delete('/api/projects/:projectId/files', authenticateToken, requireProjectParamAccess, async (req, res) => {
     try {
         const { projectId } = req.params;
         const { path: targetPath, type } = req.body;
@@ -1416,7 +1416,7 @@ const uploadFilesHandler = async (req, res) => {
     });
 };
 
-app.post('/api/projects/:projectId/files/upload', authenticateToken, uploadFilesHandler);
+app.post('/api/projects/:projectId/files/upload', authenticateToken, requireProjectParamAccess, uploadFilesHandler);
 
 // Chat image uploads moved to POST /api/assets/images (server/modules/assets),
 // which stores them in the global ~/.cloudcli/assets folder.

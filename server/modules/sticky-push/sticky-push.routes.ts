@@ -1,6 +1,6 @@
 import express from 'express';
 
-import { authenticateToken } from '@/middleware/auth.js';
+import { authenticateToken, requireAdmin } from '@/middleware/auth.js';
 import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils.js';
 import {
   completeConsigliereTask,
@@ -68,6 +68,7 @@ router.post(
 router.get(
   '/planner',
   authenticateToken,
+  requireAdmin,
   asyncHandler(async (_req, res) => {
     try {
       const planner = await loadPlanner();
@@ -84,6 +85,7 @@ router.get(
 router.post(
   '/planner/done',
   authenticateToken,
+  requireAdmin,
   asyncHandler(async (req, res) => {
     const body = (req.body ?? {}) as { kind?: unknown; row?: unknown };
     const kind = body.kind === 'sub' ? 'sub' : body.kind === 'event' ? 'event' : '';

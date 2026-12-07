@@ -4,11 +4,28 @@ import test from 'node:test';
 
 import express from 'express';
 
+import { initializeDatabase, userDb } from '@/modules/database/index.js';
 import projectRoutes from '@/modules/projects/projects.routes.js';
 
 const CANARY = 'ghp_CANARY0000synthetic0000route';
 
+// Cloning creates a shared project row: admins only. Ids are seeded once per file.
+let seeded: { admin1: number; admin2: number; teammate: number } | null = null;
+async function seedUsers() {
+  if (!seeded) {
+    await initializeDatabase();
+    seeded = {
+      admin1: Number(userDb.createUserWithRole('clone-admin-1', 'hash', 'admin').id),
+      admin2: Number(userDb.createUserWithRole('clone-admin-2', 'hash', 'admin').id),
+      teammate: Number(userDb.createUserWithRole('clone-teammate', 'hash', 'user').id),
+    };
+  }
+  return seeded;
+}
+
 async function withServer(run: (base: string, asUser: (id: number) => Record<string, string>) => Promise<void>) {
+  const users = await seedUsers();
+  const idFor = (alias: number) => (alias === 1 ? users.admin1 : alias === 2 ? users.admin2 : alias === 3 ? users.teammate : alias);
   const app = express();
   app.use(express.json());
   // Stand-in for authenticateToken: the test picks the user via a header.
@@ -22,7 +39,7 @@ async function withServer(run: (base: string, asUser: (id: number) => Record<str
   await new Promise((resolve) => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/projects`;
   try {
-    await run(base, (id) => ({ 'x-test-user': String(id), 'content-type': 'application/json' }));
+    await run(base, (id) => ({ 'x-test-user': String(idFor(id)), 'content-type': 'application/json' }));
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -69,5 +86,16 @@ test('clone routes require an authenticated user', async () => {
   await withServer(async (base) => {
     const response = await fetch(`${base}/clone`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     assert.equal(response.status, 401);
+  });
+});
+
+test('teammates cannot clone: the project row would be shared', async () => {
+  await withServer(async (base, asUser) => {
+    const response = await fetch(`${base}/clone`, {
+      method: 'POST',
+      headers: asUser(3),
+      body: JSON.stringify({ path: '/tmp', githubUrl: 'https://github.com/a/b.git' }),
+    });
+    assert.equal(response.status, 403);
   });
 });

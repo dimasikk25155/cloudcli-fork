@@ -7,7 +7,7 @@ import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils
 import { getArchivedProjectsWithSessions, getProjectSessionsPage, getProjectsWithSessions } from '@/modules/projects/services/projects-with-sessions-fetch.service.js';
 import { deleteOrArchiveProject, restoreArchivedProject } from '@/modules/projects/services/project-delete.service.js';
 import { applyLegacyStarredProjectIds, toggleProjectStar } from '@/modules/projects/services/project-star.service.js';
-import { userProjectAccessDb } from '@/modules/database/index.js';
+import { isAdminUser, projectAccessFor } from '@/shared/project-access.js';
 
 const router = express.Router();
 
@@ -31,15 +31,25 @@ function readRequestingUser(req: express.Request): { id: number; role: string } 
 /** Throws 403 if a non-admin requester hasn't been granted this project. Admins/unauthenticated internal callers pass through. */
 function assertProjectAccess(req: express.Request, projectId: string): void {
   const requestingUser = readRequestingUser(req);
-  if (!requestingUser || requestingUser.role === 'admin') {
+  if (!requestingUser) {
     return;
   }
-  const accessibleProjectIds = userProjectAccessDb.getAccessibleProjectIds(requestingUser.id);
-  if (!accessibleProjectIds.includes(projectId)) {
+  // Role read from the database (shared/project-access.ts), not from the token.
+  if (!projectAccessFor(requestingUser)(projectId)) {
     throw new AppError('You do not have access to this project', {
       code: 'PROJECT_ACCESS_DENIED',
       statusCode: 403,
     });
+  }
+}
+
+/**
+ * Project rows are shared by everyone, so creating, renaming, archiving and
+ * deleting them belongs to the admin. Teammates work only in projects granted to them.
+ */
+function assertAdmin(req: express.Request): void {
+  if (!isAdminUser((req as typeof req & { user?: AuthenticatedUser }).user)) {
+    throw new AppError('Admin access required', { code: 'ADMIN_REQUIRED', statusCode: 403 });
   }
 }
 
@@ -147,6 +157,7 @@ router.get(
 router.post(
   '/create-project',
   asyncHandler(async (req, res) => {
+    assertAdmin(req);
     const requestBody = req.body as Record<string, unknown>;
     const projectPath = typeof requestBody.path === 'string' ? requestBody.path : '';
     const customName = typeof requestBody.customName === 'string' ? requestBody.customName : null;
@@ -191,6 +202,7 @@ router.post(
 router.post(
   '/migrate-legacy-stars',
   asyncHandler(async (req, res) => {
+    assertAdmin(req);
     const projectIds = Array.isArray((req.body as { projectIds?: unknown })?.projectIds)
       ? ((req.body as { projectIds: unknown[] }).projectIds as unknown[]).map((x) => String(x))
       : [];
@@ -208,6 +220,7 @@ router.post(
   '/clone',
   asyncHandler(async (req, res) => {
     const userId = requireCloneUserId(req);
+    assertAdmin(req);
     const requestBody = (req.body ?? {}) as Record<string, unknown>;
     // Parked bodies sit in memory for a minute: keep each field to a sane size.
     const oversized = (['path', 'githubUrl', 'newGithubToken'] as const).some(
@@ -238,6 +251,7 @@ router.get(
   '/clone-progress',
   asyncHandler(async (req, res) => {
     const userId = requireCloneUserId(req);
+    assertAdmin(req);
     const cloneId = readQueryStringValue(req.query.cloneId);
     const cloneRequest = pendingCloneRequests.claim(cloneId, userId);
     if (!cloneRequest) {
@@ -300,6 +314,10 @@ router.get(
 
 router.put('/:projectId/rename', (req, res) => {
   try {
+    if (!isAdminUser((req as typeof req & { user?: AuthenticatedUser }).user)) {
+      res.status(403).json({ error: 'Admin access required' });
+      return;
+    }
     const projectId = typeof req.params.projectId === 'string' ? req.params.projectId : '';
     const { displayName } = req.body as { displayName?: unknown };
     updateProjectDisplayName(projectId, displayName);
@@ -312,6 +330,7 @@ router.put('/:projectId/rename', (req, res) => {
 router.post(
   '/:projectId/toggle-star',
   asyncHandler(async (req, res) => {
+    assertProjectAccess(req, typeof req.params.projectId === 'string' ? req.params.projectId : '');
     const projectId = typeof req.params.projectId === 'string' ? req.params.projectId : '';
     const { isStarred } = toggleProjectStar(projectId);
     res.json({ success: true, isStarred });
@@ -321,6 +340,7 @@ router.post(
 router.post(
   '/:projectId/restore',
   asyncHandler(async (req, res) => {
+    assertAdmin(req);
     const projectId = typeof req.params.projectId === 'string' ? req.params.projectId : '';
     restoreArchivedProject(projectId);
     res.json(createApiSuccessResponse({ projectId, isArchived: false }));
@@ -334,6 +354,7 @@ router.post(
 router.delete(
   '/:projectId',
   asyncHandler(async (req, res) => {
+    assertAdmin(req);
     const projectId = typeof req.params.projectId === 'string' ? req.params.projectId : '';
     const force = req.query.force === 'true';
     await deleteOrArchiveProject(projectId, force);
