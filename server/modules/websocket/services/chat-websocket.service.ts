@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { WebSocket } from 'ws';
 
 import { backgroundHoldMs, countBackgroundTasks } from '@/modules/background-tasks/index.js';
-import { agentsDb, projectsDb, sessionLinksDb, sessionsDb, sessionThreadsDb } from '@/modules/database/index.js';
+import { agentsDb, projectsDb, sessionLinksDb, sessionsDb, sessionThreadsDb, userDb } from '@/modules/database/index.js';
 import { newRunId, recordAuditEvent, RunMeter } from '@/modules/governance/index.js';
 import {
   pendingAnswers,
@@ -54,6 +54,7 @@ import { canAccessSession, isAdminUser } from '@/shared/project-access.js';
 import { teamTelegram, teamTelegramUrl } from '@/modules/team-telegram/index.js';
 import { teamKie, teamKieUrl } from '@/modules/team-kie/index.js';
 import { JAIL_DENIED_MESSAGE, JAIL_PROVIDER_MESSAGE, JAILED_PROVIDERS, userJailFor } from '@/shared/user-jail.js';
+import { allowedClaudeModel, providerAllowed, teamLimitsFor, teamProviderMessage } from '@/shared/team-limits.js';
 import { threadsApiUrl, type ThreadsRunEnv } from '@/shared/threads-env.js';
 import type {
   AnyRecord,
@@ -486,6 +487,11 @@ function startChatSend(
   if (jail && !JAILED_PROVIDERS.has(provider)) {
     return refuse('PROJECT_JAIL_PROVIDER', JAIL_PROVIDER_MESSAGE, sessionId);
   }
+  // Dima's spending limits for this teammate (server/shared/team-limits.ts).
+  const teamLimits = jail ? teamLimitsFor(userDb.getUserById(Number(userId))?.username ?? null, undefined, session.project_path ?? null) : null;
+  if (teamLimits && !providerAllowed(teamLimits, provider)) {
+    return refuse('TEAM_PROVIDER_LIMIT', teamProviderMessage(teamLimits), sessionId);
+  }
 
   const clientOptions = (data.options ?? {}) as AnyRecord;
   const rawContent = typeof data.content === 'string' ? data.content : '';
@@ -652,9 +658,14 @@ function startChatSend(
     runtimeOptions.holdBackground = true;
   }
   if (jail) {
+    if (provider === 'claude' && teamLimits) {
+      // No Opus/Fable for teammates unless Dima allowed it: Sonnet instead.
+      runtimeOptions.model = allowedClaudeModel(teamLimits, runtimeOptions.model);
+    }
     const assetsRoot = getGlobalImageAssetsDir();
     runtimeOptions.jail = {
       ...jail,
+      ...(teamLimits?.rules ? { spendRules: teamLimits.rules } : {}),
       readFiles: [...imageAttachments, ...fileAttachments].map((attachment) => path.resolve(assetsRoot, String(attachment.path))),
     };
     // Dima's Telegram, read-only, downloads into this project (team-telegram).

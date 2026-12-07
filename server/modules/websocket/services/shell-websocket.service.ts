@@ -262,6 +262,12 @@ export function handleShellConnection(
       }
 
       if (data.type === 'init') {
+        // Dima 07.12: teammates have no terminal at all — their agent works in
+        // the chat. Checked before re-attaching, so an old PTY is not reused.
+        if (!isAdminUser({ id: userId })) {
+          ws.send(JSON.stringify({ type: 'error', message: 'Терминал в командном доступе выключен — работай через чат.' }));
+          return;
+        }
         const projectPath = readString(data.projectPath, process.cwd());
         const sessionId = readString(data.sessionId) || null;
         const hasSession = readBoolean(data.hasSession);
