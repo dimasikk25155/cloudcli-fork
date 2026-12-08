@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -8,11 +8,11 @@ import test from 'node:test';
 import pty from 'node-pty';
 
 import { closeConnection, initializeDatabase, projectsDb, sessionsDb, userDb, userProjectAccessDb } from '@/modules/database/index.js';
-import { jailCodexHome, jailSupported } from '@/shared/user-jail.js';
+import { jailSupported } from '@/shared/user-jail.js';
 
 import { handleShellConnection } from '../services/shell-websocket.service.js';
 
-test('Codex terminal stays attached to its jail and private home when resumed or restarted', { skip: !jailSupported() }, async (t) => {
+test('teammates get no terminal at all (07.12); the admin terminal runs free', { skip: !jailSupported() }, async (t) => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'shell-codex-compat-')));
   const previous = { database: process.env.DATABASE_PATH, codex: process.env.CODEX_HOME, jail: process.env.NEO3_USER_JAIL };
   const home = path.join(root, 'home');
@@ -39,8 +39,9 @@ test('Codex terminal stays attached to its jail and private home when resumed or
     const teammate = Number(userDb.createUserWithRole('fixture-user', 'x', 'user').id);
     sessionsDb.createSession('native-fixture', 'codex', project, 'fixture');
     userProjectAccessDb.grantAccess(teammate, projectsDb.getProjectPath(project)!.project_id, admin);
+    const refusals: string[] = [];
     for (const [userId, hasSession, isPlainShell] of [[teammate, true, false], [admin, false, false], [teammate, false, true]] as const) {
-      const socket = Object.assign(new EventEmitter(), { readyState: 1, send(_data: string) {} });
+      const socket = Object.assign(new EventEmitter(), { readyState: 1, send(data: string) { if (userId === teammate) refusals.push(data); } });
       handleShellConnection(socket as never, {
         resolveProviderSessionId: () => 'native-fixture', stripAnsiSequences: value => value,
         normalizeDetectedUrl: () => null, extractUrlsFromText: () => [], shouldAutoOpenUrlFromOutput: () => false,
@@ -48,14 +49,10 @@ test('Codex terminal stays attached to its jail and private home when resumed or
       const listener = socket.listeners('message')[0] as (data: Buffer) => Promise<void>;
       await listener(Buffer.from(JSON.stringify({ type: 'init', provider: 'codex', projectPath: project, sessionId: hasSession ? 'native-fixture' : null, hasSession, isPlainShell })));
     }
-    assert.equal(launches.length, 3);
-    const [jailed, free, plain] = launches;
-    assert.equal(jailed.command, '/usr/bin/sandbox-exec');
-    assert.match(jailed.args.at(-1)!, /codex --no-daemon --sandbox danger-full-access resume "native-fixture" \|\| codex --no-daemon --sandbox danger-full-access$/);
-    const privateHome = jailCodexHome({ root: project, userId: teammate }, home);
-    assert.equal(jailed.env.CODEX_HOME, privateHome);
-    assert.equal(plain.env.CODEX_HOME, privateHome);
-    assert.doesNotMatch(await readFile(path.join(privateHome, 'config.toml'), 'utf8'), /private-tool/);
+    assert.equal(launches.length, 1, 'only the admin terminal starts');
+    const [free] = launches;
+    assert.equal(refusals.length, 2);
+    for (const frame of refusals) assert.match(frame, /Терминал в командном доступе выключен/);
     assert.notEqual(free.command, '/usr/bin/sandbox-exec');
     assert.equal(free.args.at(-1), 'codex --no-daemon');
     assert.equal(free.env.CODEX_HOME, undefined);

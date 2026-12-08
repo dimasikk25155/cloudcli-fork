@@ -52,6 +52,8 @@ type SearchSessionConversationsInput = {
   limit: number;
   signal?: AbortSignal;
   onProgress?: (update: SessionConversationSearchProgressUpdate) => void;
+  /** Non-admin: only sessions whose project path passes. Absent = all (admin). */
+  canSeeProjectPath?: (projectPath: string | null) => boolean;
 };
 
 type SessionRepositoryRow = ReturnType<typeof sessionsDb.getAllSessions>[number];
@@ -1072,6 +1074,7 @@ export async function searchConversations(
   limit = 50,
   onProjectResult: ((update: SessionConversationSearchProgressUpdate) => void) | null = null,
   signal: AbortSignal | null = null,
+  canSeeProjectPath: ((projectPath: string | null) => boolean) | null = null,
 ): Promise<{ results: ProjectConversationResult[]; totalMatches: number; query: string }> {
   const safeQuery = typeof query === 'string' ? query.trim() : '';
   const safeLimit = Math.max(1, Math.min(Number.isFinite(limit) ? limit : 50, 200));
@@ -1086,7 +1089,10 @@ export async function searchConversations(
     return { results: [], totalMatches: 0, query: safeQuery };
   }
 
-  const searchableSessions = normalizeSearchableSessions(sessionsDb.getAllSessions());
+  // Teammates search only the chats of their own projects: the rest is never
+  // read, so neither matches nor counts of Dima's other projects leak.
+  const searchableSessions = normalizeSearchableSessions(sessionsDb.getAllSessions())
+    .filter((session) => !canSeeProjectPath || canSeeProjectPath(session.project_path ?? null));
   if (searchableSessions.length === 0) {
     return { results: [], totalMatches: 0, query: safeQuery };
   }
@@ -1225,6 +1231,7 @@ export const sessionConversationsSearchService = {
       input.limit,
       input.onProgress ?? null,
       input.signal ?? null,
+      input.canSeeProjectPath ?? null,
     );
   },
 };

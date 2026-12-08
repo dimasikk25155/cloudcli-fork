@@ -139,3 +139,21 @@ export {
   requireAdmin,
   JWT_SECRET
 };
+
+/**
+ * Route guard for `/:projectId` routes: admins pass, everyone else only for
+ * projects an admin granted them. The rule lives in shared/project-access.ts.
+ */
+const requireProjectParamAccess = async (req, res, next) => {
+  try {
+    const { canAccessProject } = await import('../shared/project-access.js');
+    if (!canAccessProject(req.user, req.params?.projectId)) {
+      return res.status(403).json({ error: 'You do not have access to this project' });
+    }
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
+export { requireProjectParamAccess };

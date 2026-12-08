@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import mime from 'mime-types';
 
 import { authenticateToken, JWT_SECRET } from '../middleware/auth.js';
+import { canAccessProject } from '../shared/project-access.js';
 import { projectsDb } from '../modules/database/index.js';
 import { resolveProjectFilePath } from '../utils/file-reference-resolver.js';
 
@@ -55,6 +56,10 @@ router.post('/share-link', authenticateToken, async (req, res) => {
     const { projectId, path: filePath } = req.body || {};
     if (!projectId || !filePath) {
       return res.status(400).json({ error: 'projectId и path обязательны' });
+    }
+
+    if (!canAccessProject(req.user, projectId)) {
+      return res.status(403).json({ error: 'Нет доступа к проекту' });
     }
 
     const projectRoot = await projectsDb.getProjectPathById(projectId);

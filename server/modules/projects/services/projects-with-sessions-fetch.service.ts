@@ -4,9 +4,8 @@ import path from 'node:path';
 import { agentsDb, projectsDb, sessionsDb, userProjectAccessDb, type SessionLinkRow } from '@/modules/database/index.js';
 import { sessionSynchronizerService } from '@/modules/providers/index.js';
 import { linksForRows, type SessionLinks } from '@/modules/session-links/index.js';
-import { WS_OPEN_STATE, connectedClients } from '@/modules/websocket/index.js';
+import { broadcastAdminEvent } from '@/modules/websocket/index.js';
 import { isAdminUser } from '@/shared/project-access.js';
-import type { RealtimeClientConnection } from '@/shared/types.js';
 import { AppError } from '@/shared/utils.js';
 
 type SessionSummary = {
@@ -247,11 +246,8 @@ function broadcastProgress(progress: ProgressUpdate) {
     ...progress,
   });
 
-  connectedClients.forEach((client: RealtimeClientConnection) => {
-    if (client.readyState === WS_OPEN_STATE) {
-      client.send(message);
-    }
-  });
+  // Carries project names of the whole Mac: admins only.
+  broadcastAdminEvent(message);
 }
 
 /**

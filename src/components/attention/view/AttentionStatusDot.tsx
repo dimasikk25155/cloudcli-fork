@@ -3,16 +3,17 @@ import React from 'react';
 import { cn } from '../../../lib/utils';
 import type { AttentionItem } from '../types';
 import { describeAttention, type AttentionTone } from '../utils/attentionModel';
+import { ATTENTION_DOT_COLOR } from '../utils/attentionColors';
 
 /**
  * Theme-token colour per status. Waiting pulses (it blocks the agent);
  * finished states stay still so the eye goes to the blocker first.
  */
 const ATTENTION_TONE_DOT: Record<AttentionTone, string> = {
-  waiting: 'bg-warning animate-pulse',
-  failed: 'bg-destructive',
-  done: 'bg-info',
-  working: 'bg-success',
+  waiting: `${ATTENTION_DOT_COLOR.waiting} animate-pulse`,
+  failed: ATTENTION_DOT_COLOR.failed,
+  done: ATTENTION_DOT_COLOR.done,
+  working: ATTENTION_DOT_COLOR.working,
 };
 
 type AttentionStatusDotProps = {

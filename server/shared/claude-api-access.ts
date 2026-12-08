@@ -126,8 +126,8 @@ function decodeSecretValue(raw: string): string {
   return value.replace(/\s+#.*$/, '');
 }
 
-/** Ключ из файла секретов; нет файла или строки — null. */
-export function readClaudeApiKey(secretsFile = resolveClaudeApiSecretsFile()): string | null {
+/** Значение строки `name` из файла секретов (последняя побеждает); нет файла или строки — null. */
+export function readSecretFromFile(name: string, secretsFile = resolveClaudeApiSecretsFile()): string | null {
   let content: string;
   try {
     content = readFileSync(secretsFile, 'utf8');
@@ -138,11 +138,16 @@ export function readClaudeApiKey(secretsFile = resolveClaudeApiSecretsFile()): s
   for (const line of content.split('\n')) {
     if (/^\s*#/.test(line)) continue;
     const match = line.match(SECRET_LINE);
-    if (match && match[1] === CLAUDE_API_KEY_NAME) {
+    if (match && match[1] === name) {
       found = decodeSecretValue(match[2]).trim() || null;
     }
   }
   return found;
+}
+
+/** Ключ из файла секретов; нет файла или строки — null. */
+export function readClaudeApiKey(secretsFile = resolveClaudeApiSecretsFile()): string | null {
+  return readSecretFromFile(CLAUDE_API_KEY_NAME, secretsFile);
 }
 
 /** Доступ по ключу для этого прогона, или null — тогда работает обычная подписка. */

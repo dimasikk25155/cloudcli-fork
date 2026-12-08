@@ -4,14 +4,15 @@ import { ChevronDown, GitBranch } from 'lucide-react';
 import type { SessionLinks } from '../../../shared/session-links';
 import { cn } from '../../lib/utils';
 import { useAttention } from '../attention/useAttention';
+import { ATTENTION_DOT_COLOR } from '../attention/utils/attentionColors';
 
 import { buildThreadsBar, type ThreadBarState } from './threadsBarModel';
 
 const STATE_DOT: Record<ThreadBarState, string> = {
-  working: 'bg-success animate-pulse',
-  waiting: 'bg-warning animate-pulse',
-  failed: 'bg-destructive',
-  done: 'bg-info',
+  working: `${ATTENTION_DOT_COLOR.working} animate-pulse`,
+  waiting: `${ATTENTION_DOT_COLOR.waiting} animate-pulse`,
+  failed: ATTENTION_DOT_COLOR.failed,
+  done: ATTENTION_DOT_COLOR.done,
   idle: 'bg-muted-foreground/50',
 };
 
@@ -44,7 +45,7 @@ export default function ThreadsBar({ links, onOpenThread, unnamedLabel }: Thread
       >
         <GitBranch className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />
         <span className="font-medium text-foreground">{bar.label}</span>
-        {bar.working > 0 && <span className="inline-block h-1.5 w-1.5 rounded-full bg-success animate-pulse" aria-hidden />}
+        {bar.working > 0 && <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-success" aria-hidden />}
         <ChevronDown className={cn('ml-auto h-3.5 w-3.5 transition-transform', open && 'rotate-180')} aria-hidden />
       </button>
       {open && (

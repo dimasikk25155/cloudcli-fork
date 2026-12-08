@@ -35,7 +35,7 @@ import {
   type SessionAttentionListRow,
   type SessionAttentionRow,
 } from '@/modules/database/index.js';
-import { connectedClients, WS_OPEN_STATE } from '@/modules/websocket/index.js';
+import { broadcastAdminEvent, broadcastSessionEvent } from '@/modules/websocket/index.js';
 import { listGrokQuestionsForAppSession } from '@/shared/grok-question.js';
 import { projectAccessFor } from '@/shared/project-access.js';
 import { classifyTurnEnding, clipText } from '@/shared/turn-ending.js';
@@ -366,12 +366,13 @@ async function defaultFetchLastAssistantText(appSessionId: string): Promise<stri
 }
 
 function defaultBroadcast(payload: Record<string, unknown>): void {
+  // Only users who may see the session learn that its status changed.
   const frame = JSON.stringify(payload);
-  connectedClients.forEach((client) => {
-    if (client.readyState === WS_OPEN_STATE) {
-      client.send(frame);
-    }
-  });
+  if (typeof payload.sessionId === 'string') {
+    broadcastSessionEvent(frame, payload.sessionId);
+    return;
+  }
+  broadcastAdminEvent(frame);
 }
 
 // ---------------------------------------------------------------------------

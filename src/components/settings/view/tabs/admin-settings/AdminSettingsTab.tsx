@@ -33,6 +33,12 @@ export default function AdminSettingsTab() {
     clearAccessDraftProjectIds,
     closeAccessManager,
     saveAccessManager,
+    accessDraftSwitches,
+    accessIsAdmin,
+    accessSaveError,
+    toggleAccessSwitch,
+    setAccessRules,
+    teamPermissions,
   } = useAdminUsersSettings();
 
   if (loading) {
@@ -63,6 +69,7 @@ export default function AdminSettingsTab() {
         onSetRole={setUserRole}
         onManageAccess={openAccessManager}
         onResetPassword={resetUserPassword}
+        teamPermissions={teamPermissions}
       />
 
       <ProjectAccessModal
@@ -74,6 +81,11 @@ export default function AdminSettingsTab() {
         onClearAll={clearAccessDraftProjectIds}
         onSave={saveAccessManager}
         onClose={closeAccessManager}
+        isAdmin={accessIsAdmin}
+        switches={accessDraftSwitches}
+        onToggleSwitch={toggleAccessSwitch}
+        onRulesChange={setAccessRules}
+        saveError={accessSaveError}
       />
     </div>
   );

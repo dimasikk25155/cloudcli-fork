@@ -30,7 +30,7 @@ import { withNeo3SessionMarker } from './shared/neo3-session.js';
 import { withThreadsEnv } from './shared/threads-env.js';
 import { neo3GuardsPlugins } from './shared/neo3-guards-plugin.js';
 import { isModOn } from './shared/mods.js';
-import { JAIL_CLAUDE_ENV, jailCommand, jailInstruction } from './shared/user-jail.js';
+import { JAIL_CLAUDE_ENV, jailCommand, jailInstruction, readTeamClaudeToken } from './shared/user-jail.js';
 import { THREADS_MCP_SERVER_NAME, threadsMcpCommand } from './modules/threads/index.js';
 import {
   backgroundHoldMs,
@@ -583,6 +583,13 @@ function mapCliOptionsToSDK(options = {}) {
   if (options.jail?.root) {
     const jail = options.jail;
     sdkOptions.env = { ...sdkOptions.env, ...JAIL_CLAUDE_ENV };
+    // Teammates sign in with the separate long-lived team token: the keychain
+    // (Dima's GitHub, server passwords…) is closed to them (keychainClosed).
+    // Claude API access (key in env) keeps its own sign-in.
+    if (jail.keychainClosed && !claudeApiAccess && !kimiModel && !localModel && !byoModel) {
+      const teamToken = readTeamClaudeToken();
+      if (teamToken) sdkOptions.env.CLAUDE_CODE_OAUTH_TOKEN = teamToken;
+    }
     // ~/.claude.json is closed in the jail, so the threads server it registers
     // is handed over directly (only when this run has a thread token).
     const jailedMcp = {};
@@ -613,6 +620,10 @@ function mapCliOptionsToSDK(options = {}) {
       return spawn(jailed.command, jailed.args, { cwd: spawnCwd, env, signal, stdio: ['pipe', 'pipe', 'pipe'] });
     };
     appendedSystemPrompt.push(jailInstruction(jail));
+  }
+  // Who sent this turn, decided by the server from the sign-in (never from the chat text).
+  if (typeof options.senderNote === 'string' && options.senderNote) {
+    appendedSystemPrompt.push(options.senderNote);
   }
 
   if (appendedSystemPrompt.length > 0) {

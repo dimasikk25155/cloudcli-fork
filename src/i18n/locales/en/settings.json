@@ -744,6 +744,22 @@
       "clearAll": "Clear all",
       "cancelButton": "Cancel",
       "saveButton": "Save access"
+    },
+    "switches": {
+      "title": "Allowed in this project",
+      "hint": "Inside the project folder the teammate works freely. Switches open what goes beyond it; they apply from the next message, no restart.",
+      "deploy": "Deploy",
+      "deployHint": "git push and the project's deploy script",
+      "grok": "Grok Imagine",
+      "grokHint": "images and video on the Grok subscription",
+      "kie": "Kie.ai",
+      "kieHint": "paid generation, daily limit",
+      "rules": "Custom rules",
+      "rulesPlaceholder": "E.g.: at most 10 generations a day, no customer mailings",
+      "baseRules": "Shared rules already apply:",
+      "admin": "Admins are not restricted — no switches.",
+      "noProjects": "No projects",
+      "saveError": "Not saved: {{error}}"
     }
   },
   "newChatDefaults": {

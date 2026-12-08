@@ -4,6 +4,7 @@ import spawn from 'cross-spawn';
 import { userDb } from '../modules/database/index.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { getSystemGitConfig } from '../utils/gitConfig.js';
+import { isAdminUser } from '../shared/project-access.js';
 
 const router = express.Router();
 
@@ -31,8 +32,9 @@ router.get('/git-config', authenticateToken, async (req, res) => {
     const userId = req.user.id;
     let gitConfig = userDb.getGitConfig(userId);
 
-    // If database is empty, try to get from system git config
-    if (!gitConfig || (!gitConfig.git_name && !gitConfig.git_email)) {
+    // If database is empty, try to get from system git config.
+    // Only for admins: the system identity is Dima's, teammates never see it.
+    if (isAdminUser(req.user) && (!gitConfig || (!gitConfig.git_name && !gitConfig.git_email))) {
       const systemConfig = await getSystemGitConfig();
 
       // If system has values, save them to database for this user
@@ -72,7 +74,9 @@ router.post('/git-config', authenticateToken, async (req, res) => {
 
     userDb.updateGitConfig(userId, gitName, gitEmail);
 
-    try {
+    // `git config --global` rewrites the Mac's identity — admins only;
+    // a teammate's values stay in their own account row.
+    if (isAdminUser(req.user)) try {
       await spawnAsync('git', ['config', '--global', 'user.name', gitName]);
       await spawnAsync('git', ['config', '--global', 'user.email', gitEmail]);
       console.log(`Applied git config globally: ${gitName} <${gitEmail}>`);

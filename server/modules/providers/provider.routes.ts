@@ -486,6 +486,9 @@ router.get(
   asyncHandler(async (req: Request, res: Response) => {
     const provider = parseProvider(req.params.provider);
     const workspacePath = readOptionalQueryString(req.query.workspacePath);
+    if (workspacePath && !isAdminUser((req as Request & { user?: AuthenticatedWebSocketUser }).user)) {
+      assertWorkspaceAccess((req as Request & { user?: AuthenticatedWebSocketUser }).user, workspacePath);
+    }
     const skills = await providerSkillsService.listProviderSkills(provider, { workspacePath });
     res.json(createApiSuccessResponse({ provider, skills }));
   }),
@@ -717,6 +720,33 @@ router.get(
 // activity than that marker.
 const RECENT_HIDDEN_CONFIG_KEY = 'recent_hidden_sessions';
 
+/** Entries keyed by session id that this user may see (admins: all). */
+function visibleSessionKeys<T>(user: AuthenticatedWebSocketUser | undefined, map: Record<string, T>): Record<string, T> {
+  if (isAdminUser(user)) {
+    return map;
+  }
+  return Object.fromEntries(Object.entries(map).filter(([sessionId]) => canAccessSession(user, sessionId)));
+}
+
+/** The complement: entries this user may not see (kept untouched on their writes). */
+function hiddenKeys<T>(user: AuthenticatedWebSocketUser | undefined, map: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(map).filter(([sessionId]) => !canAccessSession(user, sessionId)));
+}
+
+/** Entries keyed by project id split by access (admins: all visible). */
+function splitByProject<T>(user: AuthenticatedWebSocketUser | undefined, map: Record<string, T>): { visible: Record<string, T>; foreign: Record<string, T> } {
+  if (isAdminUser(user)) {
+    return { visible: map, foreign: {} };
+  }
+  const can = projectAccessFor(user);
+  const visible: Record<string, T> = {};
+  const foreign: Record<string, T> = {};
+  for (const [projectId, value] of Object.entries(map)) {
+    (can(projectId) ? visible : foreign)[projectId] = value;
+  }
+  return { visible, foreign };
+}
+
 const readRecentHiddenMap = (): Record<string, string> => {
   const raw = appConfigDb.get(RECENT_HIDDEN_CONFIG_KEY);
   if (!raw) {
@@ -741,8 +771,8 @@ const readRecentHiddenMap = (): Record<string, string> => {
 
 router.get(
   '/recent-hidden',
-  asyncHandler(async (_req: Request, res: Response) => {
-    res.json(createApiSuccessResponse({ hidden: readRecentHiddenMap() }));
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json(createApiSuccessResponse({ hidden: visibleSessionKeys((req as Request & { user?: AuthenticatedWebSocketUser }).user, readRecentHiddenMap()) }));
   }),
 );
 
@@ -765,8 +795,14 @@ router.put(
       }
     }
 
-    appConfigDb.set(RECENT_HIDDEN_CONFIG_KEY, JSON.stringify(sanitized));
-    res.json(createApiSuccessResponse({ hidden: sanitized }));
+    // One shared map: a teammate replaces only the entries of chats they can see,
+    // everything else stays as it was.
+    const user = (req as Request & { user?: AuthenticatedWebSocketUser }).user;
+    const stored = isAdminUser(user)
+      ? sanitized
+      : { ...hiddenKeys(user, readRecentHiddenMap()), ...visibleSessionKeys(user, sanitized) };
+    appConfigDb.set(RECENT_HIDDEN_CONFIG_KEY, JSON.stringify(stored));
+    res.json(createApiSuccessResponse({ hidden: visibleSessionKeys(user, stored) }));
   }),
 );
 
@@ -826,8 +862,8 @@ const readSessionOrderMap = (): Record<string, string[]> => {
 
 router.get(
   '/session-order',
-  asyncHandler(async (_req: Request, res: Response) => {
-    res.json(createApiSuccessResponse({ order: readSessionOrderMap() }));
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json(createApiSuccessResponse({ order: splitByProject((req as Request & { user?: AuthenticatedWebSocketUser }).user, readSessionOrderMap()).visible }));
   }),
 );
 
@@ -843,9 +879,14 @@ router.put(
       });
     }
 
+    const user = (req as Request & { user?: AuthenticatedWebSocketUser }).user;
     const sanitized = sanitizeSessionOrderMap(order);
-    appConfigDb.set(SESSION_ORDER_CONFIG_KEY, JSON.stringify(sanitized));
-    res.json(createApiSuccessResponse({ order: sanitized }));
+    // A teammate writes only the projects granted to them; other projects keep their order.
+    const stored = isAdminUser(user)
+      ? sanitized
+      : { ...splitByProject(user, readSessionOrderMap()).foreign, ...splitByProject(user, sanitized).visible };
+    appConfigDb.set(SESSION_ORDER_CONFIG_KEY, JSON.stringify(stored));
+    res.json(createApiSuccessResponse({ order: splitByProject(user, stored).visible }));
   }),
 );
 
@@ -944,10 +985,20 @@ router.get('/search/sessions', asyncHandler(async (req: Request, res: Response) 
   });
 
   try {
+    const user = (req as Request & { user?: { id?: unknown; role?: unknown } }).user;
+    const canSeeProject = projectAccessFor(user as never);
     await sessionConversationsSearchService.search({
       query,
       limit,
       signal: abortController.signal,
+      // Teammates: only projects granted to them (by the project row of the path).
+      canSeeProjectPath: user && isAdminUser(user as never)
+        ? undefined
+        : (projectPath) => {
+          if (!projectPath) return false;
+          const row = projectsDb.getProjectPath(projectPath);
+          return Boolean(row?.project_id) && canSeeProject(row!.project_id);
+        },
       onProgress: ({ projectResult, totalMatches, scannedProjects, totalProjects }) => {
         if (closed) {
           return;

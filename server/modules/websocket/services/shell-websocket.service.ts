@@ -7,7 +7,7 @@ import { WebSocket, type RawData } from 'ws';
 
 import { projectsDb } from '@/modules/database/index.js';
 import { readSocketUserId } from '@/modules/websocket/services/project-access.service.js';
-import { canAccessProject } from '@/shared/project-access.js';
+import { canAccessProject, isAdminUser } from '@/shared/project-access.js';
 import type { AuthenticatedWebSocketRequest } from '@/shared/types.js';
 import { jailCommand, prepareCodexHome, userJailFor } from '@/shared/user-jail.js';
 import { parseIncomingJsonObject } from '@/shared/utils.js';
@@ -262,6 +262,12 @@ export function handleShellConnection(
       }
 
       if (data.type === 'init') {
+        // Dima 07.12: teammates have no terminal at all — their agent works in
+        // the chat. Checked before re-attaching, so an old PTY is not reused.
+        if (!isAdminUser({ id: userId })) {
+          ws.send(JSON.stringify({ type: 'error', message: 'Терминал в командном доступе выключен — работай через чат.' }));
+          return;
+        }
         const projectPath = readString(data.projectPath, process.cwd());
         const sessionId = readString(data.sessionId) || null;
         const hasSession = readBoolean(data.hasSession);
@@ -347,13 +353,14 @@ export function handleShellConnection(
 
         // Non-admins: only a granted project, and the shell lives in its jail
         // (server/shared/user-jail.ts) — nothing above the project folder.
+        // The project check does not depend on the jail: with the jail off
+        // (NEO3_USER_JAIL=off, Linux) a teammate still gets only granted projects.
         const jail = userJailFor(userId, resolvedProjectPath);
-        if (jail) {
-          const projectId = projectsDb.getProjectPath(resolvedProjectPath)?.project_id ?? null;
-          if (jail === 'deny' || isLoginCommand || !canAccessProject({ id: userId }, projectId)) {
-            ws.send(JSON.stringify({ type: 'error', message: 'Терминал доступен только в папке твоего проекта.' }));
-            return;
-          }
+        const isAdmin = isAdminUser({ id: userId });
+        const projectId = isAdmin ? null : projectsDb.getProjectPath(resolvedProjectPath)?.project_id ?? null;
+        if (jail === 'deny' || (!isAdmin && (isLoginCommand || !canAccessProject({ id: userId }, projectId)))) {
+          ws.send(JSON.stringify({ type: 'error', message: 'Терминал доступен только в папке твоего проекта.' }));
+          return;
         }
 
         const safeSessionIdPattern = /^[a-zA-Z0-9_.\-:]+$/;

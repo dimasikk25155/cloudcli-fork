@@ -259,6 +259,8 @@ export function buildCodexClientOptions(options = {}, policy = {}) {
   env.NEO3_JAIL_PROFILE = buildJailProfile(options.jail);
   env.NEO3_JAIL_REAL = bundled.executablePath;
   env.NEO3_JAIL_ROOT = options.jail.root;
+  // Deployer: git pushes with the repo's deploy key (prepareJailDeploy).
+  if (options.jail.deploy?.gitConfig) env.GIT_CONFIG_GLOBAL = options.jail.deploy.gitConfig;
   // The teammate's own Codex folder: Dima's chats and MCP servers stay out.
   env.CODEX_HOME = prepareCodexHome(options.jail, undefined, options.teamTelegram?.url, options.teamKie?.url);
   if (options.teamTelegram?.token) {
@@ -269,7 +271,7 @@ export function buildCodexClientOptions(options = {}, policy = {}) {
   }
   return {
     codexPathOverride: codexJailWrapperPath(),
-    config: { developer_instructions: [policy.instructions, jailInstruction(options.jail)].filter(Boolean).join('\n\n') },
+    config: { developer_instructions: [policy.instructions, jailInstruction(options.jail), options.senderNote].filter(Boolean).join('\n\n') },
     env,
   };
 }

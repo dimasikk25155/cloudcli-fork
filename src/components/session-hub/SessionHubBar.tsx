@@ -7,6 +7,7 @@ import { cn } from '../../lib/utils';
 import type { AttentionItem } from '../attention/types';
 import { useAttention } from '../attention/useAttention';
 import AttentionHub from '../attention/view/AttentionHub';
+import { ATTENTION_DOT_COLOR } from '../attention/utils/attentionColors';
 
 import SessionHubPanel from './SessionHubPanel';
 import { sessionHubBar } from './sessionHubModel';
@@ -59,24 +60,24 @@ export default function SessionHubBar({ onOpenSession, opens = 'dialogs' }: Sess
         >
           <MessagesSquare className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />
           <span className="flex items-center gap-1.5">
-            <Dot className="animate-pulse bg-success" on={bar.counts.working > 0} />
+            <Dot className={cn('animate-pulse', ATTENTION_DOT_COLOR.working)} on={bar.counts.working > 0} />
             работают {bar.counts.working}
           </span>
           <span aria-hidden>·</span>
           <span className={cn('flex items-center gap-1.5', bar.counts.waiting > 0 && 'font-medium text-foreground')}>
-            <Dot className="bg-warning" on={bar.counts.waiting > 0} />
+            <Dot className={ATTENTION_DOT_COLOR.waiting} on={bar.counts.waiting > 0} />
             ждут {bar.counts.waiting}
           </span>
           <span aria-hidden>·</span>
           <span className="flex items-center gap-1.5">
-            <Dot className="bg-info" on={bar.counts.done > 0} />
+            <Dot className={ATTENTION_DOT_COLOR.done} on={bar.counts.done > 0} />
             готово {bar.counts.done}
           </span>
           {bar.counts.failed > 0 && (
             <>
               <span aria-hidden>·</span>
               <span className="flex items-center gap-1.5 text-destructive">
-                <Dot className="bg-destructive" on />
+                <Dot className={ATTENTION_DOT_COLOR.failed} on />
                 упали {bar.counts.failed}
               </span>
             </>

@@ -3,4 +3,4 @@ export { createWebSocketServer } from './services/websocket-server.service.js';
 export { chatRunRegistry } from './services/chat-run-registry.service.js';
 export { createAgentRunControl, createIdeaRunControl, createAutoRelayRunControl, createPermissionAnswerEngine, createQueuedSendControl, createThreadRunControl } from './services/chat-websocket.service.js';
 export { notifyUiPreferencesChanged, notifySidebarGroupsChanged, notifySafariLiveChanged, notifySecretRequestsChanged, notifyQueuedMessageChanged } from './services/user-events.service.js';
-export { broadcastProjectEvent } from './services/project-access.service.js';
+export { broadcastAdminEvent, broadcastProjectEvent, broadcastSessionEvent } from './services/project-access.service.js';

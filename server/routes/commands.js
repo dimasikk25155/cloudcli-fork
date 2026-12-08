@@ -12,7 +12,8 @@ import { findAppRoot, getModuleDir } from "../utils/runtime-paths.js";
 import { SUPPORTED_PROVIDERS } from "../shared/providers.js";
 import { runDoctor, runSkillDoctor } from "../modules/diagnostics/index.js";
 import { isModOn as defaultIsModOn, modOffError } from "../shared/mods.js";
-import { isAdminUser } from "../shared/project-access.js";
+import { canAccessProject, canAccessSession, isAdminUser } from "../shared/project-access.js";
+import { projectsDb, sessionsDb } from "../modules/database/index.js";
 
 const __dirname = getModuleDir(import.meta.url);
 // This route reads the top-level package.json for the status command, so it needs the real
@@ -631,6 +632,58 @@ export async function executeBuiltInCommand(commandName, args, context, userId, 
 }
 
 /**
+ * Teammates: a folder or chat named in the request must belong to a project
+ * granted to them. Without this, `projectPath` scanned any folder on the Mac
+ * and `/cost` read any chat's transcript. Admins pass unchanged.
+ */
+function isInsideRoot(target, root) {
+  const rel = path.relative(root, target);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+export function teammateCommandScopeError(user, { projectPath, sessionId } = {}) {
+  if (isAdminUser(user)) {
+    return null;
+  }
+  if (projectPath !== undefined && projectPath !== null && projectPath !== "") {
+    if (typeof projectPath !== "string") {
+      return "projectPath";
+    }
+    const target = path.resolve(projectPath);
+    const allowed = projectsDb.getProjectPaths()
+      .filter((row) => canAccessProject(user, row.project_id))
+      .some((row) => isInsideRoot(target, path.resolve(row.project_path)));
+    if (!allowed) {
+      return "projectPath";
+    }
+  }
+  if (sessionId !== undefined && sessionId !== null && sessionId !== "") {
+    if (typeof sessionId !== "string") {
+      return "sessionId";
+    }
+    const byProvider = sessionsDb.getSessionByProviderSessionId(sessionId);
+    const ok = canAccessSession(user, sessionId)
+      || (byProvider ? canAccessSession(user, byProvider.session_id) : false);
+    if (!ok) {
+      return "sessionId";
+    }
+  }
+  return null;
+}
+
+router.use(["/list", "/execute"], (req, res, next) => {
+  const body = req.body ?? {};
+  const context = body.context ?? {};
+  const failed =
+    teammateCommandScopeError(req.user, { projectPath: body.projectPath }) ??
+    teammateCommandScopeError(req.user, { projectPath: context.projectPath, sessionId: context.sessionId });
+  if (failed) {
+    return res.status(403).json({ error: "FORBIDDEN", message: "Нет доступа к этому проекту или чату" });
+  }
+  return next();
+});
+
+/**
  * POST /api/commands/list
  * List all available commands from project and user directories
  */
@@ -651,14 +704,12 @@ router.post("/list", async (req, res) => {
       allCommands.push(...projectCommands);
     }
 
-    // Scan user-level commands (~/.claude/commands/)
+    // Scan user-level commands (~/.claude/commands/) — Dima's own, admins only.
     const homeDir = os.homedir();
     const userCommandsDir = path.join(homeDir, ".claude", "commands");
-    const userCommands = await scanCommandsDirectory(
-      userCommandsDir,
-      userCommandsDir,
-      "user",
-    );
+    const userCommands = isAdminUser(req.user)
+      ? await scanCommandsDirectory(userCommandsDir, userCommandsDir, "user")
+      : [];
     allCommands.push(...userCommands);
 
     // Separate built-in and custom commands
@@ -747,7 +798,7 @@ router.post("/execute", async (req, res) => {
         const rel = path.relative(base, resolvedPath);
         return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
       };
-      if (!(isUnder(userBase) || (projectBase && isUnder(projectBase)))) {
+      if (!((isAdminUser(req.user) && isUnder(userBase)) || (projectBase && isUnder(projectBase)))) {
         return res.status(403).json({
           error: "Access denied",
           message: "Command must be in .claude/commands directory",

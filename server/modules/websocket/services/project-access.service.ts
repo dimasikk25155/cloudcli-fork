@@ -1,5 +1,5 @@
 import type { AuthenticatedWebSocketUser, RealtimeClientConnection } from '@/shared/types.js';
-import { canAccessProject } from '@/shared/project-access.js';
+import { canAccessProject, canAccessSession, isAdminUser } from '@/shared/project-access.js';
 import { connectedClients, WS_OPEN_STATE } from './websocket-state.service.js';
 
 // The access rule itself lives in `@/shared/project-access` (single source of
@@ -30,6 +30,24 @@ export function readSocketUserId(user: AuthenticatedWebSocketUser | undefined): 
 export function broadcastProjectEvent(payload: string, projectId: string | null): void {
   for (const client of connectedClients) {
     if (client.readyState === WS_OPEN_STATE && canAccessProject(clientIdentities.get(client), projectId)) {
+      client.send(payload);
+    }
+  }
+}
+
+/** Frame about one session: only sockets whose user may see that session. */
+export function broadcastSessionEvent(payload: string, sessionId: string): void {
+  for (const client of connectedClients) {
+    if (client.readyState === WS_OPEN_STATE && canAccessSession(clientIdentities.get(client), sessionId)) {
+      client.send(payload);
+    }
+  }
+}
+
+/** Frame only for admin sockets (admin-only features, server-wide progress). */
+export function broadcastAdminEvent(payload: string): void {
+  for (const client of connectedClients) {
+    if (client.readyState === WS_OPEN_STATE && isAdminUser(clientIdentities.get(client))) {
       client.send(payload);
     }
   }

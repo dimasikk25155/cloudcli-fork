@@ -30,7 +30,7 @@ import {
   type MemorySuggestionRow,
   type SessionAttentionRow,
 } from '@/modules/database/index.js';
-import { connectedClients, WS_OPEN_STATE } from '@/modules/websocket/services/websocket-state.service.js';
+import { broadcastAdminEvent } from '@/modules/websocket/index.js';
 import { completeJson, localLlmModel, type CompleteJsonOptions } from '@/shared/local-llm.js';
 import { isModOn as defaultIsModOn, type IsModOn } from '@/shared/mods.js';
 import { canUserAccessSession } from '@/shared/project-access.js';
@@ -95,12 +95,8 @@ async function defaultFetchHistory(sessionId: string): Promise<{ messages: Trans
 }
 
 function defaultBroadcast(payload: Record<string, unknown>): void {
-  const frame = JSON.stringify(payload);
-  connectedClients.forEach((client) => {
-    if (client.readyState === WS_OPEN_STATE) {
-      client.send(frame);
-    }
-  });
+  // Memory notes are an admin feature: teammates never get these frames.
+  broadcastAdminEvent(JSON.stringify(payload));
 }
 
 function isAdmin(user: MemorySuggestionsUser): boolean {

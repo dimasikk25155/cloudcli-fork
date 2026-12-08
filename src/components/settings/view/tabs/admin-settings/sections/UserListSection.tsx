@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { KeyRound, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Badge, Button, Input } from '../../../../../../shared/view/ui';
-import type { AdminUserItem, AdminUserRole } from '../types';
+import type { AdminUserItem, AdminUserRole, TeamPermissionsUser } from '../types';
+import { enabledSwitches } from '../projectSwitchesModel';
 
 type UserListSectionProps = {
   users: AdminUserItem[];
@@ -10,6 +11,8 @@ type UserListSectionProps = {
   onSetRole: (userId: number, role: AdminUserRole) => void;
   onManageAccess: (userId: number) => void;
   onResetPassword: (userId: number, password: string) => Promise<boolean>;
+  /** Granted projects and their switches, per teammate (admins are absent). */
+  teamPermissions?: TeamPermissionsUser[];
 };
 
 export default function UserListSection({
@@ -18,6 +21,7 @@ export default function UserListSection({
   onSetRole,
   onManageAccess,
   onResetPassword,
+  teamPermissions = [],
 }: UserListSectionProps) {
   const { t } = useTranslation('settings');
   const [resettingUserId, setResettingUserId] = useState<number | null>(null);
@@ -87,6 +91,37 @@ export default function UserListSection({
                   </Button>
                 </div>
               </div>
+
+              {user.role !== 'admin' && (() => {
+                const projects = teamPermissions.find((entry) => entry.userId === user.id)?.projects ?? [];
+                if (projects.length === 0) {
+                  return <p className="mt-2 text-xs italic text-muted-foreground">{t('admin.switches.noProjects')}</p>;
+                }
+                return (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {projects.map((project) => {
+                      const on = enabledSwitches(project);
+                      const label = project.name || project.path.split('/').filter(Boolean).pop() || project.path;
+                      return (
+                        <button
+                          key={project.projectId}
+                          type="button"
+                          title={project.path}
+                          onClick={() => onManageAccess(user.id)}
+                          className="inline-flex items-center gap-1 rounded-md border bg-card px-2 py-0.5 text-xs hover:bg-muted"
+                        >
+                          <span className="font-medium">{label}</span>
+                          {on.map((key) => (
+                            <span key={key} className="rounded bg-primary/15 px-1 text-[10px] font-semibold text-primary">
+                              {t(`admin.switches.${key}`)}
+                            </span>
+                          ))}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
 
               {resettingUserId === user.id && (
                 <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3">

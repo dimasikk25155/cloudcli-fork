@@ -25,14 +25,17 @@ router.use((req, res, next) => {
     return next();
   }
 
-  const raw = req.query?.project ?? req.body?.project;
-  const projectId = Array.isArray(raw) ? raw[0] : raw;
-  if (typeof projectId !== 'string' || !projectId) {
+  // Check every id the request carries: handlers read the body or the query,
+  // so a granted id in one place must not cover a foreign id in the other.
+  const ids = [req.query?.project, req.body?.project]
+    .flatMap((value) => (Array.isArray(value) ? value : [value]))
+    .filter((value) => value !== undefined && value !== null && value !== '');
+  if (ids.length === 0) {
     return next();
   }
 
   const accessibleProjectIds = userProjectAccessDb.getAccessibleProjectIds(requestingUser.id);
-  if (!accessibleProjectIds.includes(projectId)) {
+  if (!ids.every((projectId) => typeof projectId === 'string' && accessibleProjectIds.includes(projectId))) {
     return res.status(403).json({ error: 'You do not have access to this project' });
   }
 
