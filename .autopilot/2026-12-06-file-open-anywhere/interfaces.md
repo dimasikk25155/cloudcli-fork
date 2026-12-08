@@ -135,3 +135,15 @@ export function rankCandidates(requested: string, candidates: Array<Omit<FileOpe
 - Windows-путь при выключенном рабочем столе — прежнее поведение.
 
 ## Что построено (дописывается после каждого таска)
+
+### Таск 01 (сервер) — построено
+- `POST /api/projects/:projectId/file-open {path}` → 401/400/403/404 по запросу, иначе 200 с `FileOpenResult` (§1). Имена §1–§4 — дословно.
+- `createFilePreviewService().issueFile({file, userId, projectId, kind, root?})` — `root?` необязательная доверенная папка вокруг файла; `serve(token, rel): Promise<{file, sandbox, kind}>`; бочка `file-preview` экспортирует `isPreviewSafePath`.
+- `createFileOpenRoutes({service, projectRoot?, access?, admin?})`; боевая сборка — `createFileOpenRouter({searchRoots})` в `file-open.runtime.ts`; `getSearchRoots` экспортирован из `server/utils/file-reference-resolver.js` и передаётся из `server/index.js`.
+- Файл через зеркало `C:\Neo3 Файлы` приходит как `origin:'mac'`, `exact:false`, путь мака (чтобы «Редактор» мог открыть). Любая ошибка Windows-источника → `windows_offline`.
+- Отдача по одиночному гранту: `.mp4` → `video/mp4`; text/markdown → `text/plain; charset=utf-8`; без `sandbox` для не-html/svg; `?download=1` → attachment; Range → 206.
+
+### Таск 02 (клиент) — построено
+- `fileTabFor(projectId, path): WorkbenchTabInput`; `fileTabScreen(load, {requested, target, alternatives?})`; `createFileTabController({projectId, requested, open, now?})` → `start/show/refresh/pick(path)/viewFailed/ensureFresh/subscribe/getState`; `openFile(projectId, path, fetchImpl?)`.
+- `planChatFileOpen({workbenchOn, filePath, projectId, canvasSessionId, info}) → legacy | folder | tab`; `needsFolderProbe(path)`.
+- Событие `FILE_TAB_FOLDER_EVENT = 'neo3:file-tab-folder'` `{path}` — кнопка «Папка» → `MainContent` открывает прежний `FolderModal`.

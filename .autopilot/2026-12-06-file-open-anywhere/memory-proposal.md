@@ -1,0 +1,21 @@
+# Предложение в штабной CLAUDE.md (вставить целиком; сам CLAUDE.md не тронут)
+
+## Открыть файл где угодно: клик по пути в чате → вкладка «Файл» (06.12, `feat/neo3-file-open`; пути от корня форка)
+
+- Клик по пути в чате при включённом `modWorkbench` открывает вкладку `file` на холсте (на телефоне — холст во весь экран); мод выкл — прежняя ветка (`api.pathInfo` → редактор/`FolderModal`/`MissingFileModal`). Ветка — `openPathOnCanvas` в `src/components/main-content/view/MainContent.tsx`; `path-info` там нужен только чтобы отличить папку (папка → `FolderModal`), сбой `path-info` = не папка.
+- Клиент `src/components/workbench/file-view/`: `fileTabModel.ts` (`fileTabFor`, состояния), `fileTabController.ts` (запрос, один перезапрос при просроченном токене), `chatFileOpen.ts` (`planChatFileOpen` → legacy|folder|tab), `fileOpenApi.ts`, `FileTabView.tsx` + `FileViewers.tsx` (просмотрщики по виду), `registerFileTab.tsx` (`inMenu:false` — в «+» нет). Кнопка «Папка» шлёт `FILE_TAB_FOLDER_EVENT` (`neo3:file-tab-folder`), слушает `MainContent`.
+- Во втором чате клик открывает вкладку на холсте хозяина (`embedded.hostSessionId`), не новую.
+- Сервер `server/modules/file-open/`: `POST /api/projects/:projectId/file-open {path}` → `FileOpenResult` (`shared/file-open.ts`: found/choose/not_found/archive_offline/windows_offline/too_large/forbidden; 200 на любой исход поиска, 400/403/404 — по запросу). Монтаж в `server/index.js` рядом с `files/preview`, зависимости — `file-open.runtime.ts`, ранжирование — `file-open.rank.ts` (чистая `rankCandidates`).
+- Поиск: прямой путь → ближайшая существующая папка названного пути → корень проекта → `getSearchRoots` (экспорт из `server/utils/file-reference-resolver.js`). Ссылка в несмонтированный `/Volumes/<том>` → `archive_offline`. Тиммейт ограничен своими `searchRoots`; Windows-путь только админу.
+- Windows: `windows-source.ts` — `ssh windows powershell -EncodedCommand`, лимит 100 МБ, кэш `~/.cloudcli/file-open-cache` (чистка >24 ч); сначала зеркало `C:\Neo3 Файлы` → `~/Neo3 Файлы` (отдаётся как `origin:'mac'`, чтобы «Редактор» открыл). Любой сбой = `windows_offline`.
+- Просмотр — токен-ссылка `/api/file-preview/<token>/<rel>` (без JWT, TTL 30 мин): `issueFile` в `server/modules/file-preview/file-preview.service.ts` даёт грант на один файл (html — на папку, чтобы работали ресурсы); `sandbox` CSP только для html/svg; `?download=1` → attachment. Правило «приватных» путей одно — `isPreviewSafePath` (сегмент с точки или начинается на `secret`/`credential`); оно стало строже прежнего `secrets?`-шаблона.
+- Env: новых нет (`NEO3_*` не добавлялись; кэш и хост `windows` зашиты в `file-open.runtime.ts`).
+- Тесты (все в `npm test`): `server/modules/file-open/tests/`, `server/modules/file-preview/tests/file-preview.test.ts`, `src/components/workbench/file-view/*.test.ts`, `workbenchStore.test.ts`. Выборочно (с временными `HOME`/`DATABASE_PATH`): `T=$(mktemp -d); HOME=$T DATABASE_PATH=$T/auth.db node_modules/.bin/tsx --tsconfig server/tsconfig.json --test --test-timeout=30000 server/modules/file-open/tests/*.test.ts server/modules/file-preview/tests/*.test.ts src/components/workbench/file-view/*.test.ts` — 76/76; полный `npm test` — 2806 passed.
+- Изолированный запуск: `NODE_ENV=development npm run build`, затем `env -i PATH="$PATH" HOME=<настоящий путь> DATABASE_PATH=<home>/auth.db HOST=127.0.0.1 SERVER_PORT=<порт> NODE_ENV=production node dist-server/server/index.js`, `curl --noproxy '*' http://127.0.0.1:<порт>/health`.
+- Подводные камни: HOME сервера задавать настоящим путём (`/private/tmp/…`, не `/tmp`) — иначе файл находится, а ссылка просмотра даёт 403 (гранты сверяют realpath); `node_modules` в рабочих копиях может быть относительной ссылкой на `../cloudcli-fork/node_modules` — `cp -cR` копирует битую ссылку; рендер-тесты — `*.test.ts`, не `.tsx`; `Markdown.tsx` не трогать.
+
+## Было → стало
+
+Устаревших утверждений в CLAUDE.md не найдено: `MissingFileModal`, `openFileInEditor`, `/files/preview` там не упоминаются (grep). Необязательная правка — в разделе «Второй чат справа на холсте»:
+- было: «Переходы на другой чат из embedded — `embedded.onRetarget(id)` …» (про клик по файлу ничего)
+- стало: добавить «клик по пути из embedded открывает вкладку `file` на холсте хозяина (`embedded.hostSessionId`)».
