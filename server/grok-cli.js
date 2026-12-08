@@ -517,10 +517,14 @@ export function resetGrokPlanBypassStateForTests() {
  * the Claude runtime appends (server/shared/work-mode.ts), so a mode behaves
  * the same on both engines. Exported for tests only.
  */
-export function buildGrokRules({ workMode, permissionMode, model, planBypassPhase, jail }) {
+export function buildGrokRules({ workMode, permissionMode, model, planBypassPhase, jail, senderNote }) {
   const rules = [];
   if (jail?.root) {
     rules.push(jailInstruction(jail));
+  }
+  // Who sent this turn, decided by the server from the sign-in (never from the chat text).
+  if (typeof senderNote === 'string' && senderNote) {
+    rules.push(senderNote);
   }
   if (permissionMode === 'planBypass' || planBypassPhase === 'run') {
     rules.push(planBypassPhase === 'run' ? AUTO_PLAN_RUN_RULE : AUTO_PLAN_ASK_RULE);
@@ -813,13 +817,13 @@ export function grokRelayNoteAllowRules(noteDir, wirePermissionMode) {
 /**
  * Builds the headless argv for one Grok run. Exported for tests only.
  */
-export function buildGrokArgs({ prompt, promptJson, promptFile, sessionId, resolvedSessionId, model, permissionMode, effort, workMode, hookContext, planBypassPhase, autoRelayNoteDir, jail }) {
+export function buildGrokArgs({ prompt, promptJson, promptFile, sessionId, resolvedSessionId, model, permissionMode, effort, workMode, hookContext, planBypassPhase, autoRelayNoteDir, jail, senderNote }) {
   // `--output-format streaming-messages-json` is NDJSON in the Anthropic
   // Messages API wire format — the same {type: system|assistant|user|result}
   // envelope Claude Code emits, which is why the sessions provider can parse
   // it without a shim.
   const wirePermissionMode = resolveGrokPermissionMode(permissionMode);
-  const rules = buildGrokRules({ workMode, permissionMode, model, planBypassPhase, jail });
+  const rules = buildGrokRules({ workMode, permissionMode, model, planBypassPhase, jail, senderNote });
   // `--prompt-json`, `--prompt-file` and `-p` are mutually exclusive
   // (grok 1.0.5 argv). Image turns use ACP content blocks when they fit in
   // one argv; oversized prompts go through a temp file instead of E2BIG.
@@ -1359,6 +1363,7 @@ async function spawnGrok(command, options = {}, ws) {
           model: resolvedModel,
           planBypassPhase,
           jail,
+          senderNote: options.senderNote,
         });
         cleanupGrokPromptDir(promptFileDir);
         promptFileDir = null;
@@ -1397,6 +1402,7 @@ async function spawnGrok(command, options = {}, ws) {
           planBypassPhase,
           autoRelayNoteDir: options.autoRelayNoteDir,
           jail,
+          senderNote: options.senderNote,
         });
 
         // Abort marks the run complete immediately, then SIGTERM. A queued

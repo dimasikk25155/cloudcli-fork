@@ -4,6 +4,7 @@ import { createTeamKieRoutes } from '@/modules/team-kie/team-kie.routes.js';
 import { createTeamKie } from '@/modules/team-kie/team-kie.service.js';
 
 export {
+  allowKieUser,
   createTeamKie,
   DEFAULT_DAILY_CREDITS,
   KIE_APIS,

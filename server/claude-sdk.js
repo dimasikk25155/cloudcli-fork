@@ -621,6 +621,10 @@ function mapCliOptionsToSDK(options = {}) {
     };
     appendedSystemPrompt.push(jailInstruction(jail));
   }
+  // Who sent this turn, decided by the server from the sign-in (never from the chat text).
+  if (typeof options.senderNote === 'string' && options.senderNote) {
+    appendedSystemPrompt.push(options.senderNote);
+  }
 
   if (appendedSystemPrompt.length > 0) {
     sdkOptions.systemPrompt.append = appendedSystemPrompt.join('\n\n');

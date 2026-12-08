@@ -38,3 +38,39 @@ export type AdminProjectAccessResponse = {
   projectIds?: string[];
   error?: string;
 };
+
+/** Admin switches of a teammate in one project (server: team-limits `access`). */
+export type ProjectSwitches = {
+  deploy: boolean;
+  grok: boolean;
+  kie: boolean;
+  rules: string;
+};
+
+/** Switches as the server shows them, with rules coming from other layers. */
+export type ProjectSwitchesView = ProjectSwitches & { baseRules: string | null };
+
+export type AdminPermissionsResponse = {
+  success?: boolean;
+  admin?: boolean;
+  permissions?: Record<string, ProjectSwitchesView>;
+  error?: string;
+};
+
+export type TeamPermissionsProject = ProjectSwitchesView & {
+  projectId: string;
+  path: string;
+  name: string | null;
+};
+
+export type TeamPermissionsUser = {
+  userId: number;
+  username: string;
+  projects: TeamPermissionsProject[];
+};
+
+export type TeamPermissionsResponse = {
+  success?: boolean;
+  users?: TeamPermissionsUser[];
+  error?: string;
+};

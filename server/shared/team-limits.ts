@@ -27,6 +27,17 @@
  * - `rules`: Dima's words, added to the agent's instruction.
  * Layers, each overriding the previous field by field: `default` → the user
  * (by login) → the project (by full path or folder name).
+ *
+ * The admin switches (Settings → Users → project access) live in the same
+ * file under `access`, keyed by login and full project path — the most
+ * specific layer, set with clicks instead of editing the file:
+ *
+ *   "access": { "sergey-s": { "/Users/dimasik/Antigravity Project/sergey":
+ *     { "deploy": true, "grok": false, "kie": false, "rules": "…" } } }
+ *
+ * `grok`/`kie` add or remove that generator, `deploy` overrides the
+ * team-deploy user list for this project, `rules` are added to the rules
+ * above. An absent field keeps what the other layers say.
  */
 
 import fs from 'node:fs';
@@ -42,7 +53,34 @@ export type TeamLimits = {
   /** Paid generators Dima opened for this user in this project. */
   generation: string[];
   rules: string | null;
+  /** Deploy switch for this user in this project; null = not set (team-deploy list decides). */
+  deploy: boolean | null;
 };
+
+/** One admin switch row: a teammate in one project. */
+export type ProjectPermissions = {
+  deploy: boolean;
+  grok: boolean;
+  kie: boolean;
+  rules: string;
+};
+
+type RawAccess = {
+  deploy?: unknown;
+  grok?: unknown;
+  kie?: unknown;
+  rules?: unknown;
+};
+
+type TeamLimitsConfig = {
+  default?: RawLimits;
+  users?: Record<string, RawLimits>;
+  projects?: Record<string, RawLimits>;
+  access?: Record<string, Record<string, RawAccess>>;
+};
+
+/** Longest custom rules text the switches accept. */
+export const MAX_ACCESS_RULES = 2000;
 
 type RawLimits = {
   providers?: unknown;
@@ -67,7 +105,7 @@ function stringList(value: unknown): string[] | null {
     .map((item) => item.trim().toLowerCase());
 }
 
-function readConfig(file: string): { default?: RawLimits; users?: Record<string, RawLimits>; projects?: Record<string, RawLimits> } {
+function readConfig(file: string): TeamLimitsConfig {
   try {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as never : {};
@@ -76,13 +114,52 @@ function readConfig(file: string): { default?: RawLimits; users?: Record<string,
   }
 }
 
+function realOrResolved(dir: string): string {
+  const full = path.resolve(dir);
+  try {
+    return fs.realpathSync(full);
+  } catch {
+    return full;
+  }
+}
+
+/** Same folder: equal paths, or equal once symlinks (T7, /var → /private/var) are resolved. */
+function samePath(a: string, b: string): boolean {
+  return path.resolve(a) === path.resolve(b) || realOrResolved(a) === realOrResolved(b);
+}
+
 function projectEntry(projects: Record<string, RawLimits>, projectPath: string | null | undefined): RawLimits {
   if (!projectPath) return {};
   const full = path.resolve(projectPath);
   const name = path.basename(full).toLowerCase();
-  const key = Object.keys(projects).find((entry) => path.resolve(entry) === full)
+  const key = Object.keys(projects).find((entry) => entry.includes('/') && samePath(entry, full))
     ?? Object.keys(projects).find((entry) => !entry.includes('/') && entry.toLowerCase() === name);
   return key ? projects[key] ?? {} : {};
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function loginKey(record: Record<string, unknown>, username: string | null | undefined): string | undefined {
+  const wanted = String(username ?? '').toLowerCase();
+  return wanted ? Object.keys(record).find((name) => name.toLowerCase() === wanted) : undefined;
+}
+
+/** The admin switch row of `username` in `projectPath`, as stored (fields may be absent). */
+function accessEntry(config: TeamLimitsConfig, username: string | null | undefined, projectPath: string | null | undefined): RawAccess {
+  if (!projectPath || !isRecord(config.access)) return {};
+  const key = loginKey(config.access, username);
+  const byProject = key ? config.access[key] : null;
+  if (!isRecord(byProject)) return {};
+  const project = Object.keys(byProject).find((entry) => samePath(entry, projectPath));
+  const entry = project ? byProject[project] : null;
+  return isRecord(entry) ? entry as RawAccess : {};
+}
+
+function joinRules(...parts: Array<string | null>): string | null {
+  const text = parts.filter((part): part is string => Boolean(part && part.trim())).map((part) => part.trim()).join(' ');
+  return text || null;
 }
 
 /** Limits of one teammate (login, case-insensitive) in one project. */
@@ -91,19 +168,118 @@ export function teamLimitsFor(
   file = teamLimitsFile(),
   projectPath: string | null = null,
 ): TeamLimits {
-  const config = readConfig(file);
-  const users = config.users && typeof config.users === 'object' ? config.users : {};
-  const projects = config.projects && typeof config.projects === 'object' ? config.projects : {};
-  const key = Object.keys(users).find((name) => name.toLowerCase() === String(username ?? '').toLowerCase());
+  return limitsFromConfig(readConfig(file), username, projectPath);
+}
+
+function limitsFromConfig(config: TeamLimitsConfig, username: string | null | undefined, projectPath: string | null): TeamLimits {
+  const users = isRecord(config.users) ? config.users : {};
+  const projects = isRecord(config.projects) ? config.projects : {};
+  const key = loginKey(users, username);
   const layers: RawLimits[] = [projectEntry(projects, projectPath), key ? users[key] ?? {} : {}, config.default ?? {}];
   const pick = <K extends keyof RawLimits>(field: K) => layers.find((layer) => layer[field] !== undefined)?.[field];
   const rules = pick('rules');
+  const access = accessEntry(config, username, projectPath);
+  const generation = new Set(stringList(pick('generation')) ?? []);
+  for (const generator of ['grok', 'kie'] as const) {
+    if (access[generator] === true) generation.add(generator);
+    if (access[generator] === false) generation.delete(generator);
+  }
   return {
     providers: stringList(pick('providers')),
     claudeModels: stringList(pick('claudeModels')),
-    generation: stringList(pick('generation')) ?? [],
-    rules: typeof rules === 'string' && rules.trim() ? rules.trim() : null,
+    generation: [...generation],
+    rules: joinRules(typeof rules === 'string' ? rules : null, typeof access.rules === 'string' ? access.rules : null),
+    deploy: typeof access.deploy === 'boolean' ? access.deploy : null,
   };
+}
+
+/**
+ * What the admin switches show for `username` in each of `projectPaths`:
+ * the effective result of every layer. `deployers` is the team-deploy list
+ * (used where the deploy switch was never touched). `baseRules` = rules from
+ * the other layers, shown as a hint next to the custom text.
+ */
+export function effectivePermissions(
+  username: string,
+  projectPaths: readonly string[],
+  deployers: ReadonlySet<string>,
+  file = teamLimitsFile(),
+): Record<string, ProjectPermissions & { baseRules: string | null }> {
+  const config = readConfig(file);
+  const deployerListed = [...deployers].some((name) => name.toLowerCase() === username.toLowerCase());
+  const result: Record<string, ProjectPermissions & { baseRules: string | null }> = {};
+  for (const projectPath of projectPaths) {
+    const limits = limitsFromConfig(config, username, projectPath);
+    const access = accessEntry(config, username, projectPath);
+    const base = limitsFromConfig({ ...config, access: {} }, username, projectPath);
+    result[projectPath] = {
+      deploy: limits.deploy ?? deployerListed,
+      grok: limits.generation.includes('grok'),
+      kie: limits.generation.includes('kie'),
+      rules: typeof access.rules === 'string' ? access.rules : '',
+      baseRules: base.rules,
+    };
+  }
+  return result;
+}
+
+/** Normalizes one switch row from a request; null = malformed. */
+export function parseProjectPermissions(value: unknown): ProjectPermissions | null {
+  if (!isRecord(value)) return null;
+  const { deploy, grok, kie, rules } = value;
+  if (typeof deploy !== 'boolean' || typeof grok !== 'boolean' || typeof kie !== 'boolean') return null;
+  if (rules !== undefined && typeof rules !== 'string') return null;
+  const text = typeof rules === 'string' ? rules.trim() : '';
+  if (text.length > MAX_ACCESS_RULES) return null;
+  return { deploy, grok, kie, rules: text };
+}
+
+/**
+ * Stores switch rows of one login (`{projectPath: permissions}`), leaving
+ * every other part of the file as it was. Atomic (temp file + rename); the
+ * file before the first change of the day is kept as `config.json.bak-<YYYYMMDD>`.
+ */
+export function writeProjectPermissions(
+  username: string,
+  rows: Record<string, ProjectPermissions>,
+  file = teamLimitsFile(),
+  now = new Date(),
+): void {
+  let config: TeamLimitsConfig = {};
+  let existed = false;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
+    existed = true;
+    if (!isRecord(parsed)) throw new Error('team-limits config is not an object');
+    config = parsed as TeamLimitsConfig;
+  } catch (error) {
+    // A broken file is not overwritten: Dima's hand edits stay recoverable.
+    if (existed || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  const access: Record<string, Record<string, RawAccess>> = isRecord(config.access) ? { ...config.access } as never : {};
+  const key = loginKey(access, username) ?? username;
+  const byProject: Record<string, RawAccess> = isRecord(access[key]) ? { ...access[key] } : {};
+  for (const [projectPath, perms] of Object.entries(rows)) {
+    const existing = Object.keys(byProject).find((entry) => samePath(entry, projectPath));
+    if (existing && existing !== projectPath) delete byProject[existing];
+    byProject[projectPath] = {
+      deploy: perms.deploy,
+      grok: perms.grok,
+      kie: perms.kie,
+      ...(perms.rules ? { rules: perms.rules } : {}),
+    };
+  }
+  access[key] = byProject;
+  const next = { ...config, access };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (existed) {
+    const day = now.toISOString().slice(0, 10).replace(/-/g, '');
+    const backup = `${file}.bak-${day}`;
+    if (!fs.existsSync(backup)) fs.copyFileSync(file, backup);
+  }
+  const temp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  fs.renameSync(temp, file);
 }
 
 export function generationAllowed(generation: readonly string[] | null | undefined, generator: TeamGenerator): boolean {

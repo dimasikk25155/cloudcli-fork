@@ -53,7 +53,7 @@ import { isModOn, MOD_OFF, type IsModOn } from '@/shared/mods.js';
 import { canAccessSession, isAdminUser } from '@/shared/project-access.js';
 import { teamTelegram, teamTelegramUrl } from '@/modules/team-telegram/index.js';
 import { teamKie, teamKieUrl } from '@/modules/team-kie/index.js';
-import { JAIL_DENIED_MESSAGE, JAIL_PROVIDER_MESSAGE, JAILED_PROVIDERS, userJailFor } from '@/shared/user-jail.js';
+import { JAIL_DENIED_MESSAGE, JAIL_PROVIDER_MESSAGE, JAILED_PROVIDERS, adminSenderNote, teammateSenderNote, userJailFor } from '@/shared/user-jail.js';
 import { allowedClaudeModel, generationAllowed, providerAllowed, teamLimitsFor, teamProviderMessage } from '@/shared/team-limits.js';
 import { threadsApiUrl, type ThreadsRunEnv } from '@/shared/threads-env.js';
 import type {
@@ -644,6 +644,16 @@ function startChatSend(
   delete runtimeOptions.jail;
   delete runtimeOptions.teamTelegram;
   delete runtimeOptions.teamKie;
+  // Who sent this turn — from the sign-in, never from the client or the text.
+  delete runtimeOptions.senderNote;
+  {
+    const senderName = userDb.getUserById(Number(userId))?.username ?? null;
+    if (jail) {
+      runtimeOptions.senderNote = teammateSenderNote(senderName);
+    } else if (isAdminUser({ id: userId })) {
+      runtimeOptions.senderNote = adminSenderNote(senderName);
+    }
+  }
   // «Фон доживает до конца»: a Claude chat a person started (from the composer
   // or from the queue) keeps its process while background work is alive.
   // Threads, agents, the conveyor, the relay and ideas end as they always did —

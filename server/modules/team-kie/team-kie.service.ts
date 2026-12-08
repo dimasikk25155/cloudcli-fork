@@ -82,6 +82,23 @@ function defaultDir(): string {
   return process.env.NEO3_TEAM_KIE_DIR || path.join(os.homedir(), '.cloudcli', 'team-kie');
 }
 
+/**
+ * Puts `login` on the Kie list (`config.json` `users`), keeping the rest of the
+ * file. Used by the admin switch «Kie.ai»: which projects may use it is
+ * decided per run by team-limits, this list only opens the gatekeeper.
+ */
+export function allowKieUser(login: string, dir = defaultDir()): void {
+  const file = path.join(dir, 'config.json');
+  const raw = readJson<Record<string, unknown>>(file, {});
+  const current = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const users = Array.isArray(current.users) ? current.users.filter((user): user is string => typeof user === 'string') : [];
+  if (users.some((user) => user.toLowerCase() === login.toLowerCase())) return;
+  fs.mkdirSync(dir, { recursive: true });
+  const temp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(temp, `${JSON.stringify({ ...current, users: [...users, login] }, null, 2)}\n`, { mode: 0o600 });
+  fs.renameSync(temp, file);
+}
+
 /** One key from Dima's secrets file — never the whole file into the process env. */
 export function readKieKey(): string | null {
   const fromEnv = process.env.KIE_API_KEY?.trim();

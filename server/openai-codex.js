@@ -271,7 +271,7 @@ export function buildCodexClientOptions(options = {}, policy = {}) {
   }
   return {
     codexPathOverride: codexJailWrapperPath(),
-    config: { developer_instructions: [policy.instructions, jailInstruction(options.jail)].filter(Boolean).join('\n\n') },
+    config: { developer_instructions: [policy.instructions, jailInstruction(options.jail), options.senderNote].filter(Boolean).join('\n\n') },
     env,
   };
 }

@@ -180,14 +180,14 @@ test('buildJailProfile: home closed, project open, Dima history closed again', (
   const instruction = jailInstruction({ root: '/p' });
   assert.match(instruction, /строго внутри папки проекта/);
   assert.match(instruction, /самостоятельно/);
-  assert.match(instruction, /Любой деплой — только после согласия Димы/);
+  assert.match(instruction, /Деплой этого проекта выключен/);
   assert.match(instruction, /git push/);
   assert.match(instruction, /AGENTS\.md/, 'project-level exceptions (Sergey publishes his lines)');
   assert.match(instruction, /\/p\./);
   const deployer = jailInstruction({ root: '/p', deploy: { files: [] } });
-  assert.match(deployer, /Дима разрешил этому человеку деплой/);
+  assert.match(deployer, /Деплой этого проекта Дима включил/);
   assert.match(deployer, /боевой базы/, 'database, DNS, mailings and payments still wait for Dima');
-  assert.doesNotMatch(deployer, /Любой деплой — только после согласия Димы/);
+  assert.doesNotMatch(deployer, /Деплой этого проекта выключен/);
   // Dima's setup: readable, never writable.
   assert.match(profile, /\(deny file-write\* [^\n]*\(literal "\/Users\/d\/\.claude\/settings\.json"\)/);
   assert.match(profile, /\(subpath "\/Users\/d\/\.claude\/skills"\)/);

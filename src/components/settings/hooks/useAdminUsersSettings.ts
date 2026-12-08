@@ -2,14 +2,24 @@ import { useCallback, useEffect, useState } from 'react';
 import { authenticatedFetch } from '../../../utils/api';
 import type {
   AdminCreateUserResponse,
+  AdminPermissionsResponse,
   AdminProjectAccessResponse,
   AdminProjectItem,
   AdminProjectsResponse,
   AdminUserItem,
   AdminUserRole,
   AdminUsersResponse,
+  ProjectSwitchesView,
+  TeamPermissionsResponse,
+  TeamPermissionsUser,
 } from '../view/tabs/admin-settings/types';
 import { sortAdminProjects } from '../view/tabs/admin-settings/projectOrder';
+import {
+  changedSwitches,
+  setRules,
+  toggleSwitch,
+  type SwitchKey,
+} from '../view/tabs/admin-settings/projectSwitchesModel';
 
 const getApiError = (payload: { error?: string } | undefined, fallback: string) => (
   payload?.error || fallback
@@ -28,6 +38,21 @@ export function useAdminUsersSettings() {
 
   const [managingAccessForUserId, setManagingAccessForUserId] = useState<number | null>(null);
   const [accessDraftProjectIds, setAccessDraftProjectIds] = useState<string[]>([]);
+  const [accessOriginalSwitches, setAccessOriginalSwitches] = useState<Record<string, ProjectSwitchesView>>({});
+  const [accessDraftSwitches, setAccessDraftSwitches] = useState<Record<string, ProjectSwitchesView>>({});
+  const [accessIsAdmin, setAccessIsAdmin] = useState(false);
+  const [accessSaveError, setAccessSaveError] = useState<string | null>(null);
+  const [teamPermissions, setTeamPermissions] = useState<TeamPermissionsUser[]>([]);
+
+  const fetchTeamPermissions = useCallback(async () => {
+    try {
+      const response = await authenticatedFetch('/api/admin/team-permissions');
+      const payload = await response.json() as TeamPermissionsResponse;
+      setTeamPermissions(payload.users || []);
+    } catch (error) {
+      console.error('Error fetching team permissions:', error);
+    }
+  }, []);
 
   const fetchData = useCallback(async () => {
     try {
@@ -45,12 +70,13 @@ export function useAdminUsersSettings() {
 
       setUsers(usersPayload.users || []);
       setProjects(sortAdminProjects(projectsPayload.projects || []));
+      void fetchTeamPermissions();
     } catch (error) {
       console.error('Error fetching admin data:', error);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchTeamPermissions]);
 
   const createUser = useCallback(async () => {
     if (!newUsername.trim() || !newPassword.trim()) {
@@ -157,14 +183,35 @@ export function useAdminUsersSettings() {
 
   const openAccessManager = useCallback(async (userId: number) => {
     setManagingAccessForUserId(userId);
+    setAccessSaveError(null);
     try {
-      const response = await authenticatedFetch(`/api/admin/users/${userId}/project-access`);
-      const payload = await response.json() as AdminProjectAccessResponse;
-      setAccessDraftProjectIds(payload.projectIds || []);
+      const [accessResponse, permissionsResponse] = await Promise.all([
+        authenticatedFetch(`/api/admin/users/${userId}/project-access`),
+        authenticatedFetch(`/api/admin/users/${userId}/permissions`),
+      ]);
+      const [accessPayload, permissionsPayload] = await Promise.all([
+        accessResponse.json() as Promise<AdminProjectAccessResponse>,
+        permissionsResponse.json() as Promise<AdminPermissionsResponse>,
+      ]);
+      setAccessDraftProjectIds(accessPayload.projectIds || []);
+      const switches = permissionsPayload.permissions || {};
+      setAccessOriginalSwitches(switches);
+      setAccessDraftSwitches(switches);
+      setAccessIsAdmin(Boolean(permissionsPayload.admin));
     } catch (error) {
       console.error('Error fetching project access:', error);
       setAccessDraftProjectIds([]);
+      setAccessOriginalSwitches({});
+      setAccessDraftSwitches({});
     }
+  }, []);
+
+  const toggleAccessSwitch = useCallback((projectId: string, key: SwitchKey) => {
+    setAccessDraftSwitches((prev) => toggleSwitch(prev, projectId, key));
+  }, []);
+
+  const setAccessRules = useCallback((projectId: string, rules: string) => {
+    setAccessDraftSwitches((prev) => setRules(prev, projectId, rules));
   }, []);
 
   const toggleAccessDraftProjectId = useCallback((projectId: string) => {
@@ -184,6 +231,10 @@ export function useAdminUsersSettings() {
   const closeAccessManager = useCallback(() => {
     setManagingAccessForUserId(null);
     setAccessDraftProjectIds([]);
+    setAccessOriginalSwitches({});
+    setAccessDraftSwitches({});
+    setAccessIsAdmin(false);
+    setAccessSaveError(null);
   }, []);
 
   const saveAccessManager = useCallback(async () => {
@@ -192,6 +243,7 @@ export function useAdminUsersSettings() {
     }
 
     try {
+      setAccessSaveError(null);
       const response = await authenticatedFetch(`/api/admin/users/${managingAccessForUserId}/project-access`, {
         method: 'PUT',
         body: JSON.stringify({ projectIds: accessDraftProjectIds }),
@@ -199,15 +251,42 @@ export function useAdminUsersSettings() {
 
       if (!response.ok) {
         const payload = await response.json() as { error?: string };
-        console.error('Error saving project access:', getApiError(payload, 'Failed to save project access'));
+        const message = getApiError(payload, 'Failed to save project access');
+        console.error('Error saving project access:', message);
+        setAccessSaveError(message);
         return;
       }
 
+      const changed = accessIsAdmin ? {} : changedSwitches(accessDraftProjectIds, accessDraftSwitches, accessOriginalSwitches);
+      if (Object.keys(changed).length > 0) {
+        const switchesResponse = await authenticatedFetch(`/api/admin/users/${managingAccessForUserId}/permissions`, {
+          method: 'PUT',
+          body: JSON.stringify({ permissions: changed }),
+        });
+        if (!switchesResponse.ok) {
+          const payload = await switchesResponse.json() as { error?: string };
+          const message = getApiError(payload, 'Failed to save project switches');
+          console.error('Error saving project switches:', message);
+          setAccessSaveError(message);
+          return;
+        }
+      }
+
       closeAccessManager();
+      void fetchTeamPermissions();
     } catch (error) {
       console.error('Error saving project access:', error);
+      setAccessSaveError(error instanceof Error ? error.message : String(error));
     }
-  }, [accessDraftProjectIds, closeAccessManager, managingAccessForUserId]);
+  }, [
+    accessDraftProjectIds,
+    accessDraftSwitches,
+    accessIsAdmin,
+    accessOriginalSwitches,
+    closeAccessManager,
+    fetchTeamPermissions,
+    managingAccessForUserId,
+  ]);
 
   const cancelNewUserForm = useCallback(() => {
     setShowNewUserForm(false);
@@ -248,5 +327,11 @@ export function useAdminUsersSettings() {
     clearAccessDraftProjectIds,
     closeAccessManager,
     saveAccessManager,
+    accessDraftSwitches,
+    accessIsAdmin,
+    accessSaveError,
+    toggleAccessSwitch,
+    setAccessRules,
+    teamPermissions,
   };
 }
