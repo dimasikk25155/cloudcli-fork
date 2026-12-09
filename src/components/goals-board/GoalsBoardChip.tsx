@@ -6,17 +6,43 @@ import { ChevronDown, ChevronUp, Pin, PinOff, Target, X } from 'lucide-react';
 
 import GoalsBoardPanel from './GoalsBoardPanel';
 import {
+  boxToDockRect,
+  clampGoalsBox,
   dockAfterChipClick,
+  dockRectToBox,
   GOALS_DOCK_KEY,
   GOALS_DOCK_MIN_WIDTH,
+  GOALS_DOCK_RECT_KEY,
   parseGoalsDock,
+  parseGoalsDockRect,
+  resizeGoalsBox,
   summarizeForChip,
+  type GoalsBounds,
+  type GoalsBox,
   type GoalsDock,
+  type GoalsDockRect,
+  type GoalsResizeEdges,
 } from './goalsBoardModel';
 import { goalsBoardStore, useGoalsBoard } from './useGoalsBoard';
 
 const POPOVER_WIDTH = 400;
 const DOCK_WIDTH = 360;
+/** Высота, с которой начинается растягивание свёрнутой доски, если своего размера ещё нет. */
+const DOCK_DEFAULT_HEIGHT = 420;
+
+type ResizeHandle = { key: string; edges: GoalsResizeEdges; className: string };
+
+// Края — полоски 6 px по периметру, углы — квадраты 14 px поверх них.
+const RESIZE_HANDLES: ResizeHandle[] = [
+  { key: 'n', edges: { n: true }, className: 'left-3 right-3 top-0 h-1.5 cursor-ns-resize' },
+  { key: 's', edges: { s: true }, className: 'bottom-0 left-3 right-3 h-1.5 cursor-ns-resize' },
+  { key: 'w', edges: { w: true }, className: 'bottom-3 left-0 top-3 w-1.5 cursor-ew-resize' },
+  { key: 'e', edges: { e: true }, className: 'bottom-3 right-0 top-3 w-1.5 cursor-ew-resize' },
+  { key: 'nw', edges: { n: true, w: true }, className: 'left-0 top-0 h-3.5 w-3.5 cursor-nwse-resize' },
+  { key: 'ne', edges: { n: true, e: true }, className: 'right-0 top-0 h-3.5 w-3.5 cursor-nesw-resize' },
+  { key: 'sw', edges: { s: true, w: true }, className: 'bottom-0 left-0 h-3.5 w-3.5 cursor-nesw-resize' },
+  { key: 'se', edges: { s: true, e: true }, className: 'bottom-0 right-0 h-3.5 w-3.5 cursor-nwse-resize' },
+];
 
 type GoalsBoardChipProps = {
   currentProject?: { projectId: string; name: string } | null;
@@ -28,6 +54,23 @@ function readDock(): GoalsDock {
     return parseGoalsDock(window.localStorage.getItem(GOALS_DOCK_KEY));
   } catch {
     return 'off';
+  }
+}
+
+function readDockRect(): GoalsDockRect | null {
+  try {
+    return parseGoalsDockRect(window.localStorage.getItem(GOALS_DOCK_RECT_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function writeDockRect(rect: GoalsDockRect | null) {
+  try {
+    if (rect) window.localStorage.setItem(GOALS_DOCK_RECT_KEY, JSON.stringify(rect));
+    else window.localStorage.removeItem(GOALS_DOCK_RECT_KEY);
+  } catch {
+    // Приватный режим: размер живёт до перезагрузки.
   }
 }
 
@@ -58,8 +101,11 @@ export default function GoalsBoardChip({ currentProject, currentSession }: Goals
   const [open, setOpen] = useState(false);
   const [dockState, setDockState] = useState<GoalsDock>(readDock);
   const [panelStyle, setPanelStyle] = useState<CSSProperties>({});
+  const [dockRect, setDockRect] = useState<GoalsDockRect | null>(readDockRect);
+  const [resizing, setResizing] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const minTopRef = useRef(0);
 
   // На телефоне закреп не рисуем — доска закрыла бы чат; выбор при этом не теряется.
   const dock: GoalsDock = wide ? dockState : 'off';
@@ -76,18 +122,35 @@ export default function GoalsBoardChip({ currentProject, currentSession }: Goals
     }
   }, []);
 
+  const collapsedNow = dock === 'collapsed';
+
   // Окно рисуется в body: шапка — лист стекла, размытие сдвигает `position: fixed` внутри неё.
-  // Прижато к правому краю значка, сразу под шапкой; следует за ним при смене ширины.
+  // По умолчанию прижато к правому краю значка, сразу под шапкой; растянутая закреплённая
+  // доска держит свой размер и отступ от правого края, вписываясь в окно.
   useLayoutEffect(() => {
-    if (!shown) return undefined;
+    if (!shown || resizing) return undefined;
     const place = () => {
       const button = buttonRef.current;
       const rect = button?.getBoundingClientRect();
       if (!button || !rect) return;
       const header = button.closest('.pwa-header-safe')?.getBoundingClientRect();
+      const top = (header ? header.bottom : rect.bottom) + 6;
+      minTopRef.current = top;
+      if (docked && dockRect) {
+        const box = clampGoalsBox(dockRectToBox(dockRect, window.innerWidth), {
+          width: window.innerWidth,
+          height: window.innerHeight,
+          minTop: top,
+        });
+        setPanelStyle(
+          collapsedNow
+            ? { position: 'fixed', top: box.top, left: box.left, width: box.width }
+            : { position: 'fixed', top: box.top, left: box.left, width: box.width, height: box.height },
+        );
+        return;
+      }
       const width = Math.min(docked ? DOCK_WIDTH : POPOVER_WIDTH, window.innerWidth - 16);
       const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
-      const top = (header ? header.bottom : rect.bottom) + 6;
       setPanelStyle({ position: 'fixed', top, left, width, maxHeight: `calc(100vh - ${Math.round(top) + 120}px)` });
     };
     place();
@@ -99,7 +162,58 @@ export default function GoalsBoardChip({ currentProject, currentSession }: Goals
       window.removeEventListener('resize', place);
       observer?.disconnect();
     };
-  }, [shown, docked]);
+  }, [shown, docked, dockRect, collapsedNow, resizing]);
+
+  // Тянем край или угол закреплённой доски; отпустили — размер запоминается на устройстве.
+  const startResize = (edges: GoalsResizeEdges) => (event: React.PointerEvent<HTMLDivElement>) => {
+    const panel = panelRef.current;
+    if (!panel || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const shape = panel.getBoundingClientRect();
+    const collapsedAtStart = collapsedNow;
+    const start: GoalsBox = {
+      left: shape.left,
+      top: shape.top,
+      width: shape.width,
+      // Свёрнутая тянется только вбок, высоту сохраняем прежнюю.
+      height: collapsedAtStart ? dockRect?.height ?? DOCK_DEFAULT_HEIGHT : shape.height,
+    };
+    const bounds = (): GoalsBounds => ({ width: window.innerWidth, height: window.innerHeight, minTop: minTopRef.current });
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let last = start;
+    setResizing(true);
+    const previousSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
+
+    const onMove = (move: PointerEvent) => {
+      last = resizeGoalsBox(start, edges, move.clientX - startX, move.clientY - startY, bounds());
+      setPanelStyle(
+        collapsedAtStart
+          ? { position: 'fixed', top: shape.top, left: last.left, width: last.width }
+          : { position: 'fixed', top: last.top, left: last.left, width: last.width, height: last.height },
+      );
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      document.body.style.userSelect = previousSelect;
+      const next = boxToDockRect(collapsedAtStart ? { ...last, top: start.top } : last, window.innerWidth);
+      writeDockRect(next);
+      setDockRect(next);
+      setResizing(false);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const resetSize = () => {
+    writeDockRect(null);
+    setDockRect(null);
+  };
 
   // Окошко закрывается кликом мимо и Esc; закреплённая доска — только своими кнопками.
   useEffect(() => {
@@ -127,7 +241,7 @@ export default function GoalsBoardChip({ currentProject, currentSession }: Goals
   const title = summary.total === 0
     ? 'Доска целей: пусто — добавить задачу'
     : `Доска целей: ${summary.total}${summary.inProject ? `, в этом проекте ${summary.inProject}` : ''}`;
-  const collapsed = dock === 'collapsed';
+  const collapsed = collapsedNow;
 
   const onChipClick = () => {
     if (docked) setDock(dockAfterChipClick(dock));
@@ -222,6 +336,18 @@ export default function GoalsBoardChip({ currentProject, currentSession }: Goals
                 />
               </div>
             )}
+            {docked &&
+              RESIZE_HANDLES.filter((handle) => !collapsed || (handle.edges.e || handle.edges.w) && !handle.edges.n && !handle.edges.s).map((handle) => (
+                <div
+                  key={handle.key}
+                  aria-hidden="true"
+                  data-goals-resize={handle.key}
+                  title="Потяни — изменить размер; двойной щелчок — размер по умолчанию"
+                  onPointerDown={startResize(handle.edges)}
+                  onDoubleClick={resetSize}
+                  className={`absolute z-10 touch-none ${handle.className}`}
+                />
+              ))}
           </div>,
           document.body,
         )}

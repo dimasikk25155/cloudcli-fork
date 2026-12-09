@@ -66,3 +66,39 @@ test('закреп: неизвестное значение — «не закр�
   assert.equal(dockAfterChipClick('collapsed'), 'open');
   assert.equal(dockAfterChipClick('off'), 'off');
 });
+
+test('размер закреплённой доски: тянем края и углы, вписываем в окно', async () => {
+  const m = await import('./goalsBoardModel');
+  const bounds = { width: 1280, height: 800, minTop: 60 };
+  const start = { left: 900, top: 66, width: 360, height: 400 };
+
+  // Левый край влево — шире, правый край на месте.
+  const wider = m.resizeGoalsBox(start, { w: true }, -200, 0, bounds);
+  assert.deepEqual(wider, { left: 700, top: 66, width: 560, height: 400 });
+  // Нижний левый угол — шире и выше.
+  assert.deepEqual(m.resizeGoalsBox(start, { s: true, w: true }, -100, 150, bounds), { left: 800, top: 66, width: 460, height: 550 });
+  // Верх не залезает на шапку, низ — за окно.
+  const tall = m.resizeGoalsBox(start, { n: true }, 0, -500, bounds);
+  assert.equal(tall.top, 60);
+  assert.equal(m.resizeGoalsBox(start, { s: true }, 0, 5000, bounds).top + m.resizeGoalsBox(start, { s: true }, 0, 5000, bounds).height, 792);
+  // Меньше минимума не сжимается, противоположный край стоит.
+  const small = m.resizeGoalsBox(start, { w: true, s: true }, 1000, -1000, bounds);
+  assert.equal(small.width, m.GOALS_DOCK_MIN_W);
+  assert.equal(small.height, m.GOALS_DOCK_MIN_H);
+  assert.equal(small.left + small.width, 1260);
+  // Правый верхний угол двигает верх вниз и правый край влево.
+  assert.deepEqual(m.resizeGoalsBox(start, { n: true, e: true }, -60, 40, bounds), { left: 900, top: 106, width: 300, height: 360 });
+
+  // Хранится от правого края: окно сузилось — доска осталась справа и влезла.
+  const rect = m.boxToDockRect(wider, 1280);
+  assert.deepEqual(rect, { right: 20, top: 66, width: 560, height: 400 });
+  assert.deepEqual(m.parseGoalsDockRect(JSON.stringify(rect)), rect);
+  const narrow = m.clampGoalsBox(m.dockRectToBox(rect, 900), { width: 900, height: 600, minTop: 60 });
+  assert.deepEqual(narrow, { left: 320, top: 66, width: 560, height: 400 });
+  const tiny = m.clampGoalsBox(m.dockRectToBox(rect, 500), { width: 500, height: 400, minTop: 60 });
+  assert.deepEqual(tiny, { left: 8, top: 60, width: 484, height: 332 });
+
+  assert.equal(m.parseGoalsDockRect(null), null);
+  assert.equal(m.parseGoalsDockRect('{"right":1}'), null);
+  assert.equal(m.parseGoalsDockRect('мусор'), null);
+});

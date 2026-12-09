@@ -99,3 +99,65 @@ export function dockAfterChipClick(dock: GoalsDock): GoalsDock {
   if (dock === 'collapsed') return 'open';
   return 'off';
 }
+
+/**
+ * Размер закреплённой доски — её тянут за любой край или угол. Хранится
+ * отступом от правого края окна, чтобы при смене ширины окна доска
+ * оставалась прижатой справа. Нет записи — размер по умолчанию.
+ */
+export type GoalsDockRect = { right: number; top: number; width: number; height: number };
+export type GoalsBox = { left: number; top: number; width: number; height: number };
+export type GoalsBounds = { width: number; height: number; minTop: number };
+/** Какие края тянутся: n — верх, s — низ, e — правый, w — левый. */
+export type GoalsResizeEdges = { n?: boolean; s?: boolean; e?: boolean; w?: boolean };
+
+export const GOALS_DOCK_RECT_KEY = 'neo3-goals-board-dock-rect';
+export const GOALS_DOCK_MIN_W = 240;
+export const GOALS_DOCK_MIN_H = 140;
+const DOCK_MARGIN = 8;
+
+export function parseGoalsDockRect(raw: string | null | undefined): GoalsDockRect | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Partial<GoalsDockRect>;
+    const nums = [value.right, value.top, value.width, value.height];
+    if (!nums.every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
+    return { right: value.right!, top: value.top!, width: value.width!, height: value.height! };
+  } catch {
+    return null;
+  }
+}
+
+export function dockRectToBox(rect: GoalsDockRect, viewportWidth: number): GoalsBox {
+  return { left: viewportWidth - rect.right - rect.width, top: rect.top, width: rect.width, height: rect.height };
+}
+
+export function boxToDockRect(box: GoalsBox, viewportWidth: number): GoalsDockRect {
+  return { right: viewportWidth - box.left - box.width, top: box.top, width: box.width, height: box.height };
+}
+
+/** Вписывает доску в окно: не уже/ниже минимума, не выше шапки, не за краями. */
+export function clampGoalsBox(box: GoalsBox, bounds: GoalsBounds): GoalsBox {
+  const maxW = Math.max(GOALS_DOCK_MIN_W, bounds.width - DOCK_MARGIN * 2);
+  const maxH = Math.max(GOALS_DOCK_MIN_H, bounds.height - bounds.minTop - DOCK_MARGIN);
+  const width = Math.round(Math.min(Math.max(box.width, GOALS_DOCK_MIN_W), maxW));
+  const height = Math.round(Math.min(Math.max(box.height, GOALS_DOCK_MIN_H), maxH));
+  const left = Math.round(Math.min(Math.max(box.left, DOCK_MARGIN), bounds.width - DOCK_MARGIN - width));
+  const top = Math.round(Math.min(Math.max(box.top, bounds.minTop), bounds.height - DOCK_MARGIN - height));
+  return { left, top, width, height };
+}
+
+/**
+ * Тянем край/угол на (dx, dy) от начального положения. Противоположный край
+ * стоит на месте; упёрлись в минимум или в край окна — дальше не едет.
+ */
+export function resizeGoalsBox(start: GoalsBox, edges: GoalsResizeEdges, dx: number, dy: number, bounds: GoalsBounds): GoalsBox {
+  let { left, top } = start;
+  let right = start.left + start.width;
+  let bottom = start.top + start.height;
+  if (edges.w) left = Math.min(Math.max(left + dx, DOCK_MARGIN), right - GOALS_DOCK_MIN_W);
+  if (edges.e) right = Math.max(Math.min(right + dx, bounds.width - DOCK_MARGIN), left + GOALS_DOCK_MIN_W);
+  if (edges.n) top = Math.min(Math.max(top + dy, bounds.minTop), bottom - GOALS_DOCK_MIN_H);
+  if (edges.s) bottom = Math.max(Math.min(bottom + dy, bounds.height - DOCK_MARGIN), top + GOALS_DOCK_MIN_H);
+  return clampGoalsBox({ left, top, width: right - left, height: bottom - top }, bounds);
+}
