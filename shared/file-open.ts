@@ -36,9 +36,34 @@ export type FileOpenView = {
   editable: boolean;
 };
 
+/** Строка списка папки (пока — только папки Windows). */
+export type FileFolderEntry = {
+  name: string;
+  /** Полный путь — его вкладка и спрашивает по клику. */
+  path: string;
+  isDir: boolean;
+  size: number | null;
+  /** ms */
+  mtime: number | null;
+};
+
+export type FileFolderListing = {
+  /** Путь папки, как его показать. */
+  path: string;
+  name: string;
+  origin: FileOrigin;
+  /** Папка выше; null — корень диска. */
+  parent: string | null;
+  /** Сначала папки, потом файлы, по имени. */
+  entries: FileFolderEntry[];
+  /** В папке больше строк, чем пришло. */
+  truncated: boolean;
+};
+
 export type FileOpenResult =
   | { status: 'found'; requested: string; exact: boolean; file: FileOpenCandidate; view: FileOpenView; others: FileOpenCandidate[] }
   | { status: 'choose'; requested: string; candidates: FileOpenCandidate[] }
+  | { status: 'folder'; requested: string; folder: FileFolderListing }
   | { status: 'not_found'; requested: string }
   | { status: 'archive_offline'; requested: string; volume: string }
   | { status: 'windows_offline'; requested: string }
@@ -75,6 +100,29 @@ export function fileViewKindForPath(filePath: string): FileViewKind {
 /** `C:\…`, `c:/…` (любая буква диска) или UNC `\\server\…`. */
 export function isWindowsPath(value: string): boolean {
   return typeof value === 'string' && (/^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]/.test(value));
+}
+
+const WINDOWS_DRIVE = /^[A-Za-z]:$/;
+const windowsSeparator = (winPath: string) => (winPath.includes('\\') || !winPath.includes('/') ? '\\' : '/');
+
+/** Путь внутри папки Windows тем же разделителем, что и у папки: `C:\a\` + `b` → `C:\a\b`. */
+export function windowsChildPath(dir: string, name: string): string {
+  const trimmed = String(dir ?? '').replace(/[\\/]+$/, '');
+  return `${trimmed}${windowsSeparator(dir)}${name}`;
+}
+
+/** Папка выше по Windows-пути: `C:\a\b` → `C:\a`, `C:\a` → `C:\`; корень диска или UNC-шары → null. */
+export function windowsParentOf(winPath: string): string | null {
+  const value = String(winPath ?? '');
+  const trimmed = value.replace(/[\\/]+$/, '');
+  if (!trimmed || WINDOWS_DRIVE.test(trimmed)) return null;
+  const cut = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'));
+  if (cut <= 0) return null;
+  const parent = trimmed.slice(0, cut);
+  if (WINDOWS_DRIVE.test(parent)) return `${parent}${windowsSeparator(value)}`;
+  // `\\server\share` — выше только `\\server`, это не папка.
+  if (/^[\\/]{2}[^\\/]+$/.test(parent) || /^[\\/]*$/.test(parent)) return null;
+  return parent;
 }
 
 /** `ref` вкладки `file`: одна пара «проект + путь как назван» = одна вкладка. */

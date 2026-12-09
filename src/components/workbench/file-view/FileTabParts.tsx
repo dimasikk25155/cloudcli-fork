@@ -9,8 +9,10 @@ import {
   BookOpen,
   ChevronDown,
   ChevronRight,
+  CornerLeftUp,
   Download,
   File,
+  Folder,
   FileCode2,
   FileQuestion,
   FileText,
@@ -33,7 +35,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-import { fileViewKindForPath, isWindowsPath, type FileOpenCandidate, type FileOrigin, type FileViewKind } from '../../../../shared/file-open';
+import { fileViewKindForPath, isWindowsPath, type FileFolderEntry, type FileOpenCandidate, type FileOrigin, type FileViewKind } from '../../../../shared/file-open';
 
 import { ORIGIN_LABELS, formatBytes, formatWhen, type FileTabAction, type FileTabScreen } from './fileTabModel';
 
@@ -406,6 +408,107 @@ export function FileChooseList({
         </p>
       </div>
     </div>
+  );
+}
+
+function FolderTile({ size = 'md' }: { size?: 'sm' | 'md' }) {
+  const box = size === 'sm' ? 'h-8 w-8 rounded-ui-md' : 'h-10 w-10 rounded-ui-lg';
+  const glyph = size === 'sm' ? 'h-4 w-4' : 'h-5 w-5';
+  return (
+    <span
+      className={`inline-flex flex-shrink-0 items-center justify-center bg-warning/10 text-warning ring-1 ring-inset ring-warning/25 ${box}`}
+      title="Папка"
+      aria-hidden
+    >
+      <Folder className={glyph} strokeWidth={1.75} />
+    </span>
+  );
+}
+
+function FolderEntryRow({ entry, onPick, now }: { entry: FileFolderEntry; onPick: (path: string) => void; now?: number }) {
+  const meta = entry.isDir ? [formatWhen(entry.mtime, now)] : [formatBytes(entry.size), formatWhen(entry.mtime, now)];
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onPick(entry.path)}
+        data-folder-entry={entry.isDir ? 'dir' : 'file'}
+        className="group flex w-full items-center gap-3 rounded-ui-lg px-2.5 py-2 text-left transition-colors duration-fast hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {entry.isDir ? <FolderTile size="sm" /> : <FileKindTile kind={fileViewKindForPath(entry.name)} size="sm" />}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm text-foreground" title={entry.name}>{entry.name}</span>
+          <span className="block text-[11px] text-muted-foreground">{meta.filter(Boolean).join(' · ')}</span>
+        </span>
+        <ChevronRight className="h-4 w-4 flex-shrink-0 text-muted-foreground opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden />
+      </button>
+    </li>
+  );
+}
+
+/** Папка Windows: шапка с «Вверх» и «Обновить», затем папки и файлы — клик открывает здесь же. */
+export function FileFolderList({
+  screen,
+  compact,
+  onPick,
+  onRefresh,
+  now,
+}: {
+  screen: Extract<FileTabScreen, { kind: 'folder' }>;
+  compact: boolean;
+  onPick: (path: string) => void;
+  onRefresh: () => void;
+  now?: number;
+}) {
+  const { folder } = screen;
+  const dirs = folder.entries.filter((entry) => entry.isDir).length;
+  const files = folder.entries.length - dirs;
+  const counts = [dirs ? `папок: ${dirs}` : '', files ? `файлов: ${files}` : ''].filter(Boolean).join(', ');
+  return (
+    <>
+      <header
+        className={`flex flex-shrink-0 items-center gap-x-3 border-b border-border/60 px-3 sm:px-4 ${compact ? 'pb-1.5 pt-2.5' : 'py-2.5'}`}
+        data-compact={compact || undefined}
+      >
+        <FolderTile />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="truncate text-sm font-semibold text-foreground" title={folder.name}>{folder.name}</h2>
+            <OriginBadge origin={folder.origin} />
+          </div>
+          <PathLine path={folder.path} className="mt-0.5 text-[11px] leading-4 text-muted-foreground" />
+        </div>
+        <div className="flex flex-shrink-0 items-center gap-0.5">
+          {folder.parent && (
+            <button type="button" className={iconAction} onClick={() => onPick(folder.parent!)} aria-label="Вверх" title="Папка выше">
+              <CornerLeftUp className="h-4 w-4" aria-hidden />
+            </button>
+          )}
+          <button type="button" className={iconAction} onClick={onRefresh} aria-label="Обновить" title="Обновить">
+            <RotateCw className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+      </header>
+      <div className="min-h-0 flex-1 overflow-auto" data-file-tab-folder>
+        <div className="mx-auto w-full max-w-2xl px-2 py-3 sm:px-3">
+          {folder.entries.length === 0 ? (
+            <p className="px-2.5 py-6 text-center text-sm text-muted-foreground">Папка пустая</p>
+          ) : (
+            <>
+              <p className="px-2.5 pb-1.5 text-[11px] text-muted-foreground">{counts}</p>
+              <ul role="list" className="space-y-0.5">
+                {folder.entries.map((entry) => (
+                  <FolderEntryRow key={entry.path} entry={entry} onPick={onPick} now={now} />
+                ))}
+              </ul>
+            </>
+          )}
+          {folder.truncated && (
+            <p className="px-2.5 pt-3 text-[11px] text-muted-foreground">Показаны первые {folder.entries.length}. Остальное — в папке на Windows.</p>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 

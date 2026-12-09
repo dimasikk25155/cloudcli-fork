@@ -10,8 +10,13 @@ import { FILE_OPEN_WINDOWS_LIMIT_BYTES } from '../../../shared/file-open.js';
  * PowerShell goes through `-EncodedCommand` (UTF-16LE base64), so Cyrillic and
  * spaces in paths reach Windows intact and no shell ever sees the path.
  */
+/** A row of a Windows folder listing (hidden and system items are not listed). */
+export type WindowsFolderEntry = { name: string; isDir: boolean; size: number | null; mtime: number | null };
+
 export type WindowsFetch =
-  | { ok: true; localPath: string; size: number; mtime: number }
+  | { ok: true; localPath: string; size: number; mtime: number; folder?: undefined }
+  /** The path is a folder: its listing instead of bytes. */
+  | { ok: true; folder: { entries: WindowsFolderEntry[]; truncated: boolean } }
   | { ok: false; reason: 'offline' | 'not_found' | 'too_large' | 'error'; size?: number; message?: string };
 
 export type WindowsExec = (file: string, args: string[], opts: { timeoutMs: number; maxBuffer: number }) => Promise<{ stdout: Buffer; stderr: string; code: number }>;
@@ -23,6 +28,9 @@ const BYTES_TIMEOUT_MS = 180_000;
 const SSH_UNREACHABLE = 255;
 const BYTES_BEGIN = 'NEO3B64:';
 const BYTES_END = ':NEO3END';
+const FOLDER_BEGIN = 'NEO3DIR:';
+/** A folder lists at most this many items; the rest is reported as truncated. */
+export const WINDOWS_FOLDER_LIMIT = 500;
 
 /**
  * PowerShell single-quoted literal. PowerShell ends it on any of five single
@@ -38,8 +46,48 @@ const statScript = (winPath: string) => [
   '  $i = Get-Item -LiteralPath $p',
   '  $m = [DateTimeOffset]::new($i.LastWriteTimeUtc).ToUnixTimeMilliseconds()',
   '  [Console]::Out.Write((@{ exists = $true; size = $i.Length; mtime = $m } | ConvertTo-Json -Compress))',
+  '} elseif (Test-Path -LiteralPath $p -PathType Container) {',
+  // Hidden/system items (desktop.ini and the like) stay out: Get-ChildItem without -Force.
+  '  $all = @(Get-ChildItem -LiteralPath $p -ErrorAction SilentlyContinue)',
+  `  $rows = @($all | Sort-Object @{ e = { -not $_.PSIsContainer } }, Name | Select-Object -First ${WINDOWS_FOLDER_LIMIT} | ForEach-Object {`,
+  '    $d = [bool]$_.PSIsContainer',
+  '    @{ n = $_.Name; d = $d; s = $(if ($d) { $null } else { $_.Length }); m = [DateTimeOffset]::new($_.LastWriteTimeUtc).ToUnixTimeMilliseconds() }',
+  '  })',
+  '  $j = ConvertTo-Json -InputObject @{ total = $all.Count; entries = $rows } -Compress -Depth 4',
+  // Names are Cyrillic: UTF-8 bytes as base64, so the console code page never touches them.
+  `  [Console]::Out.Write('${FOLDER_BEGIN}' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($j)) + '${BYTES_END}')`,
   '} else { [Console]::Out.Write(\'{"exists":false}\') }',
 ].join('\n');
+
+/** The listing part of the stat answer; null — not a listing or a broken one. */
+function parseFolder(stdout: string): { entries: WindowsFolderEntry[]; truncated: boolean } | null {
+  const begin = stdout.indexOf(FOLDER_BEGIN);
+  if (begin < 0) return null;
+  const end = stdout.indexOf(BYTES_END, begin + FOLDER_BEGIN.length);
+  if (end < 0) return null;
+  let data: { total?: unknown; entries?: unknown };
+  try {
+    data = JSON.parse(Buffer.from(stdout.slice(begin + FOLDER_BEGIN.length, end), 'base64').toString('utf8'));
+  } catch {
+    return null;
+  }
+  // PowerShell 5.1 may write a one-item array as the item itself, and none as null.
+  const raw = data?.entries == null ? [] : Array.isArray(data.entries) ? data.entries : [data.entries];
+  const entries: WindowsFolderEntry[] = [];
+  for (const row of raw as Array<{ n?: unknown; d?: unknown; s?: unknown; m?: unknown }>) {
+    if (!row || typeof row.n !== 'string' || !row.n || /[\\/]/.test(row.n)) continue;
+    const size = Number(row.s);
+    const mtime = Number(row.m);
+    entries.push({
+      name: row.n,
+      isDir: row.d === true,
+      size: row.d === true || row.s == null || !Number.isFinite(size) ? null : size,
+      mtime: row.m == null || !Number.isFinite(mtime) ? null : mtime,
+    });
+  }
+  const total = Number(data?.total);
+  return { entries, truncated: Number.isFinite(total) && total > raw.length };
+}
 
 const bytesScript = (winPath: string) => [
   `$p = ${psLiteral(winPath)}`,
@@ -104,8 +152,12 @@ export function createWindowsFileSource(deps: {
 
   return {
     async fetch(winPath) {
-      const stat = await run(statScript(winPath), STAT_TIMEOUT_MS, 64 * 1024);
+      const stat = await run(statScript(winPath), STAT_TIMEOUT_MS, 4 * 1024 * 1024);
       if (!stat.ok) return stat.failure;
+      if (stat.stdout.includes(FOLDER_BEGIN)) {
+        const folder = parseFolder(stat.stdout);
+        return folder ? { ok: true, folder } : { ok: false, reason: 'error', message: 'Windows ответила непонятно' };
+      }
       const json = /\{[^{}]*\}/.exec(stat.stdout)?.[0];
       let info: { exists?: boolean; size?: unknown; mtime?: unknown };
       try {

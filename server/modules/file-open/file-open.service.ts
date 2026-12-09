@@ -5,6 +5,8 @@ import {
   FILE_OPEN_WINDOWS_LIMIT_BYTES,
   fileViewKindForPath,
   isWindowsPath,
+  windowsChildPath,
+  windowsParentOf,
   type FileOpenCandidate,
   type FileOpenResult,
   type FileOrigin,
@@ -276,6 +278,16 @@ export function createFileOpenService(deps: FileOpenServiceDeps): { open(args: F
     const dir = winPath.slice(0, Math.max(0, winPath.length - name.length)).replace(/[\\/]+$/, '') || winPath;
     const candidate = (size: number | null, mtime: number | null): FileOpenCandidate => ({ path: winPath, name, dir, origin: 'windows', size, mtime, inProject: false });
     const fetched = await deps.windows.fetch(winPath);
+    if (fetched.ok && fetched.folder) {
+      // A folder: its listing, without private items (the same rule as for a named path).
+      const below = parts.slice(1);
+      const entries = fetched.folder.entries
+        .filter((entry) => isPreviewSafePath([...below, entry.name].join('/')))
+        .map((entry) => ({ name: entry.name, path: windowsChildPath(winPath, entry.name), isDir: entry.isDir, size: entry.size, mtime: entry.mtime }))
+        .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name, 'ru', { numeric: true, sensitivity: 'base' }));
+      const folderName = parts.length > 1 ? name : winPath;
+      return { status: 'folder', requested, folder: { path: winPath, name: folderName, origin: 'windows', parent: windowsParentOf(winPath), entries, truncated: fetched.folder.truncated } };
+    }
     if (!fetched.ok) {
       if (fetched.reason === 'not_found') return { status: 'not_found', requested };
       if (fetched.reason === 'too_large') return { status: 'too_large', requested, file: candidate(fetched.size ?? null, null), limitBytes: FILE_OPEN_WINDOWS_LIMIT_BYTES };

@@ -263,6 +263,52 @@ test('Windows paths: mirror on the Mac first, then the Windows source; offline, 
   assert.deepEqual(await w.make({ windows: null }).open(ask(winPath, project)), { status: 'windows_offline', requested: winPath });
 });
 
+test('a Windows folder opens as its listing: folders first, by name, private items hidden, parent up to the drive', async (t) => {
+  const w = await world(t);
+  const project = path.join(w.projects, 'p');
+  await fs.mkdir(project);
+  const answer: WindowsFetch = {
+    ok: true,
+    folder: {
+      entries: [
+        { name: 'Ролик 2.mp4', isDir: false, size: 13, mtime: 2 },
+        { name: '.secrets.env', isDir: false, size: 1, mtime: 1 },
+        { name: 'credentials', isDir: true, size: null, mtime: 1 },
+        { name: 'Ролик 10.mp4', isDir: false, size: 10, mtime: 3 },
+        { name: 'Лысина и глаза', isDir: true, size: null, mtime: 4 },
+      ],
+      truncated: true,
+    },
+  };
+  const service = w.make({ windows: { fetch: async () => answer } });
+  const dir = 'C:\\Users\\Администратор\\Downloads\\Дипфейк розыгрыш\\';
+  assert.deepEqual(await service.open(ask(dir, project)), {
+    status: 'folder',
+    requested: dir,
+    folder: {
+      path: dir,
+      name: 'Дипфейк розыгрыш',
+      origin: 'windows',
+      parent: 'C:\\Users\\Администратор\\Downloads',
+      entries: [
+        { name: 'Лысина и глаза', path: 'C:\\Users\\Администратор\\Downloads\\Дипфейк розыгрыш\\Лысина и глаза', isDir: true, size: null, mtime: 4 },
+        { name: 'Ролик 2.mp4', path: 'C:\\Users\\Администратор\\Downloads\\Дипфейк розыгрыш\\Ролик 2.mp4', isDir: false, size: 13, mtime: 2 },
+        { name: 'Ролик 10.mp4', path: 'C:\\Users\\Администратор\\Downloads\\Дипфейк розыгрыш\\Ролик 10.mp4', isDir: false, size: 10, mtime: 3 },
+      ],
+      truncated: true,
+    },
+  });
+  const root = await service.open(ask('D:\\', project));
+  assert.equal(root.status, 'folder');
+  if (root.status === 'folder') {
+    assert.equal(root.folder.parent, null);
+    assert.equal(root.folder.name, 'D:\\');
+    assert.equal(root.folder.entries[0].path, 'D:\\Лысина и глаза');
+  }
+  const teammate = await service.open(ask(dir, project, false));
+  assert.equal(teammate.status, 'forbidden');
+});
+
 test('the project of the chat is walked whole first: a deep project file wins over many namesakes in big foreign roots', async (t) => {
   const w = await world(t);
   const project = path.join(w.projects, 'neo3');

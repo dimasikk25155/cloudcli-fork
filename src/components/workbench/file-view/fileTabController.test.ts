@@ -115,3 +115,22 @@ test('showing the tab again re-asks after a miss (the agent may have created the
   assert.equal(calls.length, 2);
   assert.equal(controller.getState().load.phase, 'result');
 });
+
+test('a folder listing stays when the tab is shown again; picking an entry and «Обновить» ask the server', async () => {
+  const listing = (path: string): FileOpenResult => ({
+    status: 'folder', requested: path, folder: { path, name: 'x', origin: 'windows', parent: null, entries: [], truncated: false },
+  });
+  const { controller, calls } = harness([listing('C:\\x'), found('C:\\x\\a.png', 'C:\\x\\a.png'), listing('C:\\x')]);
+  controller.show();
+  await settle();
+  controller.show();
+  await settle();
+  assert.equal(calls.length, 1);
+  controller.pick('C:\\x\\a.png');
+  await settle();
+  controller.pick('C:\\x');
+  await settle();
+  assert.deepEqual(calls, ['/a/x.png', 'C:\\x\\a.png', 'C:\\x']);
+  const load = controller.getState().load;
+  assert.equal(load.phase === 'result' && load.result.status, 'folder');
+});

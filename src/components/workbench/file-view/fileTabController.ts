@@ -110,7 +110,7 @@ export function createFileTabController(deps: FileTabControllerDeps) {
     },
     /**
      * Вкладку показали (первый раз, после переключения или повторного клика в
-     * чате). Найденный файл остаётся (ссылку обновляем, если устарела); промах
+     * чате). Найденный файл и список папки остаются (ссылку обновляем, если устарела); промах
      * спрашиваем заново — агент мог уже создать файл или подключить диск.
      */
     show() {
@@ -124,6 +124,8 @@ export function createFileTabController(deps: FileTabControllerDeps) {
         ensureFresh();
         return;
       }
+      // Список папки остаётся как был: свежий — по «Обновить».
+      if (load.phase === 'result' && load.result.status === 'folder') return;
       void fetchTarget(state.target);
     },
     /** Просроченную ссылку перевыпускаем сами. */

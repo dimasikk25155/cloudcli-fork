@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import type { FileOpenCandidate, FileOpenResult, FileOpenView } from '../../../../shared/file-open';
 
-import { fileTabFor, fileTabScreen, formatBytes, isViewExpired, type FileTabScreen } from './fileTabModel';
+import { fileTabFor, fileTabScreen, folderOfFile, formatBytes, isViewExpired, type FileTabScreen } from './fileTabModel';
 
 const candidate = (path: string, extra: Partial<FileOpenCandidate> = {}): FileOpenCandidate => ({
   path,
@@ -98,7 +98,7 @@ test('not found: the path, «Спросить агента» first and «Пов�
 
 test('not found on Windows says so', () => {
   const screen = screenOf({ status: 'not_found', requested: 'C:\\Users\\a\\x.txt' });
-  assert.equal(screen.kind === 'notice' && screen.title, 'На Windows такого файла нет');
+  assert.equal(screen.kind === 'notice' && screen.title, 'На Windows такого нет');
 });
 
 test('archive disk not mounted: names the volume and asks to retry', () => {
@@ -151,4 +151,13 @@ test('sizes read like the old window', () => {
   assert.equal(formatBytes(2048), '2 КБ');
   assert.equal(formatBytes(1.5 * 1024 * 1024), '1.5 МБ');
   assert.equal(formatBytes(null), '');
+});
+
+test('a Windows folder result is the folder screen; «Папка» of a file goes to the Mac window or to the Windows listing', () => {
+  const folder = { path: 'C:\\d\\x', name: 'x', origin: 'windows' as const, parent: 'C:\\d', entries: [], truncated: false };
+  assert.deepEqual(fileTabScreen({ phase: 'result', result: { status: 'folder', requested: 'C:\\d\\x', folder } }, { requested: 'C:\\d\\x', target: 'C:\\d\\x' }), { kind: 'folder', folder });
+  assert.deepEqual(folderOfFile({ path: 'C:\\Users\\Администратор\\Downloads\\a.mp4', origin: 'windows' }), { where: 'windows', path: 'C:\\Users\\Администратор\\Downloads' });
+  assert.deepEqual(folderOfFile({ path: 'C:\\a.mp4', origin: 'windows' }), { where: 'windows', path: 'C:\\' });
+  assert.deepEqual(folderOfFile({ path: '/Users/d/p/a.png', origin: 'mac' }), { where: 'mac', path: '/Users/d/p' });
+  assert.deepEqual(folderOfFile({ path: '/Volumes/T7/a.png', origin: 'archive' }), { where: 'mac', path: '/Volumes/T7' });
 });

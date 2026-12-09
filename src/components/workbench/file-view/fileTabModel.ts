@@ -7,6 +7,8 @@ import {
   FILE_OPEN_TEXT_LIMIT_BYTES,
   fileTabRef,
   isWindowsPath,
+  windowsParentOf,
+  type FileFolderListing,
   type FileOpenCandidate,
   type FileOpenResult,
   type FileOpenView,
@@ -92,6 +94,8 @@ export type FileTabScreen =
     alternatives: FileOpenCandidate[];
   }
   | { kind: 'choose'; requested: string; name: string; candidates: FileOpenCandidate[] }
+  /** Папка Windows: её список, файлы и папки открываются здесь же. */
+  | { kind: 'folder'; folder: FileFolderListing }
   | {
     kind: 'notice';
     tone: FileTabTone;
@@ -149,13 +153,15 @@ export function fileTabScreen(load: FileTabLoad, context: FileTabScreenContext):
       return foundScreen(result, context);
     case 'choose':
       return { kind: 'choose', requested: result.requested, name: fileNameOf(result.requested), candidates: result.candidates };
+    case 'folder':
+      return { kind: 'folder', folder: result.folder };
     case 'not_found':
       return isWindowsPath(result.requested)
         ? {
           kind: 'notice',
           tone: 'missing',
-          title: 'На Windows такого файла нет',
-          text: 'Windows на связи, но по этому пути файла нет. Возможно, агент назвал путь до того, как создал файл.',
+          title: 'На Windows такого нет',
+          text: 'Windows на связи, но по этому пути нет ни файла, ни папки. Возможно, агент назвал путь до того, как создал его.',
           path: result.requested,
           primary: 'ask',
           secondary: ['retry'],
@@ -220,6 +226,16 @@ export function fileTabScreen(load: FileTabLoad, context: FileTabScreenContext):
         secondary: [],
       };
   }
+}
+
+/** «Папка» у файла: папка мака — прежнее окно, папка Windows — её список в этой же вкладке. */
+export function folderOfFile(file: Pick<FileOpenCandidate, 'path' | 'origin'>): { where: 'mac' | 'windows'; path: string } | null {
+  if (file.origin === 'windows') {
+    const parent = windowsParentOf(file.path);
+    return parent ? { where: 'windows', path: parent } : null;
+  }
+  const dir = dirOf(file.path);
+  return dir ? { where: 'mac', path: dir } : null;
 }
 
 /** Текст для «Спросить агента» — как в прежнем окне «Файл не найден». */

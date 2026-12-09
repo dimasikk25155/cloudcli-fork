@@ -10,7 +10,10 @@ type Call = { file: string; args: string[]; script: string };
 const decode = (args: string[]) => Buffer.from(args[args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le');
 
 /** A fake `ssh windows`: answers the stat and the bytes scripts from an in-memory disk. */
-function fakeWindows(files: Record<string, { bytes: Buffer; mtime: number }>, options: { code?: number; reject?: unknown } = {}) {
+function fakeWindows(
+  files: Record<string, { bytes: Buffer; mtime: number }>,
+  options: { code?: number; reject?: unknown; folders?: Record<string, string> } = {},
+) {
   const calls: Call[] = [];
   const exec: WindowsExec = async (file, args) => {
     const script = decode(args);
@@ -19,6 +22,10 @@ function fakeWindows(files: Record<string, { bytes: Buffer; mtime: number }>, op
     if (options.code !== undefined) return { stdout: Buffer.alloc(0), stderr: 'ssh: connect to host windows port 22: Operation timed out', code: options.code };
     const literal = /^\$p = '((?:[^']|'')*)'/m.exec(script)![1].replace(/''/g, "'");
     const entry = files[literal];
+    const listing = options.folders?.[literal];
+    if (listing !== undefined && !script.includes('ReadAllBytes')) {
+      return { stdout: Buffer.from(`#< CLIXML\nNEO3DIR:${Buffer.from(listing, 'utf8').toString('base64')}:NEO3END`), stderr: '', code: 0 };
+    }
     if (script.includes('ReadAllBytes')) {
       return { stdout: Buffer.from(`#< CLIXML\nNEO3B64:${entry.bytes.toString('base64')}:NEO3END`), stderr: '', code: 0 };
     }
@@ -48,7 +55,7 @@ test('ssh is called with an argument array and an EncodedCommand that carries th
     assert.match(call.args[8], /^[A-Za-z0-9+/=]+$/);
     assert.ok(call.script.includes("'C:\\Users\\Администратор\\Downloads\\отчёт Димы''s\\фото 1.png'"), call.script);
   }
-  if (!result.ok) return;
+  if (!result.ok || result.folder) return assert.fail('expected a file');
   assert.equal(await fs.readFile(result.localPath, 'utf8'), 'PNGDATA');
   assert.equal(path.basename(result.localPath), 'фото 1.png');
   assert.equal(result.size, 7);
@@ -77,7 +84,7 @@ test('the same file with the same mtime is not transferred twice; folders older 
 
   disk['D:/a/b.txt'] = { bytes: Buffer.from('changed'), mtime: 6 };
   const third = await source.fetch('D:/a/b.txt');
-  assert.ok(third.ok && third.localPath !== (first.ok ? first.localPath : ''));
+  assert.ok(third.ok && !third.folder && third.localPath !== (first.ok && !first.folder ? first.localPath : ''));
   assert.equal(calls.filter((call) => call.script.includes('ReadAllBytes')).length, 2);
 });
 
@@ -144,4 +151,37 @@ test('typographic single quotes in a path stay inside the PowerShell literal', a
     assert.equal(literal.rest, '', `nothing after the literal for U+${quote.codePointAt(0)!.toString(16)}`);
     assert.equal(literal.value.replace(/[\u2018\u2019\u201A\u201B]/g, "'"), winPath.replace(/[\u2018\u2019\u201A\u201B]/g, "'"));
   }
+});
+
+test('a folder comes back as its listing in one call: Cyrillic names, folders without size, PowerShell one-item shapes', async (t) => {
+  const dir = 'C:\\Users\\Администратор\\Downloads\\Дипфейк розыгрыш\\';
+  const listing = JSON.stringify({
+    total: 3,
+    entries: [
+      { n: 'Лысина и глаза', d: true, s: null, m: 1796760088822 },
+      { n: 'Розыгрыш - твоё лицо (итог).mp4', d: false, s: 8360262, m: 1796731330663 },
+      { n: 'bad/name', d: false, s: 1, m: 1 },
+    ],
+  });
+  const { exec, calls } = fakeWindows({}, { folders: { [dir]: listing, 'D:\\one': JSON.stringify({ total: 1, entries: { n: 'a.txt', d: false, s: 3, m: 7 } }), 'D:\\empty': JSON.stringify({ total: 0, entries: null }), 'D:\\big': JSON.stringify({ total: 900, entries: [{ n: 'x', d: true, s: null, m: 1 }] }), 'D:\\broken': '{nope' } });
+  const source = createWindowsFileSource({ exec, cacheDir: await tempDir(t) });
+
+  assert.deepEqual(await source.fetch(dir), {
+    ok: true,
+    folder: {
+      entries: [
+        { name: 'Лысина и глаза', isDir: true, size: null, mtime: 1796760088822 },
+        { name: 'Розыгрыш - твоё лицо (итог).mp4', isDir: false, size: 8360262, mtime: 1796731330663 },
+      ],
+      truncated: false,
+    },
+  });
+  assert.equal(calls.length, 1, 'a folder is listed by the stat call itself');
+  assert.ok(calls[0].script.includes('-PathType Container'));
+  assert.ok(!calls[0].script.includes('-Force'), 'hidden and system items stay out');
+
+  assert.deepEqual(await source.fetch('D:\\one'), { ok: true, folder: { entries: [{ name: 'a.txt', isDir: false, size: 3, mtime: 7 }], truncated: false } });
+  assert.deepEqual(await source.fetch('D:\\empty'), { ok: true, folder: { entries: [], truncated: false } });
+  assert.deepEqual(await source.fetch('D:\\big'), { ok: true, folder: { entries: [{ name: 'x', isDir: true, size: null, mtime: 1 }], truncated: true } });
+  assert.deepEqual(await source.fetch('D:\\broken'), { ok: false, reason: 'error', message: 'Windows ответила непонятно' });
 });

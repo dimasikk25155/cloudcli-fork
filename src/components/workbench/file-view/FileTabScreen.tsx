@@ -6,9 +6,9 @@ import React from 'react';
 
 import { fileViewKindForPath } from '../../../../shared/file-open';
 
-import { FileChooseList, FileTabHeader, FileTabNotice, FileTabSkeleton, OpenedFromLine } from './FileTabParts';
+import { FileChooseList, FileFolderList, FileTabHeader, FileTabNotice, FileTabSkeleton, OpenedFromLine } from './FileTabParts';
 import { FileContent } from './FileViewers';
-import { dirOf, type FileTabAction, type FileTabScreen } from './fileTabModel';
+import { dirOf, folderOfFile, type FileTabAction, type FileTabScreen } from './fileTabModel';
 
 export type FileTabHandlers = {
   onAction: (action: FileTabAction) => void;
@@ -38,7 +38,13 @@ export function FileTabScreenView({
 
   if (screen.kind === 'file') {
     const { file, view } = screen;
-    const onMac = file.origin === 'mac' || file.origin === 'archive';
+    const folderOf = folderOfFile(file);
+    // Папка мака — прежнее окно папки; папка Windows — её список здесь же.
+    const onFolder = !folderOf
+      ? undefined
+      : folderOf.where === 'windows'
+        ? () => handlers.onPick(folderOf.path)
+        : handlers.onFolder ? () => handlers.onFolder?.(folderOf.path) : undefined;
     return (
       <div className="flex h-full min-h-0 flex-col" data-file-tab="file" data-file-kind={screen.viewKind}>
         <FileTabHeader
@@ -52,7 +58,7 @@ export function FileTabScreenView({
           actions={{
             downloadUrl: view.downloadUrl,
             onEditor: view.editable && handlers.onEditor ? () => handlers.onEditor?.(file.path) : undefined,
-            onFolder: onMac && handlers.onFolder ? () => handlers.onFolder?.(dirOf(file.path)) : undefined,
+            onFolder,
             onRefresh: handlers.onRefresh,
             onPick: handlers.onPick,
           }}
@@ -61,6 +67,14 @@ export function FileTabScreenView({
         <div className="relative min-h-0 flex-1">
           <FileContent file={file} view={view} viewKind={screen.viewKind} compact={compact} onViewFailed={handlers.onViewFailed} />
         </div>
+      </div>
+    );
+  }
+
+  if (screen.kind === 'folder') {
+    return (
+      <div className="flex h-full min-h-0 flex-col" data-file-tab="folder">
+        <FileFolderList screen={screen} compact={compact} onPick={handlers.onPick} onRefresh={handlers.onRefresh} now={now} />
       </div>
     );
   }

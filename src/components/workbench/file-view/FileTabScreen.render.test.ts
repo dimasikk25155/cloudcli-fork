@@ -48,7 +48,7 @@ test('found image: header with name, place badge, path and actions; picture by t
   assert.doesNotMatch(html, /#[0-9a-fA-F]{3,6}\b|backdrop-/);
 });
 
-test('found text on Windows: monospaced viewer (loading its text), editor offered only when editable, no folder', () => {
+test('found text on Windows: monospaced viewer (loading its text), editor offered only when editable, «Папка» opens the Windows folder here', () => {
   const html = render({
     status: 'found', requested: 'C:\\logs\\run.log', exact: true,
     file: candidate('C:\\logs\\run.log', { origin: 'windows', name: 'run.log', dir: 'C:\\logs' }),
@@ -57,7 +57,7 @@ test('found text on Windows: monospaced viewer (loading its text), editor offere
   assert.match(html, /data-file-kind="text"/);
   assert.match(html, /data-origin="windows"[^>]*>.*Windows/);
   assert.match(html, /Загружаю текст/);
-  assert.doesNotMatch(html, /aria-label="Папка"/);
+  assert.match(html, /aria-label="Папка"/);
   assert.doesNotMatch(html, /Открыт отсюда/);
   // Compact header: download is an icon.
   assert.match(html, /aria-label="Скачать"/);
@@ -105,4 +105,32 @@ test('loading: the name from the chat and a skeleton, not an empty pane', () => 
   assert.match(html, /aria-busy="true"/);
   assert.match(html, /report\.html/);
   assert.match(html, /animate-pulse/);
+});
+
+test('Windows folder: name, Windows badge, «Вверх», folders before files with size and a truncation note', () => {
+  const dir = 'C:\\Users\\Администратор\\Downloads\\Дипфейк розыгрыш';
+  const html = render({
+    status: 'folder', requested: `${dir}\\`,
+    folder: {
+      path: `${dir}\\`, name: 'Дипфейк розыгрыш', origin: 'windows', parent: 'C:\\Users\\Администратор\\Downloads', truncated: true,
+      entries: [
+        { name: 'Лысина и глаза', path: `${dir}\\Лысина и глаза`, isDir: true, size: null, mtime: 1_700_000_000_000 },
+        { name: 'Розыгрыш - твоё лицо (итог).mp4', path: `${dir}\\Розыгрыш - твоё лицо (итог).mp4`, isDir: false, size: 8_360_262, mtime: 1_700_000_000_000 },
+      ],
+    },
+  });
+  assert.match(html, /data-file-tab="folder"/);
+  assert.match(html, /<h2[^>]*>Дипфейк розыгрыш<\/h2>/);
+  assert.match(html, /data-origin="windows"/);
+  assert.match(html, /aria-label="Вверх"/);
+  assert.match(html, /aria-label="Обновить"/);
+  assert.match(html, /папок: 1, файлов: 1/);
+  assert.ok(html.indexOf('data-folder-entry="dir"') < html.indexOf('data-folder-entry="file"'));
+  assert.match(html, /8 МБ/);
+  assert.match(html, /Показаны первые 2/);
+  assert.doesNotMatch(html, /#[0-9a-fA-F]{3,6}\b|backdrop-/);
+
+  const root = render({ status: 'folder', requested: 'D:\\', folder: { path: 'D:\\', name: 'D:\\', origin: 'windows', parent: null, entries: [], truncated: false } });
+  assert.doesNotMatch(root, /aria-label="Вверх"/);
+  assert.match(root, /Папка пустая/);
 });
