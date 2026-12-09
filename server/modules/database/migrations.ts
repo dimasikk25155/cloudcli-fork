@@ -20,6 +20,7 @@ import {
   SAFARI_LIVE_BINDINGS_TABLE_SCHEMA_SQL,
   SESSION_ATTENTION_SEEN_TABLE_SCHEMA_SQL,
   SIDEBAR_GROUPS_TABLE_SCHEMA_SQL,
+  GOALS_BOARD_TABLE_SCHEMA_SQL,
   SESSION_ATTENTION_TABLE_SCHEMA_SQL,
   SESSION_AUTO_RELAY_TABLE_SCHEMA_SQL,
   SESSION_QUEUED_MESSAGES_TABLE_SCHEMA_SQL,
@@ -594,6 +595,8 @@ export const runMigrations = (db: Database) => {
     db.exec(IMPROVEMENT_IDEAS_TABLE_SCHEMA_SQL);
     // Sidebar groups and chat pins (sidebar-groups module).
     db.exec(SIDEBAR_GROUPS_TABLE_SCHEMA_SQL);
+    // «Доска целей» (goals-board module).
+    db.exec(GOALS_BOARD_TABLE_SCHEMA_SQL);
     // «Браузер вживую»: chat → browser page binding (safari-live module). Older tables
     // (Safari windows) gain the page and its last address; their old rows are ignored.
     db.exec(SAFARI_LIVE_BINDINGS_TABLE_SCHEMA_SQL);

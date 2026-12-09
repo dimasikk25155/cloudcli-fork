@@ -234,6 +234,7 @@ export function useChatRealtimeHandlers({
         case 'auto_relay':
         case 'ui_preferences_changed':
         case 'sidebar_groups_changed':
+        case 'goals_board_changed':
         case 'safari_live_changed':
           return;
 

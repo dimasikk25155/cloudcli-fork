@@ -45,6 +45,7 @@ export type GatewayEventKind =
    * Mirrored in `server/shared/types.ts` `GatewayEventKind`.
    */
   | 'sidebar_groups_changed'
+  | 'goals_board_changed'
   /**
    * «Браузер вживую»: a chat's browser page binding changed. Carries only
    * `{kind, sessionId}`, sent only to that user's sockets; clients re-read

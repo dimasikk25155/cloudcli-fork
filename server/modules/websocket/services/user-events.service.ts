@@ -1,5 +1,6 @@
 import { projectsDb, sessionsDb } from '@/modules/database/index.js';
 
+import { GOALS_BOARD_CHANGED } from '../../../../shared/goals-board.js';
 import { QUEUED_MESSAGE_CHANGED } from '../../../../shared/queued-message.js';
 
 import { broadcastProjectEvent, clientIdentities, readSocketUserId } from './project-access.service.js';
@@ -43,6 +44,11 @@ export function notifyUiPreferencesChanged(userId: number): void {
 /** After any change of sidebar groups or pins: the user's other devices re-read the tree. */
 export function notifySidebarGroupsChanged(userId: number): void {
   sendToUser(userId, { kind: SIDEBAR_GROUPS_CHANGED });
+}
+
+/** «Доска целей» changed: the user's other devices re-read `GET /api/goals-board`. No goal text in the frame. */
+export function notifyGoalsBoardChanged(userId: number): void {
+  sendToUser(userId, { kind: GOALS_BOARD_CHANGED });
 }
 
 /**

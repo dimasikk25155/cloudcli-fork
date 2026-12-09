@@ -13,6 +13,7 @@ import { useProjectsState } from '../../hooks/useProjectsState';
 import { runLocalQueueMigration } from '../chat/queued/runLocalQueueMigration';
 import { useUiPreferencesSync } from '../../hooks/useUiPreferencesSync';
 import { useAttentionSync } from '../attention/useAttention';
+import { useGoalsBoardSync } from '../goals-board/useGoalsBoard';
 import { api } from '../../utils/api';
 import { useTheme } from '../../contexts/ThemeContext';
 import ThemeBackground from '../branding/ThemeBackground';
@@ -160,6 +161,9 @@ function AppContentInner() {
 
   // Settings (incl. mod switches) saved on another device show up here too.
   useUiPreferencesSync();
+
+  // «Доска целей»: one board per account, kept in step across devices.
+  useGoalsBoardSync();
 
   // Messages queued in this browser before the queue moved to the server go
   // over once, here (never per chat view, so the second chat does nothing).

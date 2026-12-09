@@ -58,6 +58,7 @@ export type {
   SessionAttentionRow,
 } from '@/modules/database/repositories/session-attention.db.js';
 export { sidebarGroupsDb } from '@/modules/database/repositories/sidebar-groups.db.js';
+export { goalsBoardDb } from '@/modules/database/repositories/goals-board.db.js';
 export type { SidebarGroupRow, SidebarGroupItemRow } from '@/modules/database/repositories/sidebar-groups.db.js';
 export { telegramDb } from '@/modules/database/repositories/telegram.db.js';
 export type { TelegramBindingRow } from '@/modules/database/repositories/telegram.db.js';

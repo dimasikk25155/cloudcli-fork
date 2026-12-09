@@ -35,7 +35,8 @@ export type WorkbenchTabKind =
   | 'plugin'
   | 'safari'
   | 'newtab'
-  | 'file';
+  | 'file'
+  | 'goals';
 
 /** «Новая вкладка» of the «+» button: a launcher that turns into the picked tab. */
 export const NEW_TAB_KIND = 'newtab' satisfies WorkbenchTabKind;

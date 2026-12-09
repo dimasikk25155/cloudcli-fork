@@ -6,6 +6,8 @@ import MobileMenuButton from './MobileMenuButton';
 import PlannerAttentionButton from '../../../consigliere/PlannerAttentionButton';
 import BotHealthButton from '../../../consigliere/BotHealthButton';
 import CodeStatusChip from '../../../code-status/CodeStatusChip';
+import GoalsBoardChip from '../../../goals-board/GoalsBoardChip';
+import { displayChatTitle } from '../../../../../shared/relay-rules';
 import { useModEnabled } from '../../../../hooks/useModEnabled';
 import MainContentTabSwitcher from './MainContentTabSwitcher';
 import MainContentTitle from './MainContentTitle';
@@ -100,6 +102,10 @@ export default function MainContentHeader({
         <div className={`flex items-center gap-1.5 ${workbenchOn ? 'flex-shrink-0' : 'min-w-0 flex-shrink sm:flex-shrink-0'}`}>
           {(workbenchOn || activeTab === 'chat') && workbenchToggle}
           {codeStatusOn && activeTab === 'chat' && <CodeStatusChip projectId={selectedProject.projectId} />}
+          <GoalsBoardChip
+            currentProject={selectedProject.projectId ? { projectId: selectedProject.projectId, name: selectedProject.displayName } : null}
+            currentSession={selectedSession?.id ? { id: selectedSession.id, title: displayChatTitle(String(selectedSession.summary ?? selectedSession.name ?? '')) } : null}
+          />
           <BotHealthButton />
           <PlannerAttentionButton />
           {!workbenchOn && (

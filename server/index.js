@@ -112,6 +112,7 @@ import { codeStatusRoutes } from './modules/code-status/index.js';
 import { masterSessionRoutes, setMasterSessionRunControl } from './modules/master-session/index.js';
 import { artifactsRoutes, setArtifactsChangedListener } from './modules/artifacts/index.js';
 import { sidebarGroupsRoutes } from './modules/sidebar-groups/index.js';
+import { goalsBoardRoutes } from './modules/goals-board/index.js';
 import { settingsProfileRoutes } from './modules/settings-profile/index.js';
 import { diagnosticsRoutes } from './modules/diagnostics/index.js';
 import { startKeepAwake } from './modules/keep-awake/index.js';
@@ -442,6 +443,7 @@ app.use('/api/improvement-ideas', authenticateToken, createImprovementIdeasRoute
 // «Рабочий стол»: мастер-сессия, группы сайдбара, профиль настроек.
 app.use('/api/master-session', authenticateToken, masterSessionRoutes);
 app.use('/api/sidebar-groups', authenticateToken, sidebarGroupsRoutes);
+app.use('/api/goals-board', authenticateToken, goalsBoardRoutes);
 app.use('/api/settings-profile', authenticateToken, settingsProfileRoutes);
 // Диагностика: админ-проверку отчётов делает сам модуль, /advisor — всем.
 app.use('/api/diagnostics', authenticateToken, diagnosticsRoutes);

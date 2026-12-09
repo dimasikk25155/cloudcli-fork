@@ -19,6 +19,7 @@ import {
   Puzzle,
   ScrollText,
   SquareTerminal,
+  Target,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -71,6 +72,7 @@ const STYLES: Partial<Record<WorkbenchTabKind, LauncherStyle>> = {
   report: { Icon: ScrollText, gradient: GRADIENTS.teal },
   safari: { Icon: Compass, gradient: GRADIENTS.blue },
   newtab: { Icon: LayoutGrid, gradient: GRADIENTS.gray },
+  goals: { Icon: Target, gradient: GRADIENTS.cyan },
   plugin: FALLBACK,
 };
 
