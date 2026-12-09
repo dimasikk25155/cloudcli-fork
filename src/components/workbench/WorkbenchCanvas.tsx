@@ -56,6 +56,8 @@ type WorkbenchCanvasProps = {
   session: ProjectSession | null;
   /** Phone: the canvas covers the chat and «Назад» returns to it. */
   onBack?: () => void;
+  /** Desktop: the «×» at the right end of the tab strip hides the canvas (same as the header switch). */
+  onClose?: () => void;
   /** False while the canvas is kept in the DOM but not on screen (phone overlay closed): terminals keep their size. */
   visible?: boolean;
   /** Opens a project file in the editor — for the «Файлы» tab. */
@@ -65,7 +67,7 @@ type WorkbenchCanvasProps = {
 };
 
 /** Tab strip + the active tab's body; the empty canvas says what lands here. */
-export default function WorkbenchCanvas({ project, session, onBack, visible = true, onFileOpen, chatRuntime }: WorkbenchCanvasProps) {
+export default function WorkbenchCanvas({ project, session, onBack, onClose, visible = true, onFileOpen, chatRuntime }: WorkbenchCanvasProps) {
   const sessionId = session?.id ?? null;
   const { tabs, activeTabId, setActive } = useWorkbench(sessionId);
   // Re-render when a later feature registers its kind.
@@ -142,7 +144,8 @@ export default function WorkbenchCanvas({ project, session, onBack, visible = tr
             Назад
           </button>
         )}
-        <div role="tablist" aria-label="Вкладки холста" className="scrollbar-hide flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        {/* Like a browser: tabs, then «+» right after the last tab; «×» at the far right hides the canvas. */}
+        <div role="tablist" aria-label="Вкладки холста" className="scrollbar-hide flex min-w-0 items-center gap-1 overflow-x-auto">
           {tabs.map((tab) => {
             const def = getWorkbenchTabKind(tab.kind);
             const selected = tab.id === activeTabId;
@@ -188,6 +191,18 @@ export default function WorkbenchCanvas({ project, session, onBack, visible = tr
         >
           <Plus className="h-4 w-4" aria-hidden />
         </button>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Убрать рабочий стол"
+            title="Убрать рабочий стол"
+            className="ml-auto grid h-8 w-8 flex-shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            data-workbench-close
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        )}
       </div>
 
       {/* Hidden panes use `invisible`, not `display: none`: a terminal measured at 0×0 would shrink its PTY. */}

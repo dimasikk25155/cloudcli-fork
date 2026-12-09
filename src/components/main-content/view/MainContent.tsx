@@ -408,6 +408,7 @@ function MainContent({
             <WorkbenchCanvas
               project={selectedProject}
               session={selectedSession}
+              onClose={() => workbench.setEnabled(false)}
               onFileOpen={canvasFileOpen}
               chatRuntime={canvasChatRuntime}
             />
