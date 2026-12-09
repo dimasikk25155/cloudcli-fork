@@ -55,3 +55,14 @@ test('когда сделано: сегодня с временем, вчера,
   assert.match(doneWhen(new Date(2026, 11, 1, 12, 0).toISOString(), now), /^1 дек/);
   assert.equal(doneWhen(null, now), '');
 });
+
+test('закреп: неизвестное значение — «не закреплено», значок сворачивает и разворачивает закреплённую', async () => {
+  const { dockAfterChipClick, parseGoalsDock } = await import('./goalsBoardModel');
+  assert.equal(parseGoalsDock(null), 'off');
+  assert.equal(parseGoalsDock('pinned'), 'off');
+  assert.equal(parseGoalsDock('open'), 'open');
+  assert.equal(parseGoalsDock('collapsed'), 'collapsed');
+  assert.equal(dockAfterChipClick('open'), 'collapsed');
+  assert.equal(dockAfterChipClick('collapsed'), 'open');
+  assert.equal(dockAfterChipClick('off'), 'off');
+});

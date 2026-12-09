@@ -77,3 +77,25 @@ export function doneWhen(iso: string | null, now: Date = new Date()): string {
   if (diff === 1) return 'вчера';
   return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
 }
+
+/**
+ * Закреп доски под шапкой (на этом устройстве): `off` — только окошко по
+ * нажатию на значок, `open` — доска всегда видна справа под шапкой,
+ * `collapsed` — закреплена, но свёрнута в строку «Доска целей · N».
+ */
+export type GoalsDock = 'off' | 'open' | 'collapsed';
+
+export const GOALS_DOCK_KEY = 'neo3-goals-board-dock';
+/** Уже этой ширины закреп не рисуем: на телефоне доска закрыла бы чат. */
+export const GOALS_DOCK_MIN_WIDTH = 768;
+
+export function parseGoalsDock(raw: string | null | undefined): GoalsDock {
+  return raw === 'open' || raw === 'collapsed' ? raw : 'off';
+}
+
+/** Нажатие на значок: закреплённая доска сворачивается/разворачивается, иначе — окошко. */
+export function dockAfterChipClick(dock: GoalsDock): GoalsDock {
+  if (dock === 'open') return 'collapsed';
+  if (dock === 'collapsed') return 'open';
+  return 'off';
+}
