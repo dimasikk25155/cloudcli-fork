@@ -38,6 +38,7 @@ export const MOD_KEYS = [
   'modAgents',
   'modAgentQueue',
   'modSecretRequest',
+  'modGoalsBoard',
 ] as const;
 
 export type ModKey = (typeof MOD_KEYS)[number];
@@ -269,6 +270,14 @@ export const MODS: readonly ModDef[] = [
     // The card lives in «Ждут тебя»: without it the agent would wait for an answer nobody can give.
     requires: 'modAttention',
     engines: 'Claude ✓ · Codex ✓ · Grok ✓',
+  },
+  {
+    key: 'modGoalsBoard',
+    title: 'Доска целей',
+    description:
+      'Свои цели и задачи в шапке, рядом с «Где мой код»: добавить, привязать к проекту и чату, отметить «Сделано» или стереть. '
+      + 'Видно на всех устройствах; есть и вкладка «Доска» на рабочем столе.',
+    engines: 'Claude ✓ · Codex ✓ · Grok ✓ — доска твоя, движок не важен',
   },
 ];
 

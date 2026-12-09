@@ -551,6 +551,22 @@ CREATE TABLE IF NOT EXISTS session_pins (
 );
 `;
 
+// «Доска целей»: the user's own goals/tasks, optionally tied to a project and a chat.
+// done_at NULL = on the board; deleting a row is «Стереть».
+export const GOALS_BOARD_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS goals_board (
+ id TEXT PRIMARY KEY NOT NULL,
+ user_id INTEGER NOT NULL,
+ text TEXT NOT NULL,
+ project_id TEXT,
+ session_id TEXT,
+ position INTEGER NOT NULL DEFAULT 0,
+ created_at TEXT NOT NULL,
+ done_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_goals_board_user ON goals_board(user_id, done_at);
+`;
+
 // «Браузер вживую»: which page of the Neo3 browser a chat shows on the workbench canvas.
 // `window_id` is left from the Safari version (always 0 now); rows without `page_id` are ignored.
 export const SAFARI_LIVE_BINDINGS_TABLE_SCHEMA_SQL = `
@@ -781,6 +797,7 @@ ${SESSION_AUTO_RELAY_TABLE_SCHEMA_SQL}
 ${MEMORY_SUGGESTIONS_TABLE_SCHEMA_SQL}
 ${IMPROVEMENT_IDEAS_TABLE_SCHEMA_SQL}
 ${SIDEBAR_GROUPS_TABLE_SCHEMA_SQL}
+${GOALS_BOARD_TABLE_SCHEMA_SQL}
 ${SAFARI_LIVE_BINDINGS_TABLE_SCHEMA_SQL}
 ${SESSION_QUEUED_MESSAGES_TABLE_SCHEMA_SQL}
 ${AGENTS_TABLE_SCHEMA_SQL}

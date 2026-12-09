@@ -5,6 +5,7 @@ import './advisor/registerAdvisorTab';
 import './projectTabs';
 import '../safari-live/safariTab';
 import './file-view/registerFileTab';
+import '../goals-board/registerGoalsBoardTab';
 export { default as WorkbenchCanvas } from './WorkbenchCanvas';
 export { default as WorkbenchLayout } from './WorkbenchLayout';
 export { default as WorkbenchToggle } from './WorkbenchToggle';

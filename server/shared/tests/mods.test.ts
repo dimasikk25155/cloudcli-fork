@@ -39,6 +39,7 @@ const EXPECTED_KEYS = [
   'modAgents',
   'modAgentQueue',
   'modSecretRequest',
+  'modGoalsBoard',
 ];
 
 // Mods of the Grok Bot build (05.11.2026).
@@ -57,9 +58,9 @@ const WORKBENCH_BUILD_KEYS = [
   'modSafariLive',
 ];
 
-test('the mod registry lists exactly the twenty-eight mods, each with a title and a description', () => {
+test('the mod registry lists exactly the twenty-nine mods, each with a title and a description', () => {
   assert.deepEqual([...MOD_KEYS].sort(), [...EXPECTED_KEYS].sort());
-  assert.equal(MODS.length, 28);
+  assert.equal(MODS.length, 29);
   for (const mod of MODS) {
     assert.ok(mod.title.trim().length > 0, `${mod.key} has a title`);
     assert.ok(mod.description.trim().length > 0, `${mod.key} has a description`);
@@ -89,8 +90,9 @@ test('answer buttons and key requests need «Ждут тебя», artifact editi
   ]);
 });
 
-test('Grok Bot build: «Агенты», «Конвейер», «Запрос ключа» close the registry, each in plain Russian for all three engines', () => {
-  assert.deepEqual(MOD_KEYS.slice(-3), GROKBOT_BUILD_KEYS);
+test('Grok Bot build: «Агенты», «Конвейер», «Запрос ключа» come right before «Доска целей», each in plain Russian for all three engines', () => {
+  assert.deepEqual(MOD_KEYS.slice(-4, -1), GROKBOT_BUILD_KEYS);
+  assert.equal(MOD_KEYS[MOD_KEYS.length - 1], 'modGoalsBoard');
   const titles = GROKBOT_BUILD_KEYS.map((key) => MODS.find((candidate) => candidate.key === key)?.title);
   assert.deepEqual(titles, ['Агенты', 'Конвейер', 'Запрос ключа']);
   for (const key of GROKBOT_BUILD_KEYS) {
@@ -103,7 +105,7 @@ test('Grok Bot build: «Агенты», «Конвейер», «Запрос к�
 });
 
 test('«Браузер вживую» card: just before the Grok Bot build, title, own invisible browser, support in all three engines', () => {
-  assert.equal(MOD_KEYS[MOD_KEYS.length - 4], 'modSafariLive');
+  assert.equal(MOD_KEYS[MOD_KEYS.length - 5], 'modSafariLive');
   const mod = MODS.find((candidate) => candidate.key === 'modSafariLive');
   assert.ok(mod, 'modSafariLive has a card');
   assert.equal(mod.title, 'Браузер вживую');
