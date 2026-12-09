@@ -1,16 +1,15 @@
 import type { ProviderModelsDefinition } from '../../types/app';
 import {
   SELECTABLE_MODEL_FALLBACKS,
-  SELECTABLE_PROVIDERS,
   selectableModels,
-  type SelectableProvider,
 } from '../../utils/providerSelectionPolicy';
 
 // Панель «Агенты»: чистые правила, которые видит человек. Данные приходят с
-// /api/agents (server/modules/agents); списки движков и моделей — только из
-// providerSelectionPolicy, своих списков здесь нет.
-
-export type AgentProvider = SelectableProvider;
+// /api/agents (server/modules/agents); модели — из providerSelectionPolicy.
+// Движки агентов — те, что принимает сервер (agents.service.ts): OpenCode в новых
+// чатах есть, у агентов пока нет.
+export const AGENT_PROVIDERS = ['claude', 'codex', 'grok'] as const;
+export type AgentProvider = typeof AGENT_PROVIDERS[number];
 
 export const AGENT_NAME_MAX = 40;
 export const AGENT_CHECKS_MAX = 2000;
@@ -22,7 +21,7 @@ export const PROVIDER_LABELS: Record<AgentProvider, string> = {
   grok: 'Grok',
 };
 
-export const PROVIDERS: readonly AgentProvider[] = SELECTABLE_PROVIDERS;
+export const PROVIDERS: readonly AgentProvider[] = AGENT_PROVIDERS;
 
 export type AgentItem = {
   id: string;

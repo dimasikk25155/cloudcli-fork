@@ -26,7 +26,7 @@ import { SELECTABLE_PROVIDERS, selectableModels } from "../../../../utils/provid
 
 import FirstTaskHints from "./FirstTaskHints";
 
-const PROVIDER_NAMES = { claude: "Anthropic", codex: "OpenAI", grok: "xAI" };
+const PROVIDER_NAMES = { claude: "Anthropic", codex: "OpenAI", grok: "xAI", opencode: "OpenCode" };
 const PROVIDER_META = SELECTABLE_PROVIDERS.map(id => ({ id, name: PROVIDER_NAMES[id] }));
 
 const MOD_KEY =

@@ -133,7 +133,7 @@ test('new choice lists stay curated across refreshes and never restore a hidden 
     { value: 'gpt-5.6-terra', label: 'Terra' },
     { value: 'gpt-7-astra', label: 'Future confirmed Astra' },
   ] };
-  assert.deepEqual(SELECTABLE_PROVIDERS, ['claude', 'codex', 'grok']);
+  assert.deepEqual(SELECTABLE_PROVIDERS, ['claude', 'codex', 'grok', 'opencode']);
   assert.deepEqual(selectableModels('codex', definition).map(option => option.value), ['gpt-6-sol', 'gpt-7-astra']);
   assert.deepEqual(selectableModels('cursor', definition), []);
   assert.deepEqual(selectableModels('codex', null), []);
@@ -167,4 +167,18 @@ test('changing a normalized hidden default persists model and effort together ac
   assert.equal(reloadedModel, 'gpt-6-astra');
   assert.equal(resolveModelEffort(astra, saved), 'default');
   assert.equal(saved.effort, 'default');
+});
+
+
+test('OpenCode is a new-chat engine: catalogue ids pass, fallback is the free Zen model', () => {
+  const catalogue = { DEFAULT: 'opencode/big-pickle', OPTIONS: [
+    { value: 'opencode/big-pickle', label: 'Big Pickle' },
+    { value: 'openrouter/z-ai/glm-5.2', label: 'GLM 5.2' },
+    { value: 'opencode-go/kimi-k3', label: 'Kimi K3', hidden: true },
+    { value: 'not a model id', label: 'junk' },
+  ] };
+  assert.deepEqual(selectableModels('opencode', catalogue).map(option => option.value), ['opencode/big-pickle', 'openrouter/z-ai/glm-5.2']);
+  assert.deepEqual(resolveChatSelection('opencode', 'openrouter/z-ai/glm-5.2', catalogue), { provider: 'opencode', model: 'openrouter/z-ai/glm-5.2' });
+  assert.deepEqual(resolveChatSelection('opencode', 'gone/model', catalogue), { provider: 'opencode', model: 'opencode/big-pickle' });
+  assert.deepEqual(resolveChatSelection('opencode', 'x'), { provider: 'opencode', model: 'opencode/big-pickle' });
 });

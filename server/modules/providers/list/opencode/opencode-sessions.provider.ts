@@ -209,9 +209,15 @@ export class OpenCodeSessionsProvider implements IProviderSessions {
     }
 
     const type = readOptionalString(raw.type) ?? readOptionalString(raw.event);
+    // OpenCode >= 1.19 nests the payload in `part` ({type:'text', part:{text}},
+    // {type:'tool_use', part:{tool, callID, state:{input, output, status}}});
+    // older builds put the same fields on the event itself. Read both.
+    const part = readObjectRecord(raw.part);
+    const state = readObjectRecord(part?.state);
     const eventSessionId = readOptionalString(raw.sessionID) ?? readOptionalString(raw.sessionId) ?? sessionId;
     const timestamp = normalizeProviderTimestamp(raw.time ?? raw.timestamp);
     const baseId = readOptionalString(raw.id)
+      ?? readOptionalString(part?.id)
       ?? readOptionalString(raw.messageID)
       ?? generateMessageId('opencode');
 
@@ -222,7 +228,7 @@ export class OpenCodeSessionsProvider implements IProviderSessions {
         return [];
       }
 
-      const content = extractText(raw.text ?? raw.delta ?? raw.message);
+      const content = extractText(raw.text ?? part?.text ?? raw.delta ?? raw.message);
       if (!content.trim()) {
         return [];
       }
@@ -238,7 +244,7 @@ export class OpenCodeSessionsProvider implements IProviderSessions {
     }
 
     if (type === 'reasoning') {
-      const content = extractText(raw.text ?? raw.delta ?? raw.message);
+      const content = extractText(raw.text ?? part?.text ?? raw.delta ?? raw.message);
       if (!content.trim()) {
         return [];
       }
@@ -254,8 +260,8 @@ export class OpenCodeSessionsProvider implements IProviderSessions {
     }
 
     if (type === 'tool_use') {
-      const toolName = readOptionalString(raw.tool) ?? readOptionalString(raw.name) ?? 'Tool';
-      const toolId = readOptionalString(raw.callID) ?? readOptionalString(raw.toolCallId) ?? baseId;
+      const toolName = readOptionalString(raw.tool) ?? readOptionalString(part?.tool) ?? readOptionalString(raw.name) ?? 'Tool';
+      const toolId = readOptionalString(raw.callID) ?? readOptionalString(part?.callID) ?? readOptionalString(raw.toolCallId) ?? baseId;
       const toolMessage = createNormalizedMessage({
         id: baseId,
         sessionId: eventSessionId,
@@ -263,14 +269,16 @@ export class OpenCodeSessionsProvider implements IProviderSessions {
         provider: PROVIDER,
         kind: 'tool_use',
         toolName,
-        toolInput: raw.input ?? raw.arguments ?? {},
+        toolInput: raw.input ?? state?.input ?? raw.arguments ?? {},
         toolId,
       });
 
-      if (raw.output !== undefined || raw.error !== undefined) {
+      const output = raw.output ?? state?.output;
+      const error = raw.error ?? (readOptionalString(state?.status) === 'error' ? (state?.error ?? 'Tool failed') : undefined);
+      if (output !== undefined || error !== undefined) {
         toolMessage.toolResult = {
-          content: formatToolContent(raw.output ?? raw.error),
-          isError: raw.error !== undefined,
+          content: formatToolContent(error !== undefined ? error : output),
+          isError: error !== undefined,
         };
       }
 
@@ -284,7 +292,12 @@ export class OpenCodeSessionsProvider implements IProviderSessions {
         timestamp,
         provider: PROVIDER,
         kind: 'error',
-        content: readOptionalString(raw.error) ?? readOptionalString(raw.message) ?? 'Unknown OpenCode error',
+        content: readOptionalString(raw.error)
+          ?? readOptionalString(readObjectRecord(readObjectRecord(raw.error)?.data)?.message)
+          ?? readOptionalString(readObjectRecord(raw.error)?.message)
+          ?? readOptionalString(readObjectRecord(raw.error)?.name)
+          ?? readOptionalString(raw.message)
+          ?? 'Unknown OpenCode error',
       })];
     }
 
