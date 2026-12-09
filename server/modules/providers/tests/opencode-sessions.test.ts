@@ -520,3 +520,42 @@ test('OpenCode synchronizer keeps the stored title for indexed sessions', { conc
     await rm(tempRoot, { recursive: true, force: true });
   }
 });
+
+test('OpenCode 1.19 live events: text and tool payloads nested in `part` reach the chat', () => {
+  const provider = new OpenCodeSessionsProvider();
+  const sid = 'ses_live_119';
+  const text = provider.normalizeMessage({
+    type: 'text', timestamp: 1796809146490, sessionID: sid,
+    part: { id: 'prt_text_1', messageID: 'msg_1', sessionID: sid, type: 'text', text: 'да', time: { start: 1, end: 2 } },
+  }, null);
+  assert.equal(text.length, 1);
+  assert.equal(text[0]?.kind, 'stream_delta');
+  assert.equal(text[0]?.content, 'да');
+  assert.equal(text[0]?.id, 'prt_text_1');
+
+  const tool = provider.normalizeMessage({
+    type: 'tool_use', timestamp: 1796809146400, sessionID: sid,
+    part: {
+      id: 'prt_tool_1', messageID: 'msg_1', sessionID: sid, type: 'tool', tool: 'bash', callID: 'call_1',
+      state: { status: 'completed', input: { command: 'cat a.txt' }, output: 'hello\n', title: 'cat a.txt', metadata: {}, time: {} },
+    },
+  }, null);
+  assert.equal(tool.length, 1);
+  assert.equal(tool[0]?.kind, 'tool_use');
+  assert.equal(tool[0]?.toolName, 'bash');
+  assert.equal(tool[0]?.toolId, 'call_1');
+  assert.deepEqual(tool[0]?.toolInput, { command: 'cat a.txt' });
+  assert.equal(tool[0]?.toolResult?.isError, false);
+  assert.match(String(tool[0]?.toolResult?.content), /hello/);
+
+  const failed = provider.normalizeMessage({
+    type: 'tool_use', sessionID: sid,
+    part: { id: 'prt_tool_2', type: 'tool', tool: 'bash', callID: 'call_2', state: { status: 'error', input: { command: 'nope' }, error: 'command not found' } },
+  }, null);
+  assert.equal(failed[0]?.toolResult?.isError, true);
+  assert.match(String(failed[0]?.toolResult?.content), /command not found/);
+
+  const err = provider.normalizeMessage({ type: 'error', sessionID: sid, error: { name: 'APIError', data: { message: 'Model not found' } } }, null);
+  assert.equal(err[0]?.kind, 'error');
+  assert.equal(err[0]?.content, 'Model not found');
+});
