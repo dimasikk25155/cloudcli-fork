@@ -1124,18 +1124,22 @@ export function getGeminiHome(): string {
 }
 
 /**
- * Resolves the Gemini CLI binary. Order: GEMINI_CLI_PATH override, then bare
- * 'gemini' for PATH resolution — the npm global install (@google/gemini-cli)
- * lands in a directory that the launchd service PATH already covers
- * (/usr/local/bin), unlike Kimi's private installer location.
+ * Resolves the Antigravity CLI (`agy`). The gemini provider slot drives it:
+ * Google retired the personal Gemini CLI. Order: AGY_CLI_PATH, GEMINI_CLI_PATH,
+ * then ~/.local/bin/agy (the official installer), then bare `agy`.
  */
 export function resolveGeminiCliPath(): string {
-  const fromEnv = process.env.GEMINI_CLI_PATH?.trim();
+  const fromEnv = process.env.AGY_CLI_PATH?.trim() || process.env.GEMINI_CLI_PATH?.trim();
   if (fromEnv) {
     return fromEnv;
   }
 
-  return 'gemini';
+  const installed = path.join(os.homedir(), '.local', 'bin', 'agy');
+  if (fs.existsSync(installed)) {
+    return installed;
+  }
+
+  return 'agy';
 }
 
 /**

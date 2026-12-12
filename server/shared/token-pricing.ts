@@ -309,6 +309,7 @@ export function readUsageBreakdown(usage: Record<string, unknown> | null | undef
 
   const cacheRead = num(
     usage.cache_read_input_tokens
+      ?? usage.cache_read_tokens
       ?? usage.cacheReadInputTokens
       ?? usage.cachedReadTokens
       ?? usage.inputCacheRead,

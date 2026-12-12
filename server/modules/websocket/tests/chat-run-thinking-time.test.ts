@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { closeConnection, initializeDatabase, runDurationsDb, sessionsDb } from '@/modules/database/index.js';
+import { answerHash, closeConnection, initializeDatabase, runDurationsDb, sessionsDb } from '@/modules/database/index.js';
 import { chatRunRegistry } from '@/modules/websocket/services/chat-run-registry.service.js';
 import type { LLMProvider } from '@/shared/types.js';
 
@@ -107,5 +107,42 @@ test('a turn without thinking has only the answer time; an aborted turn writes n
       ? { ...line, event: { ...line.event, aborted: true } } : line));
     assert.equal(aborted.rows.length, 0);
     assert.equal('thinkingDurationMs' in (aborted.complete ?? {}), false);
+  });
+});
+
+test('streaming-only engines (gemini, opencode) measure thinking, keep only the final streamed answer, and flush on complete', async () => {
+  await withIsolatedDatabase(async () => {
+    const gemini = replay('thinking-gemini', 'gemini', [
+      { at: 500, event: { kind: 'session_created', newSessionId: 'conv-1', provider: 'gemini' } },
+      { at: 6_500, event: { kind: 'thinking', content: 'Проверю код', provider: 'gemini' } },
+      { at: 6_600, event: { kind: 'stream_delta', content: 'Проверю ', provider: 'gemini' } },
+      { at: 6_700, event: { kind: 'stream_delta', content: 'файлы.', provider: 'gemini' } },
+      { at: 6_800, event: { kind: 'stream_end', provider: 'gemini' } },
+      { at: 7_000, event: { kind: 'tool_use', toolName: 'run_command', toolId: 't1', provider: 'gemini' } },
+      { at: 7_500, event: { kind: 'stream_delta', content: 'чужой вывод сабагента', parentToolUseId: 't1', provider: 'gemini' } },
+      { at: 10_000, event: { kind: 'tool_result', toolId: 't1', content: 'ok', provider: 'gemini' } },
+      { at: 18_000, event: { kind: 'thinking', content: 'Теперь отвечаю', provider: 'gemini' } },
+      { at: 18_100, event: { kind: 'stream_delta', content: 'Готово, ', provider: 'gemini' } },
+      { at: 19_000, event: { kind: 'stream_delta', content: 'всё работает.', provider: 'gemini' } },
+      { at: 19_100, event: { kind: 'stream_end', provider: 'gemini' } },
+      { at: 19_500, event: { kind: 'complete', exitCode: 0, provider: 'gemini' } },
+    ]);
+    assert.equal(gemini.complete?.thinkingDurationMs, 6_500 + 8_000);
+    assert.equal(gemini.complete?.completionDurationMs, 19_500);
+    assert.equal(gemini.rows.length, 1);
+    assert.equal(gemini.rows[0].thinking_ms, 14_500);
+    assert.equal(gemini.rows[0].duration_ms, 19_500);
+    assert.equal(gemini.rows[0].answer_hash, answerHash('Готово, всё работает.'));
+
+    const opencode = replay('thinking-opencode', 'opencode', [
+      { at: 3_000, event: { kind: 'thinking', content: 'Думаю', provider: 'opencode' } },
+      { at: 3_200, event: { kind: 'stream_delta', content: 'Короткий ', provider: 'opencode' } },
+      { at: 3_500, event: { kind: 'stream_delta', content: 'ответ', provider: 'opencode' } },
+      { at: 4_000, event: { kind: 'complete', exitCode: 0, provider: 'opencode' } },
+    ]);
+    assert.equal(opencode.complete?.thinkingDurationMs, 3_000);
+    assert.equal(opencode.complete?.completionDurationMs, 4_000);
+    assert.equal(opencode.rows.length, 1);
+    assert.equal(opencode.rows[0].answer_hash, answerHash('Короткий ответ'));
   });
 });

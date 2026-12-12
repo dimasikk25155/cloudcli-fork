@@ -141,15 +141,17 @@ export function useSessionTokenUsage(projectId: string | null, sessionId: string
   return usage;
 }
 
-/** Raw `GET /api/usage/limits` body for the engine; only Claude and Codex report limits. */
+/** Raw `GET /api/usage/limits` body for the engine; Claude, Codex and Gemini report limits. */
 export function useUsageLimitsBody(provider: string | null): unknown {
   const [body, setBody] = useState<unknown>(null);
 
   useEffect(() => {
     setBody(null);
-    if (provider !== 'claude' && provider !== 'codex') return undefined;
+    if (provider !== 'claude' && provider !== 'codex' && provider !== 'gemini') return undefined;
     let cancelled = false;
-    const url = provider === 'codex' ? '/api/usage/limits?provider=codex' : '/api/usage/limits';
+    const url = provider === 'claude'
+      ? '/api/usage/limits'
+      : `/api/usage/limits?provider=${encodeURIComponent(provider)}`;
     const load = async () => {
       try {
         const response = await authenticatedFetch(url);

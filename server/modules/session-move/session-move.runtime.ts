@@ -4,6 +4,7 @@ import path from 'node:path';
 import { getConnection, projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { relatedSessionIds } from '@/modules/session-links/index.js';
 import { chatRunRegistry } from '@/modules/websocket/index.js';
+import { getGeminiHome } from '@/shared/utils.js';
 
 import { createSessionMoveService } from './session-move.service.js';
 
@@ -41,4 +42,5 @@ export const sessionMoveService = createSessionMoveService({
   grokSessionsRoot: process.env.GROK_HOME?.trim()
     ? path.join(process.env.GROK_HOME.trim(), 'sessions')
     : path.join(os.homedir(), '.grok', 'sessions'),
+  geminiHome: getGeminiHome(),
 });

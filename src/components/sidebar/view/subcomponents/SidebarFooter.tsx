@@ -2,13 +2,14 @@ import React from 'react';
 import { AlertTriangle, Settings } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
+import { APP_NAME } from '../../../../constants/branding';
 import { IS_PLATFORM } from '../../../../constants/config';
 import { cn } from '../../../../lib/utils';
 import AttentionCount from '../../../tools/AttentionCount';
 
 type SidebarFooterProps = {
   restartRequired: boolean;
-  currentVersion: string;
+  currentVersion?: string;
   onShowSettings: () => void;
   /** Счётчик «Канцелярии» — на кнопке «Настройки». */
   attentionCount: number;
@@ -23,7 +24,6 @@ type SidebarFooterProps = {
  */
 export default function SidebarFooter({
   restartRequired,
-  currentVersion,
   onShowSettings,
   attentionCount,
   t,
@@ -68,11 +68,11 @@ export default function SidebarFooter({
         </button>
       </div>
 
-      {/* Desktop version brand line (OSS mode only) */}
+      {/* Desktop brand line (OSS mode only, without version suffix) */}
       {!IS_PLATFORM && (
         <div className="hidden px-3 py-2 text-center md:block">
           <span className="text-[10px] text-muted-foreground/40">
-            Neo3 Agent System v{currentVersion}
+            {APP_NAME}
           </span>
         </div>
       )}

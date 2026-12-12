@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   classifyIdleAck,
+  hasCompletedTurnTail,
   hasSeqGap,
   isStaleIdleAck,
 } from './idleAck.js';
@@ -33,7 +34,7 @@ test('completed_while_disconnected: reconnect before the first live event, known
   assert.equal(hasSeqGap(0, 4), true);
 });
 
-test('orphaned: local run, lastSeq missing → keep the connection-lost warning', () => {
+test('orphaned: local run, lastSeq missing → refresh history before warning', () => {
   const decision = classifyIdleAck({
     locallyProcessing: true,
     knownSeq: 5,
@@ -42,11 +43,11 @@ test('orphaned: local run, lastSeq missing → keep the connection-lost warning'
 
   assert.equal(decision.kind, 'orphaned');
   assert.equal(decision.markIdle, true);
-  assert.equal(decision.refreshHistory, false);
+  assert.equal(decision.refreshHistory, true);
   assert.equal(decision.warnOrphaned, true);
 });
 
-test('orphaned: local run, lastSeq did not grow → keep the warning', () => {
+test('orphaned: local run, lastSeq did not grow → refresh history and allow tail check', () => {
   const missing = classifyIdleAck({
     locallyProcessing: true,
     knownSeq: 5,
@@ -65,6 +66,8 @@ test('orphaned: local run, lastSeq did not grow → keep the warning', () => {
   assert.equal(missing.kind, 'orphaned');
   assert.equal(unchanged.kind, 'orphaned');
   assert.equal(behind.kind, 'orphaned');
+  assert.equal(unchanged.refreshHistory, true);
+  assert.equal(behind.refreshHistory, true);
   assert.equal(unchanged.warnOrphaned, true);
 });
 
@@ -109,4 +112,49 @@ test('refresh_gap: idle locally but the server seq is ahead', () => {
   assert.equal(decision.markIdle, false);
   assert.equal(decision.refreshHistory, true);
   assert.equal(decision.warnOrphaned, false);
+});
+
+test('runChanged: smaller seq on a newer runId refreshes without connection-lost warning', () => {
+  const active = classifyIdleAck({
+    locallyProcessing: true,
+    knownSeq: 420,
+    serverLastSeq: 103,
+    knownRunId: 'run-1',
+    serverRunId: 'run-2',
+  });
+  assert.equal(active.kind, 'completed_while_disconnected');
+  assert.equal(active.markIdle, true);
+  assert.equal(active.refreshHistory, true);
+  assert.equal(active.warnOrphaned, false);
+
+  const idle = classifyIdleAck({
+    locallyProcessing: false,
+    knownSeq: 420,
+    serverLastSeq: 103,
+    knownRunId: 'run-1',
+    serverRunId: 'run-2',
+  });
+  assert.equal(idle.kind, 'refresh_gap');
+  assert.equal(idle.refreshHistory, true);
+  assert.equal(idle.warnOrphaned, false);
+});
+
+test('hasCompletedTurnTail: detects finished assistant reply or error and rejects trailing tool/user rows', () => {
+  assert.equal(hasCompletedTurnTail([
+    { kind: 'text', role: 'user', content: 'Привет' },
+    { kind: 'text', role: 'assistant', content: 'Готово.' },
+    { kind: 'thinking', content: 'trailing thought' },
+  ]), true);
+  assert.equal(hasCompletedTurnTail([
+    { kind: 'text', role: 'user', content: 'Привет' },
+    { kind: 'error', content: 'Ошибка' },
+  ]), true);
+  assert.equal(hasCompletedTurnTail([
+    { kind: 'text', role: 'user', content: 'Привет' },
+    { kind: 'tool_use' },
+  ]), false);
+  assert.equal(hasCompletedTurnTail([
+    { kind: 'text', role: 'user', content: 'Привет' },
+  ]), false);
+  assert.equal(hasCompletedTurnTail([]), false);
 });

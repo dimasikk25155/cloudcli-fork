@@ -13,8 +13,17 @@ export function attachRunDurations(messages: NormalizedMessage[], runs: RunDurat
       ? [{ index, message, hash: answerHash(message.content), time: Date.parse(message.timestamp) }] : []);
   for (const run of runs) {
     if (!Number.isFinite(run.duration_ms) || run.duration_ms < 0) continue;
-    const matches = candidates.filter(({ message, hash, time }) => hash === run.answer_hash
-      && (message.provider === 'grok' || (time >= run.started_at && time <= run.finished_at)));
+    const matches = candidates.filter(({ message, hash, time }) => {
+      if (hash !== run.answer_hash) return false;
+      if (message.provider === 'grok') return true;
+      // Antigravity (`gemini`) transcripts store `created_at` with 1-second
+      // precision (`.000` ms), so a step created in the same second as
+      // `run.started_at` can precede it by up to 999 ms.
+      const startedAt = message.provider === 'gemini'
+        ? Math.floor(run.started_at / 1000) * 1000
+        : run.started_at;
+      return time >= startedAt && time <= run.finished_at;
+    });
     // Grok history clocks are synthetic. Only an unambiguous answer fingerprint
     // is safe; repeated identical replies are deliberately left unlabelled.
     if (matches[0]?.message.provider === 'grok'

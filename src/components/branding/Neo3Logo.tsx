@@ -22,9 +22,9 @@ type Neo3LogoProps = {
 export default function Neo3Logo({ className, animated = false }: Neo3LogoProps) {
   return (
     <span
-      className={cn('relative inline-flex overflow-hidden rounded-full bg-[#070504]', className)}
+      className={cn('relative inline-flex overflow-hidden rounded-full bg-[#090d16]', className)}
       role="img"
-      aria-label="Neo3 Agent System"
+      aria-label="Neo3 AI"
     >
       {animated && (
         <style>{`
@@ -38,7 +38,7 @@ export default function Neo3Logo({ className, animated = false }: Neo3LogoProps)
         `}</style>
       )}
       <img
-        src="/logo-512.png"
+        src="/logo-512.png?v=winter2026"
         alt=""
         className={cn('h-full w-full object-cover', animated && 'neo3-logo-spin')}
         draggable={false}

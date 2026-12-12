@@ -19,17 +19,17 @@ test('[Done] before any base title: base is the static default, never re-read fr
   globals.window = fakeWindow;
   try {
     setPageAttentionCount(2);
-    assert.equal(fakeDocument.title, '(2) Neo3 Agent System');
+    assert.equal(fakeDocument.title, '(2) Neo3 AI');
 
     showCompletionTitleIndicator();
-    assert.equal(fakeDocument.title, '(2) [Done] Neo3 Agent System');
+    assert.equal(fakeDocument.title, '(2) [Done] Neo3 AI');
 
     // A second completion must not stack prefixes from the title it wrote itself.
     showCompletionTitleIndicator();
-    assert.equal(fakeDocument.title, '(2) [Done] Neo3 Agent System');
+    assert.equal(fakeDocument.title, '(2) [Done] Neo3 AI');
 
-    setPageBaseTitle('alpha — Neo3 Agent System');
-    assert.equal(fakeDocument.title, '(2) [Done] alpha — Neo3 Agent System');
+    setPageBaseTitle('alpha — Neo3 AI');
+    assert.equal(fakeDocument.title, '(2) [Done] alpha — Neo3 AI');
   } finally {
     globals.document = previous.document;
     globals.window = previous.window;

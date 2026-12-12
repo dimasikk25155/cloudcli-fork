@@ -52,6 +52,7 @@ import PermissionRequestsBanner from './PermissionRequestsBanner';
 import TokenUsageSummary from './TokenUsageSummary';
 import PromptCacheChip from './PromptCacheChip';
 import EffortControl from './EffortControl';
+import ComposerWinterFrost from './ComposerWinterFrost';
 import UsageLimitsBadge from './UsageLimitsBadge';
 import { queuedHoldLabel } from '../../queued/queuedHoldLabel';
 import QueuedMessageCard from './QueuedMessageCard';
@@ -615,6 +616,7 @@ export default function ChatComposer({
           ].filter(Boolean).join(' ')}
           {...getRootProps()}
         >
+          <ComposerWinterFrost />
           {isDragActive && (
             <div className="absolute inset-0 z-50 flex items-center justify-center rounded-[inherit] border-2 border-dashed border-primary/50 bg-primary/15">
               <div className="rounded-xl border border-border/30 bg-card p-4 shadow-lg">

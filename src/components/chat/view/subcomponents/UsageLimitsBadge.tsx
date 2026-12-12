@@ -9,6 +9,7 @@ import {
 } from '../../../../utils/usageLimits';
 
 import CodexUsageLimitsBadge from './CodexUsageLimitsBadge';
+import GeminiUsageLimitsBadge from './GeminiUsageLimitsBadge';
 import { CHIP_METER, CHIP_METER_ICON } from './composerChips';
 
 const POLL_INTERVAL_MS = 60_000;
@@ -87,6 +88,7 @@ type Props = {
  */
 export default function UsageLimitsBadge({ model, provider }: Props) {
   if (provider === 'codex' || (!provider && /^(gpt-|o\d)/i.test(model ?? ''))) return <CodexUsageLimitsBadge />;
+  if (provider === 'gemini' || (!provider && /^gemini-/i.test(model ?? ''))) return <GeminiUsageLimitsBadge model={model} />;
   return <OtherUsageLimitsBadge model={model} provider={provider} />;
 }
 

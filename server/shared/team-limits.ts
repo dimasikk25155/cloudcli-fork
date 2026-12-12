@@ -21,7 +21,7 @@
  * - `generation`: paid generators allowed — `grok` (Imagine tools of the Grok
  *   CLI; otherwise they are removed from the run) and `kie` (the team-kie MCP,
  *   which also needs the login in team-kie/config.json).
- * - `providers`: engines this user may start (absent = Claude, Codex, Grok).
+ * - `providers`: engines this user may start (absent = Claude, Codex, Grok, Gemini).
  * - `claudeModels`: optional Claude families (opus, sonnet, haiku, fable);
  *   absent = every model. A forbidden one becomes Sonnet.
  * - `rules`: Dima's words, added to the agent's instruction.
@@ -317,7 +317,7 @@ export function providerAllowed(limits: TeamLimits, provider: string): boolean {
 }
 
 export function teamProviderMessage(limits: TeamLimits): string {
-  const names: Record<string, string> = { claude: 'Claude', codex: 'Codex', grok: 'Grok' };
+  const names: Record<string, string> = { claude: 'Claude', codex: 'Codex', grok: 'Grok', gemini: 'Gemini' };
   const list = (limits.providers ?? []).map((name) => names[name] ?? name).join(', ') || 'ни один';
   return `В этом доступе Дима разрешил только: ${list}. Создай новый чат на разрешённом движке.`;
 }

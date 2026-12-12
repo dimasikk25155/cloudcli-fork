@@ -86,6 +86,20 @@ test('history service restores saved duration after reconnect and preserves pagi
   closeConnection();
 });
 
+test('gemini 1-second truncated created_at matches runs started in the same second, not earlier seconds', () => {
+  const startMs = Date.parse('2026-12-12T10:41:20.450Z');
+  const finishMs = Date.parse('2026-12-12T10:41:24.800Z');
+  const messages = [
+    row('prev-sec', Date.parse('2026-12-12T10:41:19.000Z'), 'Готово', { provider: 'gemini' }),
+    row('same-sec', Date.parse('2026-12-12T10:41:20.000Z'), 'Готово', { provider: 'gemini' }),
+  ];
+  const result = attachRunDurations(messages, [timing(startMs, finishMs, 2100)]);
+  assert.deepEqual(
+    result.map((m) => [m.completionDurationMs, m.thinkingDurationMs]),
+    [[undefined, undefined], [finishMs - startMs, 2100]],
+  );
+});
+
 test('a thinking block the adapter did not show (empty text, signature only) is still a thinking moment', async () => {
   const { carriesUnshownThinking } = await import('../services/run-duration.js');
   const claudeLine = { type: 'assistant', message: { content: [{ type: 'thinking', thinking: '', signature: 'sig' }] } };

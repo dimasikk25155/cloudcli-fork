@@ -37,6 +37,10 @@ export type IdleAckInput = {
   knownSeq: number;
   /** Server `chat_subscribed.lastSeq`. Missing/non-numeric = no authority. */
   serverLastSeq?: number | null;
+  /** Run id of the last live event seen by this client, if known. */
+  knownRunId?: string | null;
+  /** Run id reported by `chat_subscribed`, if present. */
+  serverRunId?: string | null;
   /**
    * True when a newer request started after this subscribe was sent.
    * The ack describes the older run and must not complete the new one.
@@ -78,8 +82,9 @@ export function classifyIdleAck(input: IdleAckInput): IdleAckDecision {
   }
 
   const seqGap = hasSeqGap(input.knownSeq, input.serverLastSeq);
+  const runChanged = Boolean(input.serverRunId && input.knownRunId && input.serverRunId !== input.knownRunId);
 
-  if (seqGap) {
+  if (seqGap || runChanged) {
     if (input.locallyProcessing) {
       return {
         kind: 'completed_while_disconnected',
@@ -100,10 +105,36 @@ export function classifyIdleAck(input: IdleAckInput): IdleAckDecision {
     return {
       kind: 'orphaned',
       markIdle: true,
-      refreshHistory: false,
+      refreshHistory: true,
       warnOrphaned: true,
     };
   }
 
   return NOOP;
+}
+
+const TAIL_SKIP_KINDS = new Set(['thinking', 'stream_end', 'complete', 'status']);
+
+/**
+ * Checks whether the transcript's latest turn already ends with a completed
+ * assistant reply or explicit error (e.g. a run evicted from server memory
+ * after 5 minutes).
+ */
+export function hasCompletedTurnTail(
+  messages: readonly { kind: string; role?: string; content?: string }[],
+): boolean {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const row = messages[index];
+    if (TAIL_SKIP_KINDS.has(row.kind)) {
+      continue;
+    }
+    if (row.kind === 'text' && row.role === 'assistant' && Boolean(row.content?.trim())) {
+      return true;
+    }
+    if (row.kind === 'error') {
+      return true;
+    }
+    return false;
+  }
+  return false;
 }

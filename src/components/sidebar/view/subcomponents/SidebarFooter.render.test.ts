@@ -43,9 +43,11 @@ test('на компьютере внизу одна кнопка «Настро�
   assert.equal((render().match(/<button/g) ?? []).length, 1);
 });
 
-test('строка версии и баннер перезапуска на месте', () => {
-  assert.match(render(), /Neo3 Agent System v9\.9\.9/);
-  assert.doesNotMatch(render(), /version\.restartRequired/);
+test('бренд без версии и баннер перезапуска на месте', () => {
+  const html = render();
+  assert.match(html, />Neo3 AI</);
+  assert.doesNotMatch(html, /v9\.9\.9/);
+  assert.doesNotMatch(html, /version\.restartRequired/);
   assert.match(render({ restartRequired: true }), /version\.restartRequired/);
 });
 

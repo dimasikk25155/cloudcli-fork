@@ -106,11 +106,16 @@ export default function BottomBar({
             <input
               ref={inputRef}
               type="search"
+              name="neo3-project-filter"
               inputMode="search"
               enterKeyHint="search"
               autoComplete="off"
               autoCorrect="off"
+              autoCapitalize="off"
               spellCheck={false}
+              data-1p-ignore="true"
+              data-lpignore="true"
+              data-form-type="other"
               value={query}
               onChange={(event) => onQueryChange(event.target.value)}
               onBlur={() => {

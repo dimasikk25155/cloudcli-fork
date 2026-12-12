@@ -9,6 +9,7 @@ import { agentsDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { sessionSynchronizerService } from '@/modules/providers/services/session-synchronizer.service.js';
 import { broadcastProjectEvent } from '@/modules/websocket/index.js';
 import type { LLMProvider } from '@/shared/types.js';
+import { getGeminiHome } from '@/shared/utils.js';
 import { generateDisplayName } from '@/modules/projects/index.js';
 import { linksOfRow } from '@/modules/session-links/index.js';
 
@@ -42,6 +43,14 @@ const PROVIDER_WATCH_PATHS: Array<{ provider: LLMProvider; rootPath: string }> =
     rootPath: process.env.GROK_HOME?.trim()
       ? path.join(process.env.GROK_HOME.trim(), 'sessions')
       : path.join(os.homedir(), '.grok', 'sessions'),
+  },
+  {
+    provider: 'gemini',
+    rootPath: path.join(getGeminiHome(), 'antigravity-cli', 'brain'),
+  },
+  {
+    provider: 'gemini',
+    rootPath: path.join(getGeminiHome(), 'antigravity', 'brain'),
   },
 ];
 
@@ -95,6 +104,10 @@ function isWatcherTargetFile(provider: LLMProvider, filePath: string): boolean {
     // Only the conversation file indexes a session — updates.jsonl,
     // events.jsonl and rewind_points.jsonl are internal churn.
     return path.basename(filePath) === 'chat_history.jsonl';
+  }
+
+  if (provider === 'gemini') {
+    return filePath.endsWith(path.join('.system_generated', 'logs', 'transcript.jsonl'));
   }
 
   return filePath.endsWith('.jsonl');

@@ -11,11 +11,11 @@ import type { PendingPermissionRequest } from '../types/types';
 import type { ProjectSession, LLMProvider } from '../../../types/app';
 import { CHAT_ROW_KINDS } from '../../../stores/useSessionStore';
 import type { SessionStore, NormalizedMessage } from '../../../stores/useSessionStore';
-import { classifyIdleAck, CONNECTION_LOST_MESSAGE } from '../utils/idleAck';
+import { classifyIdleAck, CONNECTION_LOST_MESSAGE, hasCompletedTurnTail } from '../utils/idleAck';
 import { activityPatchForPhase, killedBackgroundLine, parseRunPhaseFrame, phaseTranslate } from '../utils/runPhase';
 import { resetSessionSteps, stepsFor } from '../utils/stepTimer';
 import { backgroundTasksStore } from '../view/subcomponents/BackgroundTasksStore';
-import { shouldHandleSubscribedAck, type StreamBuffers } from '../utils/streamBuffers';
+import { routeStreamFrame, shouldHandleSubscribedAck, type StreamBuffers } from '../utils/streamBuffers';
 
 const isActionablePermissionRequest = (request: { toolName?: unknown } | null | undefined): boolean => {
   return request?.toolName !== 'ExitPlanMode' && request?.toolName !== 'exit_plan_mode';
@@ -49,6 +49,8 @@ interface UseChatRealtimeHandlersArgs {
    * frame; read wherever a `chat.subscribe` is sent (session open, reconnect).
    */
   lastSeqRef: MutableRefObject<Map<string, number>>;
+  /** Run id of the last live event per session; shared with `chat.subscribe`. */
+  lastRunIdRef?: MutableRefObject<Map<string, string>>;
   /** When each session's `chat.subscribe` was last sent; guards stale idle acks. */
   statusCheckSentAtRef: MutableRefObject<Map<string, number>>;
   onSessionProcessing?: MarkSessionProcessing;
@@ -82,6 +84,7 @@ export function useChatRealtimeHandlers({
   streamBuffers,
   isEmbedded = false,
   lastSeqRef,
+  lastRunIdRef: sharedLastRunIdRef,
   statusCheckSentAtRef,
   onSessionProcessing: markProcessing,
   onSessionIdle: markIdle,
@@ -101,6 +104,9 @@ export function useChatRealtimeHandlers({
   // listener so back-to-back permission events can dedupe and re-arm the
   // notification sound before React finishes a rerender.
   const pendingPermissionRequestsRef = useRef(pendingPermissionRequests);
+  const fallbackLastRunIdRef = useRef(new Map<string, string>());
+  const lastRunIdRef = sharedLastRunIdRef ?? fallbackLastRunIdRef;
+  const liveActivityGenRef = useRef(new Map<string, number>());
 
   useEffect(() => {
     pendingPermissionRequestsRef.current = pendingPermissionRequests;
@@ -125,9 +131,19 @@ export function useChatRealtimeHandlers({
 
       // Record replay progress for every sequenced live event.
       if (sid && typeof msg.seq === 'number') {
-        const known = lastSeqRef.current.get(sid) ?? 0;
-        if (msg.seq > known) {
+        liveActivityGenRef.current.set(sid, (liveActivityGenRef.current.get(sid) ?? 0) + 1);
+        const msgRunId = typeof msg.runId === 'string' && msg.runId ? msg.runId : null;
+        const knownRunId = lastRunIdRef.current.get(sid) ?? null;
+        if (msgRunId && msgRunId !== knownRunId) {
+          lastRunIdRef.current.set(sid, msgRunId);
           lastSeqRef.current.set(sid, msg.seq);
+        } else if (msg.seq === 1) {
+          lastSeqRef.current.set(sid, 1);
+        } else {
+          const known = lastSeqRef.current.get(sid) ?? 0;
+          if (msg.seq > known) {
+            lastSeqRef.current.set(sid, msg.seq);
+          }
         }
       }
 
@@ -142,14 +158,22 @@ export function useChatRealtimeHandlers({
           // page hears every ack: act only on the subscribes this one sent.
           if (!sid || !shouldHandleSubscribedAck(statusCheckSentAtRef.current, sid)) return;
 
+          const serverRunId = typeof msg.runId === 'string' && msg.runId ? msg.runId : null;
           if (msg.isProcessing) {
+            if (serverRunId && serverRunId !== lastRunIdRef.current.get(sid)) {
+              lastRunIdRef.current.set(sid, serverRunId);
+              lastSeqRef.current.set(sid, 0);
+            }
             onSessionProcessing?.(sid);
           } else {
             resetSessionSteps(sid);
             // Idle ack: the server lastSeq is authoritative for a run that
             // finished while this socket was down. Classify before warning —
-            // a seq gap means "refresh the tail", not "connection died".
+            // a seq gap or changed runId means "refresh the tail", and even on
+            // an apparent orphan (e.g. run evicted after 5 min) refresh
+            // history first before surfacing a connection-lost warning.
             const knownSeq = lastSeqRef.current.get(sid) ?? 0;
+            const knownRunId = lastRunIdRef.current.get(sid) ?? null;
             const serverLastSeq = typeof msg.lastSeq === 'number' ? msg.lastSeq : null;
             const idleResult = onSessionIdle?.(sid, {
               ifStartedBefore: statusCheckSentAtRef.current.get(sid),
@@ -159,17 +183,35 @@ export function useChatRealtimeHandlers({
               ackIsStale: idleResult === 'stale',
               knownSeq,
               serverLastSeq,
+              knownRunId,
+              serverRunId,
             });
-
-            if (decision.refreshHistory && serverLastSeq !== null) {
-              lastSeqRef.current.set(sid, serverLastSeq);
-              // A failed REST refresh must not resurrect the false
-              // connection-lost warning: the next reconnect or page reload
-              // can pick the transcript up again.
-              void sessionStore.refreshFromServer(sid);
+            if (serverRunId) {
+              lastRunIdRef.current.set(sid, serverRunId);
             }
 
-            if (decision.warnOrphaned) {
+            if (decision.refreshHistory) {
+              if (serverLastSeq !== null) {
+                lastSeqRef.current.set(sid, serverLastSeq);
+              }
+              // Refresh persisted history before deciding whether a run died:
+              // runs completed >5 min ago are evicted from server memory so
+              // serverLastSeq=0 even when the full answer is already on disk.
+              const ackGen = liveActivityGenRef.current.get(sid) ?? 0;
+              void sessionStore.refreshFromServer(sid).then((slot) => {
+                const stillIdle = (liveActivityGenRef.current.get(sid) ?? 0) === ackGen;
+                if (stillIdle && decision.warnOrphaned && !(slot && hasCompletedTurnTail(slot.merged))) {
+                  sessionStore.appendRealtime(sid, {
+                    id: `run_orphaned_${Date.now()}`,
+                    sessionId: sid,
+                    timestamp: new Date().toISOString(),
+                    provider,
+                    kind: 'error',
+                    content: CONNECTION_LOST_MESSAGE,
+                  } as NormalizedMessage);
+                }
+              });
+            } else if (decision.warnOrphaned) {
               sessionStore.appendRealtime(sid, {
                 id: `run_orphaned_${Date.now()}`,
                 sessionId: sid,
@@ -271,33 +313,8 @@ export function useChatRealtimeHandlers({
       /*  Provider NormalizedMessage handling                            */
       /* -------------------------------------------------------------- */
 
-      // --- Streaming: buffer for performance ---
-      if (msg.kind === 'stream_delta') {
-        const text = (msg.content as string) || '';
-        if (!text) return;
-        if (sid) {
-          // The frame's own (server) time: a tab opened mid-answer replays these
-          // frames, and the bubble must not be stamped with the moment it opened.
-          streamBuffers.append(sid, text, (sessionId, textSoFar, startedAt) => {
-            sessionStore.updateStreaming(sessionId, textSoFar, provider, startedAt);
-          }, typeof msg.timestamp === 'string' ? msg.timestamp : undefined);
-        }
-        // Also route to store for non-active sessions
-        if (sid && sid !== activeViewSessionId) {
-          sessionStore.appendRealtime(sid, msg as unknown as NormalizedMessage);
-        }
-        return;
-      }
-
-      if (msg.kind === 'stream_end') {
-        if (sid) {
-          const startedAt = streamBuffers.startedAt(sid);
-          const streamed = streamBuffers.take(sid);
-          if (streamed) {
-            sessionStore.updateStreaming(sid, streamed, provider, startedAt);
-          }
-          sessionStore.finalizeStreaming(sid);
-        }
+      // --- Streaming: buffer for performance (active and background sessions alike) ---
+      if (routeStreamFrame(msg, sid, provider, streamBuffers, sessionStore)) {
         return;
       }
 
@@ -313,7 +330,8 @@ export function useChatRealtimeHandlers({
           const streamStartedAt = sid ? streamBuffers.startedAt(sid) : undefined;
           const streamed = sid ? streamBuffers.take(sid) : '';
           if (sid && streamed) {
-            sessionStore.updateStreaming(sid, streamed, provider, streamStartedAt);
+            const streamProvider = (typeof msg.provider === 'string' && msg.provider ? msg.provider : provider) as LLMProvider;
+            sessionStore.updateStreaming(sid, streamed, streamProvider, streamStartedAt);
             sessionStore.finalizeStreaming(sid);
           }
           // «Думал N с · ответ за N с» right as the turn ends, not after a re-read.
@@ -382,8 +400,24 @@ export function useChatRealtimeHandlers({
           // The session id is stable for the whole conversation (allocated
           // before the first send), so the only follow-up is syncing the
           // viewed conversation with the now-persisted transcript.
+          if (sid && (sid === activeViewSessionId || sessionStore.has(sid))) {
+            const completedGen = liveActivityGenRef.current.get(sid) ?? 0;
+            void sessionStore.refreshFromServer(sid).then((slot) => {
+              // If JSONL flush lagged slightly behind `complete`, live tools/plan
+              // could still sit in realtimeMessages; re-sync once after 600 ms
+              // only if no newer live activity has arrived for this session.
+              if (slot && slot.realtimeMessages.length > 0) {
+                window.setTimeout(() => {
+                  const stillIdle = (liveActivityGenRef.current.get(sid) ?? 0) === completedGen;
+                  const currentRealtimeLen = sessionStore.getSessionSlot(sid)?.realtimeMessages.length ?? 0;
+                  if (stillIdle && currentRealtimeLen > 0) {
+                    void sessionStore.refreshFromServer(sid);
+                  }
+                }, 600);
+              }
+            });
+          }
           if (sid && sid === activeViewSessionId) {
-            void sessionStore.refreshFromServer(sid);
             // Grok's composer chip reads the disk snapshot, not the stream.
             // Wait a beat so turn_completed lands in updates.jsonl first.
             window.setTimeout(() => {
@@ -517,6 +551,7 @@ export function useChatRealtimeHandlers({
     streamBuffers,
     isEmbedded,
     lastSeqRef,
+    lastRunIdRef,
     statusCheckSentAtRef,
     markProcessing,
     markIdle,

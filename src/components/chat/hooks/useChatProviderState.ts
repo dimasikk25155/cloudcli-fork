@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { authenticatedFetch } from '../../../utils/api';
-import { SELECTABLE_PROVIDERS, isSelectableProvider } from '../../../utils/providerSelectionPolicy';
+import { SELECTABLE_PROVIDERS, canonicalGeminiModel, geminiEffortFromLegacyModel, isSelectableProvider } from '../../../utils/providerSelectionPolicy';
 import { WORK_MODES } from '../types/types';
 import type { PendingPermissionRequest, PermissionMode, WorkMode } from '../types/types';
 import type {
@@ -38,7 +38,7 @@ const FALLBACK_DEFAULT_MODEL: Record<LLMProvider, string> = {
   codex: 'gpt-6-sol',
   opencode: 'anthropic/claude-sonnet-4-5',
   kimi: 'kimi-code/k3',
-  gemini: 'gemini-2.5-pro',
+  gemini: 'gemini-4-hydrogen',
   // 22.09.2026: real model ids with an effort chip, like Anthropic/OpenAI.
   // The old `grok-mode-*` presets still resolve server-side (hidden entries),
   // but a new chat must not start on one — see LEGACY_GROK_MODEL_IDS.
@@ -62,6 +62,7 @@ const migrateStoredModel = (targetProvider: LLMProvider, model: string | null): 
   if (targetProvider === 'grok' && model && LEGACY_GROK_MODEL_IDS[model]) {
     return LEGACY_GROK_MODEL_IDS[model];
   }
+  if (targetProvider === 'gemini') return canonicalGeminiModel(model);
   return model;
 };
 
@@ -108,9 +109,8 @@ const FALLBACK_PERMISSION_MODES: Record<LLMProvider, PermissionMode[]> = {
   opencode: ['default', 'bypassPermissions', 'plan'],
   // Headless `kimi -p` is always fully autonomous; there is no mode to pick.
   kimi: ['default'],
-  // Gemini's own interactive `default` prompts for approval, which would
-  // stall a headless run — the runner maps this onto `--approval-mode
-  // auto_edit`. See resolveGeminiApprovalMode in server/gemini-cli.js.
+  // Headless agy cannot ask. `default` is `--mode accept-edits`.
+  // See resolveAgyPermissionArgs in server/gemini-cli.js.
   gemini: ['default', 'bypassPermissions', 'plan'],
   // Grok maps `default` onto `--permission-mode auto` (the only non-bypass
   // mode that finishes headless) and keeps `plan` read-only.
@@ -200,10 +200,17 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
   // Explicit chat choices stay separate from model-bound new-chat defaults.
   const [providerEfforts, setProviderEfforts] = useState<Record<string, string>>({});
   const [newChatDefaults, setNewChatDefaults] = useState<Partial<Record<LLMProvider, ModelEffortChoice>>>(() => (
-    Object.fromEntries(PROVIDERS.map(p => [p, {
-      model: localStorage.getItem(`${p}-model`) || FALLBACK_DEFAULT_MODEL[p],
-      effort: localStorage.getItem(`${p}-effort`) || DEFAULT_EFFORT_VALUE,
-    }]))
+    Object.fromEntries(PROVIDERS.map(p => {
+      const stored = localStorage.getItem(`${p}-model`);
+      const storedEffort = localStorage.getItem(`${p}-effort`);
+      const legacyEffort = p === 'gemini' ? geminiEffortFromLegacyModel(stored) : null;
+      return [p, {
+        model: migrateStoredModel(p, stored) || FALLBACK_DEFAULT_MODEL[p],
+        effort: storedEffort && storedEffort !== DEFAULT_EFFORT_VALUE
+          ? storedEffort
+          : (legacyEffort || storedEffort || DEFAULT_EFFORT_VALUE),
+      }];
+    }))
   ));
   const effortKey = useCallback((targetProvider: LLMProvider, model: string, sessionId = selectedSession?.id) => (
     `model-effort:${JSON.stringify([sessionId || 'draft', targetProvider, model])}`
@@ -216,7 +223,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
     return localStorage.getItem('kimi-model') || FALLBACK_DEFAULT_MODEL.kimi;
   });
   const [geminiModelState, setGeminiModel] = useState<string>(() => {
-    return localStorage.getItem('gemini-model') || FALLBACK_DEFAULT_MODEL.gemini;
+    return migrateStoredModel('gemini', localStorage.getItem('gemini-model')) || FALLBACK_DEFAULT_MODEL.gemini;
   });
   const [grokModelState, setGrokModel] = useState<string>(() => {
     return migrateStoredModel('grok', localStorage.getItem('grok-model')) || FALLBACK_DEFAULT_MODEL.grok;
@@ -398,13 +405,20 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
 
   useEffect(() => {
     const refresh = () => {
-      setNewChatDefaults(Object.fromEntries(PROVIDERS.map(p => [p, {
-        model: localStorage.getItem(`${p}-model`) || FALLBACK_DEFAULT_MODEL[p],
-        effort: localStorage.getItem(`${p}-effort`) || DEFAULT_EFFORT_VALUE,
-      }])));
+      setNewChatDefaults(Object.fromEntries(PROVIDERS.map(p => {
+        const stored = localStorage.getItem(`${p}-model`);
+        const storedEffort = localStorage.getItem(`${p}-effort`);
+        const legacyEffort = p === 'gemini' ? geminiEffortFromLegacyModel(stored) : null;
+        return [p, {
+          model: migrateStoredModel(p, stored) || FALLBACK_DEFAULT_MODEL[p],
+          effort: storedEffort && storedEffort !== DEFAULT_EFFORT_VALUE
+            ? storedEffort
+            : (legacyEffort || storedEffort || DEFAULT_EFFORT_VALUE),
+        }];
+      })));
       if (!selectedSessionIdRef.current && !draftModelPickedRef.current) {
         for (const p of PROVIDERS) {
-          const model = localStorage.getItem(`${p}-model`);
+          const model = migrateStoredModel(p, localStorage.getItem(`${p}-model`));
           if (model) setActiveProviderModel(p, model);
         }
       }
@@ -706,11 +720,13 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
     const sessionEffort = localOverride?.effort
       ?? (typeof selectedSession?.effort === 'string' && selectedSession.effort ? selectedSession.effort : null);
 
-    const nextModel = sessionModel
+    const rawModel = sessionModel
       ?? localStorage.getItem(`${provider}-model`)
       ?? FALLBACK_DEFAULT_MODEL[provider];
+    const nextModel = migrateStoredModel(provider, rawModel) || FALLBACK_DEFAULT_MODEL[provider];
     const key = effortKey(provider, nextModel);
-    const nextEffort = localStorage.getItem(key) ?? sessionEffort ?? DEFAULT_EFFORT_VALUE;
+    const legacyEffort = provider === 'gemini' ? geminiEffortFromLegacyModel(rawModel) : null;
+    const nextEffort = localStorage.getItem(key) ?? sessionEffort ?? legacyEffort ?? DEFAULT_EFFORT_VALUE;
     if (!selectedSession?.id && draftModelPickedRef.current) return;
 
     applyProviderModel(provider, nextModel, providerModelSetters);

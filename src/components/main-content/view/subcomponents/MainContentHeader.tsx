@@ -11,6 +11,7 @@ import { displayChatTitle } from '../../../../../shared/relay-rules';
 import { useModEnabled } from '../../../../hooks/useModEnabled';
 import MainContentTabSwitcher from './MainContentTabSwitcher';
 import MainContentTitle from './MainContentTitle';
+import NewYearHeaderGarland from '../../../branding/NewYearHeaderGarland';
 
 export default function MainContentHeader({
   activeTab,
@@ -129,6 +130,7 @@ export default function MainContentHeader({
           )}
         </div>
       </div>
+      <NewYearHeaderGarland />
     </div>
   );
 }

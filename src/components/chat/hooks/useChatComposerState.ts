@@ -9,6 +9,7 @@ import type {
   FormEvent,
   KeyboardEvent,
   MouseEvent,
+  MutableRefObject,
   SetStateAction,
   TouchEvent,
 } from 'react';
@@ -31,6 +32,7 @@ import { grantClaudeToolPermission } from '../utils/chatPermissions';
 import { toWirePermissionMode } from '../utils/autoPlanMode';
 import type { QueuedHoldReason } from '../../../../shared/queued-message';
 import { safeLocalStorage, type QueuedSendOptions } from '../utils/chatStorage';
+import { applyOpenCodeVoiceCommand } from '../utils/openCodeModelMenu';
 import { useServerQueuedMessage } from '../queued/useServerQueuedMessage';
 import type {
   ChatMessage,
@@ -107,6 +109,8 @@ interface UseChatComposerStateArgs {
    */
   onQueueConsumed?: () => void;
   tokenBudget: Record<string, unknown> | null;
+  lastSeqRef?: MutableRefObject<Map<string, number>>;
+  lastRunIdRef?: MutableRefObject<Map<string, string>>;
   sendMessage: (message: unknown) => void;
   sendByCtrlEnter?: boolean;
   /**
@@ -317,6 +321,8 @@ export function useChatComposerState({
   canAbortSession,
   onQueueConsumed,
   tokenBudget,
+  lastSeqRef,
+  lastRunIdRef,
   sendMessage,
   sendByCtrlEnter,
   sendByDoubleEnter,
@@ -1292,6 +1298,8 @@ export function useChatComposerState({
       // One message shape for every provider. The backend resolves the
       // provider, project path, and provider-native resume id from the
       // session row; `options` only carries composer-level preferences.
+      lastSeqRef?.current.set(targetSessionId, 0);
+      lastRunIdRef?.current.delete(targetSessionId);
       sendMessage({
         type: 'chat.send',
         sessionId: targetSessionId,
@@ -1341,6 +1349,8 @@ export function useChatComposerState({
       scrollToBottom,
       selectedProject,
       draftKey,
+      lastSeqRef,
+      lastRunIdRef,
       sendMessage,
       sessionKey,
       addMessage,
@@ -1375,6 +1385,10 @@ export function useChatComposerState({
   // user tapped "stop and send", is submitted straight away. Mirror the value into
   // inputValueRef synchronously so handleSubmit reads the new text, not the stale state.
   const handleVoiceTranscript = useCallback((text: string, send?: boolean) => {
+    // «покажи опенкод» / «скрой опенкод» flips the model menu and is not a chat message.
+    if (applyOpenCodeVoiceCommand(text)) {
+      return;
+    }
     const base = inputValueRef.current.trim();
     const next = base ? `${base} ${text}` : text;
     setInput(next);
@@ -1827,6 +1841,8 @@ export function useChatComposerState({
       canInterrupt: true,
     });
 
+    lastSeqRef?.current.set(pending.sessionId, 0);
+    lastRunIdRef?.current.delete(pending.sessionId);
     sendMessage({
       type: 'chat.send',
       sessionId: pending.sessionId,
@@ -1836,7 +1852,7 @@ export function useChatComposerState({
         images: pending.images,
       },
     });
-  }, [isLoading, onSessionProcessing, sendMessage]);
+  }, [isLoading, lastRunIdRef, lastSeqRef, onSessionProcessing, sendMessage]);
 
   const handleGrantToolPermission = useCallback(
     (suggestion: { entry: string; toolName: string }) => {

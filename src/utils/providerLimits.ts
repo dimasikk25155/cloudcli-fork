@@ -28,6 +28,7 @@ export type ProviderLimitsRaw = {
   tokenUsage?: Record<string, unknown> | null;
   contextWindow?: number | null;
   limits?: unknown;
+  model?: string | null;
 };
 
 const FIVE_HOURS_MIN = 300;
@@ -66,6 +67,16 @@ function codexWindows(limits: unknown): ProviderLimitWindow[] {
   return windows.map((raw) => readWindow(windowLabel(count(record(raw)?.windowMinutes)), raw));
 }
 
+function geminiWindows(limits: unknown, model?: string | null): ProviderLimitWindow[] {
+  const gemini = record(record(limits)?.gemini);
+  const pools = record(gemini?.pools);
+  const isThirdParty = typeof model === 'string' && /^(claude-|gpt-|o\d)/i.test(model.trim());
+  const pool = (isThirdParty ? record(pools?.thirdParty) : record(pools?.gemini))
+    ?? record(pools?.gemini)
+    ?? gemini;
+  return [readWindow('5 часов', pool?.fiveHour), readWindow('Неделя', pool?.sevenDay)];
+}
+
 export function normalizeProviderLimits(provider: string | null | undefined, raw: ProviderLimitsRaw): ProviderLimits {
   const used = count(raw.tokenUsage?.used);
   const window = count(raw.contextWindow);
@@ -73,5 +84,6 @@ export function normalizeProviderLimits(provider: string | null | undefined, raw
   const context = { usedPct, used, window };
   if (provider === 'claude') return { context, windows: claudeWindows(raw.limits), known: true };
   if (provider === 'codex') return { context, windows: codexWindows(raw.limits), known: true };
+  if (provider === 'gemini') return { context, windows: geminiWindows(raw.limits, raw.model), known: true };
   return { context, windows: [], known: false };
 }

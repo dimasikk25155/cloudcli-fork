@@ -128,7 +128,7 @@
     "planner": "Planner"
   },
   "mainContent": {
-    "loading": "Loading Neo3 Agent System",
+    "loading": "Loading Neo3 AI",
     "settingUpWorkspace": "Setting up your workspace...",
     "chooseProject": "Choose Your Project",
     "selectProjectDescription": "Tap a project icon, like on a phone. Sessions open as a tree on the left.",

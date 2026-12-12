@@ -7,8 +7,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ThemePicker from './ThemePicker.js';
 
 // Порядок и названия — из спецификации («Темы: что было и что стало»), не из кода.
-const EXPECTED_ORDER = ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight'];
-const EXPECTED_LABELS = ['Оранжевая', 'Графит', 'Био', 'Неон', 'Бирюзовая', 'Светлая Claude'];
+const EXPECTED_ORDER = ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight', 'newyear'];
+const EXPECTED_LABELS = ['Оранжевая', 'Графит', 'Био', 'Неон', 'Бирюзовая', 'Светлая Claude', 'Новогодняя'];
 const EXPECTED_VARIANTS = ['Голубой', 'Розовый', 'Мятный', 'Синий', 'Зелёный', 'Сиреневый', 'Янтарный', 'Лаймовый'];
 
 const render = (theme: string, neonVariant = 'city') =>
@@ -23,7 +23,7 @@ const render = (theme: string, neonVariant = 'city') =>
 
 const themeCards = (html: string) => [...html.matchAll(/<button[^>]*data-theme-card="([^"]+)"[^>]*>/g)];
 
-test('шесть карточек в порядке реестра, у каждой название', () => {
+test('семь карточек в порядке реестра, у каждой название', () => {
   const html = render('ember');
   assert.deepEqual(themeCards(html).map((match) => match[1]), EXPECTED_ORDER);
   for (const label of EXPECTED_LABELS) {
@@ -36,7 +36,7 @@ test('выбрана одна карточка: aria-pressed только у н�
   const pressed = cards.filter((tag) => tag.includes('aria-pressed="true"'));
   assert.equal(pressed.length, 1);
   assert.match(pressed[0], /data-theme-card="bio"/);
-  assert.equal(cards.filter((tag) => tag.includes('aria-pressed="false"')).length, 5);
+  assert.equal(cards.filter((tag) => tag.includes('aria-pressed="false"')).length, 6);
 });
 
 test('карточка живёт своей темой и показывает её же стекло, а не нарисованные цвета', () => {

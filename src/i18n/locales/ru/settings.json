@@ -489,7 +489,7 @@
         "description": "AI-ассистент Moonshot Kimi"
       },
       "gemini": {
-        "description": "AI-ассистент Google Gemini"
+        "description": "Google Antigravity, модель Gemini 4"
       },
       "grok": {
         "description": "Кодовый агент Grok Build от xAI"

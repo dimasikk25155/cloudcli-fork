@@ -8,7 +8,7 @@ import { getKimiUsage } from '../shared/kimi-usage.js';
 import { getSessionUsageHistory } from '../shared/session-usage.js';
 import { getProjectStats } from '../shared/project-stats.js';
 import { projectsDb, userProjectAccessDb } from '../modules/database/index.js';
-import { getCodexUsage } from '../modules/providers/index.js';
+import { getCodexUsage, getGeminiUsage } from '../modules/providers/index.js';
 
 const router = express.Router();
 
@@ -29,6 +29,10 @@ router.get('/limits', async (req, res) => {
   try {
     if (req.query.provider === 'codex') {
       return res.json({ ok: true, codex: await getCodexUsage() });
+    }
+    if (req.query.provider === 'gemini') {
+      const force = req.query.refresh === '1';
+      return res.json({ ok: true, gemini: await getGeminiUsage({ force }) });
     }
     const [usage, kimi] = await Promise.all([getClaudeUsage(), getKimiUsage()]);
     const threshold = resolveUsageGuardThreshold();

@@ -731,3 +731,71 @@ test('a message the SERVER sent from its queue (local_queue_*) and the same text
   assert.equal(merged.filter((row) => row.role === 'user').length, 1);
   assert.equal(merged.some((row) => row.id === 'local_queue_abc123'), false);
 });
+
+test('Gemini live tool_use/exit_plan_mode/tool_result/thinking with mismatched toolIds are pruned after disk refresh', () => {
+  const diskUser = msg({ id: 'agy_hist_s_0_user', provider: 'gemini', kind: 'text', role: 'user', content: 'Сделай план и поправь' });
+  const diskThinking = msg({ id: 'agy_hist_s_1_thinking', provider: 'gemini', kind: 'thinking', content: 'Читаю код' });
+  const diskToolRead = msg({ id: 'agy_hist_s_1_tool_0', provider: 'gemini', kind: 'tool_use', toolName: 'read_file', toolId: 'agy_tool_conv_1_0', toolResult: { content: 'ok', isError: false } });
+  const diskToolPlan = msg({ id: 'agy_hist_s_2_tool_0', provider: 'gemini', kind: 'tool_use', toolName: 'exit_plan_mode', toolId: 'agy_tool_conv_2_0', toolResult: { content: 'approved', isError: false } });
+  const diskToolEdit = msg({ id: 'agy_hist_s_3_tool_0', provider: 'gemini', kind: 'tool_use', toolName: 'edit_file', toolId: 'agy_tool_conv_3_0', toolResult: { content: 'edited', isError: false } });
+  const diskAnswer = msg({ id: 'agy_hist_s_4_assistant', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Готово — всё обновлено и проверено тестами.' });
+
+  const liveUser = msg({ id: 'local_1', provider: 'gemini', kind: 'text', role: 'user', content: 'Сделай план и поправь' });
+  const liveThinking = msg({ id: 'agy_thinking_conv_1', provider: 'gemini', kind: 'thinking', content: 'Читаю код' });
+  const liveReadUse = msg({ id: 'agy_tool_conv_6_call', provider: 'gemini', kind: 'tool_use', toolName: 'read_file', toolId: 'agy_tool_conv_6' });
+  const liveReadRes = msg({ id: 'agy_tool_conv_6_result', provider: 'gemini', kind: 'tool_result', toolId: 'agy_tool_conv_6', content: 'ok' });
+  const livePlanUse = msg({ id: 'agy_tool_conv_80_call', provider: 'gemini', kind: 'tool_use', toolName: 'exit_plan_mode', toolId: 'agy_tool_conv_80' });
+  const livePlanRes = msg({ id: 'agy_tool_conv_80_result', provider: 'gemini', kind: 'tool_result', toolId: 'agy_tool_conv_80', content: 'approved' });
+  const liveEditUse = msg({ id: 'agy_tool_conv_90_call', provider: 'gemini', kind: 'tool_use', toolName: 'edit_file', toolId: 'agy_tool_conv_90' });
+  const liveEditRes = msg({ id: 'agy_tool_conv_90_result', provider: 'gemini', kind: 'tool_result', toolId: 'agy_tool_conv_90', content: 'edited' });
+  const liveAnswer = msg({ id: 'live_text_1', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Готово — всё обновлено и проверено тестами.' });
+
+  const server = [diskUser, diskThinking, diskToolRead, diskToolPlan, diskToolEdit, diskAnswer];
+  const realtime = [liveUser, liveThinking, liveReadUse, liveReadRes, livePlanUse, livePlanRes, liveEditUse, liveEditRes, liveAnswer];
+
+  assert.deepEqual(pruneRealtimeSupersededByServer(server, realtime), []);
+  const merged = computeMerged(server, pruneRealtimeSupersededByServer(server, realtime));
+  assert.equal(merged.at(-1)?.id, 'agy_hist_s_4_assistant');
+});
+
+test('Gemini live tools/plan without live final text are pruned once disk has the turn with matching tools and answer', () => {
+  const diskUser = msg({ id: 'agy_hist_s_0_user', provider: 'gemini', kind: 'text', role: 'user', content: 'Сделай' });
+  const diskPlan = msg({ id: 'agy_hist_s_2_tool_0', provider: 'gemini', kind: 'tool_use', toolName: 'exit_plan_mode', toolId: 'agy_tool_conv_2_0' });
+  const diskAnswer = msg({ id: 'agy_hist_s_4_assistant', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Готово.' });
+
+  const livePlan = msg({ id: 'agy_tool_conv_80_call', provider: 'gemini', kind: 'tool_use', toolName: 'exit_plan_mode', toolId: 'agy_tool_conv_80' });
+  const livePlanRes = msg({ id: 'agy_tool_conv_80_result', provider: 'gemini', kind: 'tool_result', toolId: 'agy_tool_conv_80', content: 'approved' });
+
+  const leftover = pruneRealtimeSupersededByServer([diskUser, diskPlan, diskAnswer], [livePlan, livePlanRes]);
+  assert.deepEqual(leftover, []);
+});
+
+test('mid-turn refresh: disk has 2 read_files, live has 4 read_files → only 2 newer live tools remain', () => {
+  const diskUser = msg({ id: 'srv-u', provider: 'gemini', kind: 'text', role: 'user', content: 'Проверь' });
+  const diskR1 = msg({ id: 'srv-r1', provider: 'gemini', kind: 'tool_use', toolName: 'read_file', toolId: 'disk-1' });
+  const diskR2 = msg({ id: 'srv-r2', provider: 'gemini', kind: 'tool_use', toolName: 'read_file', toolId: 'disk-2' });
+
+  const liveR1 = msg({ id: 'live-r1', provider: 'gemini', kind: 'tool_use', toolName: 'read_file', toolId: 'live-1' });
+  const liveR1Res = msg({ id: 'live-r1-res', provider: 'gemini', kind: 'tool_result', toolId: 'live-1', content: '1' });
+  const liveR2 = msg({ id: 'live-r2', provider: 'gemini', kind: 'tool_use', toolName: 'read_file', toolId: 'live-2' });
+  const liveR2Res = msg({ id: 'live-r2-res', provider: 'gemini', kind: 'tool_result', toolId: 'live-2', content: '2' });
+  const liveR3 = msg({ id: 'live-r3', provider: 'gemini', kind: 'tool_use', toolName: 'read_file', toolId: 'live-3' });
+  const liveR4 = msg({ id: 'live-r4', provider: 'gemini', kind: 'tool_use', toolName: 'read_file', toolId: 'live-4' });
+
+  const leftover = pruneRealtimeSupersededByServer(
+    [diskUser, diskR1, diskR2],
+    [liveR1, liveR1Res, liveR2, liveR2Res, liveR3, liveR4],
+  );
+  assert.deepEqual(leftover.map((row) => row.id), ['live-r3', 'live-r4']);
+});
+
+test('Turn 2 live tools are not pruned by Turn 1 disk tools', () => {
+  const diskUser1 = msg({ id: 'srv-u1', provider: 'gemini', kind: 'text', role: 'user', content: 'Первый' });
+  const diskTool1 = msg({ id: 'srv-t1', provider: 'gemini', kind: 'tool_use', toolName: 'read_file', toolId: 'disk-t1' });
+  const diskAnswer1 = msg({ id: 'srv-a1', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Ответ 1' });
+  const diskUser2 = msg({ id: 'srv-u2', provider: 'gemini', kind: 'text', role: 'user', content: 'Второй' });
+
+  const liveTool2 = msg({ id: 'live-t2', provider: 'gemini', kind: 'tool_use', toolName: 'read_file', toolId: 'live-t2' });
+  const leftover = pruneRealtimeSupersededByServer([diskUser1, diskTool1, diskAnswer1, diskUser2], [liveTool2]);
+  assert.deepEqual(leftover.map((row) => row.id), ['live-t2']);
+});

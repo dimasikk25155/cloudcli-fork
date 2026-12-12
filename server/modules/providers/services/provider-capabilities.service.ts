@@ -112,19 +112,18 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
   },
   gemini: {
     provider: 'gemini',
-    // Gemini takes `--approval-mode` even in headless mode, but its own
-    // `default` mode prompts for approval — with no TTY that would stall the
-    // run — so it is mapped onto `auto_edit` and the interactive-only value is
-    // not offered. `plan` (read-only) and `yolo` (bypassPermissions) map
-    // straight across. See resolveGeminiApprovalMode in gemini-cli.js.
+    // Headless `agy -p` cannot prompt for command/MCP permissions (doing so
+    // auto-denies `run_command` with `jetski: no output produced`), so both
+    // `default` and `bypassPermissions` run `--dangerously-skip-permissions`
+    // under the user's PreToolUse safety hooks, while `plan` stays `--mode plan`.
     permissionModes: ['default', 'bypassPermissions', 'plan'],
     defaultPermissionMode: 'default',
-    supportsImages: false,
+    supportsImages: true,
     supportsAbort: true,
     supportsPermissionRequests: false,
-    supportsTokenUsage: false,
-    supportsEffort: false,
-    supportsWorkMode: false,
+    supportsTokenUsage: true,
+    supportsEffort: true,
+    supportsWorkMode: true,
   },
   grok: {
     provider: 'grok',

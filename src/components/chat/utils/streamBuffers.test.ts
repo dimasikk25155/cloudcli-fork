@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createStreamBuffers, shouldHandleSubscribedAck } from './streamBuffers.js';
+import { createStreamBuffers, routeStreamFrame, shouldHandleSubscribedAck } from './streamBuffers.js';
 
 /** Manual timers: nothing fires until the test says so. */
 function manualTimers() {
@@ -115,4 +115,44 @@ test('a frame without a time leaves the start unknown, and the next buffer start
   assert.equal(buffers.startedAt('A'), undefined);
   timers.fireAll();
   assert.deepEqual(starts, []);
+});
+
+test('stream_delta chunks for a background session coalesce into one updateStreaming bubble with the frame provider', () => {
+  const timers = manualTimers();
+  const buffers = createStreamBuffers({ schedule: timers.schedule, cancel: timers.cancel });
+  const updates: Array<[string, string, string, string | undefined]> = [];
+  const finalized: string[] = [];
+  const sink = {
+    updateStreaming: (sessionId: string, text: string, provider: string, startedAt?: string) => {
+      updates.push([sessionId, text, provider, startedAt]);
+    },
+    finalizeStreaming: (sessionId: string) => {
+      finalized.push(sessionId);
+    },
+  };
+
+  assert.equal(
+    routeStreamFrame({ kind: 'stream_delta', content: 'В C', provider: 'gemini', timestamp: '2026-12-10T10:00:01.000Z' }, 'bg-session', 'claude', buffers, sink),
+    true,
+  );
+  assert.equal(
+    routeStreamFrame({ kind: 'stream_delta', content: 'LI уровень мо', provider: 'gemini', timestamp: '2026-12-10T10:00:02.000Z' }, 'bg-session', 'claude', buffers, sink),
+    true,
+  );
+  assert.equal(
+    routeStreamFrame({ kind: 'stream_delta', content: 'жно задавать', provider: 'gemini', timestamp: '2026-12-10T10:00:03.000Z' }, 'bg-session', 'claude', buffers, sink),
+    true,
+  );
+  timers.fireAll();
+
+  assert.deepEqual(updates, [
+    ['bg-session', 'В CLI уровень можно задавать', 'gemini', '2026-12-10T10:00:01.000Z'],
+  ]);
+
+  assert.equal(
+    routeStreamFrame({ kind: 'stream_end', provider: 'gemini' }, 'bg-session', 'claude', buffers, sink),
+    true,
+  );
+  assert.deepEqual(finalized, ['bg-session']);
+  assert.equal(routeStreamFrame({ kind: 'text', content: 'hi' }, 'bg-session', 'claude', buffers, sink), false);
 });

@@ -32,7 +32,7 @@
     "runClaudeCli": "Run Claude CLI in a project directory to get started"
   },
   "app": {
-    "title": "Neo3 Agent System",
+    "title": "Neo3 AI",
     "subtitle": "AI coding assistant interface"
   },
   "sessions": {

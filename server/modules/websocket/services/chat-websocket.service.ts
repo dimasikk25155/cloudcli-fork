@@ -1040,6 +1040,9 @@ function handleChatSubscribe(
     const lastSeq = typeof lastSeqRaw === 'number' && Number.isFinite(lastSeqRaw)
       ? Math.max(0, Math.floor(lastSeqRaw))
       : 0;
+    const clientRunId = typeof (target as AnyRecord).runId === 'string'
+      ? ((target as AnyRecord).runId as string).trim() || null
+      : null;
 
     const run = chatRunRegistry.getRun(sessionId);
     const isProcessing = chatRunRegistry.isProcessing(sessionId);
@@ -1078,6 +1081,7 @@ function handleChatSubscribe(
       sessionId,
       isProcessing,
       lastSeq: run?.lastSeq ?? 0,
+      runId: run?.runId ?? null,
       pendingPermissions,
       timestamp: new Date().toISOString(),
     });
@@ -1087,7 +1091,7 @@ function handleChatSubscribe(
     // replaying them (e.g. after a page reload where the client's lastSeq is
     // 0) would duplicate messages the history fetch already returned.
     if (isProcessing) {
-      for (const event of chatRunRegistry.replayEvents(sessionId, lastSeq)) {
+      for (const event of chatRunRegistry.replayEvents(sessionId, lastSeq, clientRunId)) {
         sendJson(ws, event);
       }
 

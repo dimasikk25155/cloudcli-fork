@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import type { AttentionItem } from '../attention/types';
 
-import { canMarkAllRead, canMarkRead, sessionHubBar, sessionHubGroups } from './sessionHubModel';
+import { canMarkAllRead, canMarkRead, countsAsWaiting, sessionHubBar, sessionHubGroups } from './sessionHubModel';
 
 // Полоса «работают N · ждут N · готово N» и списки боковой панели — по
 // статусам «Ждут тебя» всех движков (история 19).
@@ -28,16 +28,18 @@ const ITEMS: AttentionItem[] = [
   item('claude-run', { provider: 'claude', state: 'working' }),
   item('codex-run', { provider: 'codex', state: 'working' }),
   item('grok-ask', { provider: 'grok', state: 'waiting', reason: 'ask', detail: { requestId: 'r1' } }),
+  item('codex-soft-unread', { provider: 'codex', state: 'waiting', reason: 'text_question', unread: true }),
   item('codex-soft-read', { provider: 'codex', state: 'waiting', reason: 'manual_ask', unread: false }),
   item('claude-done', { state: 'done', unread: true, updatedAt: '2026-11-04T10:05:00.000Z' }),
-  item('grok-done-read', { provider: 'grok', state: 'done', unread: false, updatedAt: '2026-11-04T09:00:00.000Z' }),
+  item('grok-done-read', { state: 'done', unread: false, updatedAt: '2026-11-04T09:00:00.000Z' }),
   item('codex-failed', { provider: 'codex', state: 'failed', reason: 'error', unread: true }),
+  item('codex-failed-read', { provider: 'codex', state: 'failed', reason: 'error', unread: false }),
 ];
 
 test('bar: counts working, waiting and unread done across every engine', () => {
   const bar = sessionHubBar(ITEMS);
-  assert.deepEqual(bar.counts, { working: 2, waiting: 1, done: 1, failed: 1 });
-  assert.equal(bar.label, 'работают 2 · ждут 1 · готово 1 · упали 1');
+  assert.deepEqual(bar.counts, { working: 2, waiting: 2, done: 1, failed: 1 });
+  assert.equal(bar.label, 'работают 2 · ждут 2 · готово 1 · упали 1');
   assert.equal(bar.visible, true);
 });
 
@@ -47,15 +49,26 @@ test('bar: nothing going on → hidden; failed part only when something failed',
   assert.equal(sessionHubBar([item('a', { state: 'working' })]).label, 'работают 1 · ждут 0 · готово 0');
 });
 
-test('panel: groups by state in the order «ждут, работают, упали, готово», newest first', () => {
+test('panel: groups by state in the order «ждут, работают, упали, готово», only active and unread, matching bar counts', () => {
+  const bar = sessionHubBar(ITEMS);
   const groups = sessionHubGroups(ITEMS);
   assert.deepEqual(groups.map((group) => [group.key, group.items.map((entry) => entry.sessionId)]), [
-    ['waiting', ['grok-ask', 'codex-soft-read']],
+    ['waiting', ['grok-ask', 'codex-soft-unread']],
     ['working', ['claude-run', 'codex-run']],
     ['failed', ['codex-failed']],
-    ['done', ['claude-done', 'grok-done-read']],
+    ['done', ['claude-done']],
   ]);
   assert.deepEqual(groups.map((group) => group.title), ['Ждут', 'Работают', 'Упали', 'Готово']);
+  const countByKey = Object.fromEntries(groups.map((group) => [group.key, group.items.length]));
+  assert.deepEqual(countByKey, bar.counts);
+});
+
+test('countsAsWaiting: open requests and unread soft questions count; read soft questions and other states do not', () => {
+  assert.equal(countsAsWaiting(item('ask', { state: 'waiting', reason: 'ask', unread: false })), true);
+  assert.equal(countsAsWaiting(item('soft-unread', { state: 'waiting', reason: 'manual_ask', unread: true })), true);
+  assert.equal(countsAsWaiting(item('soft-read', { state: 'waiting', reason: 'text_question', unread: false })), false);
+  assert.equal(countsAsWaiting(item('done', { state: 'done', unread: true })), false);
+  assert.equal(countsAsWaiting(item('run', { state: 'working', unread: true })), false);
 });
 
 test('«прочитано» only for unread finished chats and soft questions, never for working or open requests', () => {

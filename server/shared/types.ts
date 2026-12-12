@@ -300,6 +300,8 @@ export type NormalizedMessage = {
    * the live events they missed across websocket reconnects.
    */
   seq?: number;
+  /** Live run identifier assigned by the chat run registry; absent on disk history. */
+  runId?: string;
   /** Server-measured duration, present only for successfully completed runs. */
   completionDurationMs?: number;
   /** Server-measured thinking of that run; absent when the engine showed no thinking. */

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bot, Check, CheckCheck, MessagesSquare, X } from 'lucide-react';
+import { Bot, CheckCheck, MessagesSquare, X } from 'lucide-react';
 
 import { cn } from '../../lib/utils';
 import PanelBackButton from '../panels/PanelBackButton';
@@ -12,7 +12,7 @@ import { knownProvider } from '../attention/utils/provider';
 import { ATTENTION_DOT_COLOR } from '../attention/utils/attentionColors';
 
 import MasterSessionSection from './MasterSessionSection';
-import { canMarkAllRead, canMarkRead, sessionHubGroups, type SessionHubGroupKey } from './sessionHubModel';
+import { canMarkAllRead, canMarkRead, countsAsWaiting, sessionHubGroups, type SessionHubGroupKey } from './sessionHubModel';
 
 const AGE_TICK_MS = 30_000;
 
@@ -48,10 +48,15 @@ export default function SessionHubPanel({ onClose, onOpenSession, getProviderLab
   }, [refresh]);
 
   const groups = sessionHubGroups(items);
-  const waitingKey = items.filter((entry) => entry.state === 'waiting').map((entry) => `${entry.sessionId}@${entry.updatedAt}`).join('|');
-  const waitingCount = items.filter((entry) => entry.state === 'waiting').length;
+  const activeWaiting = items.filter(countsAsWaiting);
+  const waitingKey = activeWaiting.map((entry) => `${entry.sessionId}@${entry.updatedAt}`).join('|');
+  const waitingCount = activeWaiting.length;
+  const activeCount = groups.reduce((sum, group) => sum + group.items.length, 0);
 
   const open = (item: AttentionItem) => {
+    if (canMarkRead(item)) {
+      void markSeen({ sessionIds: [item.sessionId] });
+    }
     onClose();
     onOpenSession(item);
   };
@@ -99,7 +104,7 @@ export default function SessionHubPanel({ onClose, onOpenSession, getProviderLab
         </div>
 
         <div className="flex flex-shrink-0 gap-1 border-b border-border px-3 py-2" role="tablist">
-          {([['chats', 'Все чаты'], ['master', `Мастер-сессия${waitingCount ? ` (${waitingCount})` : ''}`]] as const).map(([key, label]) => (
+          {([['chats', `Активные${activeCount ? ` (${activeCount})` : ''}`], ['master', `Мастер-сессия${waitingCount ? ` (${waitingCount})` : ''}`]] as const).map(([key, label]) => (
             <button
               key={key}
               type="button"
@@ -117,7 +122,7 @@ export default function SessionHubPanel({ onClose, onOpenSession, getProviderLab
           {tab === 'master' ? (
             <MasterSessionSection onOpenSession={openById} refreshKey={waitingKey} />
           ) : groups.length === 0 ? (
-            <p className="px-1 text-sm text-muted-foreground">Пока ни одного чата со статусом.</p>
+            <p className="px-1 text-sm text-muted-foreground">Сейчас ничего не работает и нет новых уведомлений.</p>
           ) : (
             <div className="flex flex-col gap-4">
               {groups.map((group) => (
@@ -131,7 +136,7 @@ export default function SessionHubPanel({ onClose, onOpenSession, getProviderLab
                       const description = describeAttention(item, nowMs);
                       const provider = knownProvider(item.provider);
                       return (
-                        <li key={item.sessionId} className={cn('flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-accent/60', !item.unread && group.key === 'done' && 'opacity-70')}>
+                        <li key={item.sessionId} className="flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-accent/60">
                           <button type="button" onClick={() => open(item)} className="flex min-w-0 flex-1 flex-col items-start text-left">
                             <span className="flex w-full min-w-0 items-center gap-1.5 text-sm text-foreground">
                               {provider
@@ -147,12 +152,13 @@ export default function SessionHubPanel({ onClose, onOpenSession, getProviderLab
                           {canMarkRead(item) && (
                             <button
                               type="button"
+                              data-session-hub-dismiss={item.sessionId}
                               onClick={() => void markSeen({ sessionIds: [item.sessionId] })}
-                              className="inline-flex min-h-[28px] flex-shrink-0 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-                              title="Снять отметку «новое». Чат не останавливается."
+                              className="mt-0.5 flex h-8 w-8 flex-shrink-0 touch-manipulation items-center justify-center rounded-md text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground md:h-7 md:w-7"
+                              aria-label="Скрыть уведомление"
+                              title="Прочитано — убрать из списка"
                             >
-                              <Check className="h-3.5 w-3.5" aria-hidden />
-                              Прочитано
+                              <X className="h-3.5 w-3.5" aria-hidden />
                             </button>
                           )}
                         </li>

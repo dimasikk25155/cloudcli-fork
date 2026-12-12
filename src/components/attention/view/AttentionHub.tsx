@@ -61,6 +61,9 @@ export default function AttentionHub({ onClose, onOpenSession }: AttentionHubPro
         items={items}
         nowMs={nowMs}
         onOpenSession={handleOpen}
+        onMarkSeen={(sessionId) => {
+          void markSeen({ sessionIds: [sessionId] });
+        }}
         onMarkAllSeen={() => {
           void markSeen({ all: true });
         }}

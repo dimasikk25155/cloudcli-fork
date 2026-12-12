@@ -1,11 +1,8 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-
 import spawn from 'cross-spawn';
 
 import type { IProviderAuth } from '@/shared/interfaces.js';
 import type { ProviderAuthStatus } from '@/shared/types.js';
-import { getGeminiHome, resolveGeminiCliPath } from '@/shared/utils.js';
+import { resolveGeminiCliPath } from '@/shared/utils.js';
 
 type GeminiCredentialsStatus = {
   authenticated: boolean;
@@ -45,35 +42,31 @@ export class GeminiProviderAuth implements IProviderAuth {
   }
 
   /**
-   * Gemini CLI stores the Google OAuth login (the subscription-backed path —
-   * personal account / Gemini Code Assist) in ~/.gemini/oauth_creds.json, with
-   * the signed-in address in google_accounts.json. That OAuth file is the only
-   * state that means "logged in through a subscription".
+   * Antigravity keeps the Google subscription login in the OS keyring.
+   * `agy login --status` is the live check (exit 0 and "Signed in as …").
+   * The old Gemini CLI oauth file is not this login.
    *
-   * GEMINI_API_KEY is deliberately reported with method `api_key`: it works,
-   * but it bills per token instead of riding a subscription, so the UI can tell
-   * the two apart rather than showing one indistinguishable green dot.
+   * GEMINI_API_KEY is reported as `api_key`: it bills per token, so the UI
+   * can tell it apart from the subscription.
    */
   private async checkCredentials(): Promise<GeminiCredentialsStatus> {
-    const home = getGeminiHome();
-
     try {
-      await readFile(path.join(home, 'oauth_creds.json'), 'utf-8');
-      return {
-        authenticated: true,
-        email: await this.readAccountEmail(home),
-        method: 'oauth',
-      };
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== 'ENOENT') {
-        return {
-          authenticated: false,
-          email: null,
-          method: null,
-          error: error instanceof Error ? error.message : 'Failed to read Gemini credentials',
-        };
+      const result = spawn.sync(resolveGeminiCliPath(), ['login', '--status'], {
+        encoding: 'utf8',
+        timeout: 8000,
+      });
+      const text = `${result.stdout || ''}\n${result.stderr || ''}`;
+      if (result.status === 0 && /signed in/i.test(text)) {
+        const email = text.match(/Signed in as\s+(\S+)/i)?.[1]?.replace(/[.,;]+$/, '') ?? null;
+        return { authenticated: true, email, method: 'oauth' };
       }
+    } catch (error) {
+      return {
+        authenticated: false,
+        email: null,
+        method: null,
+        error: error instanceof Error ? error.message : 'Failed to read Antigravity login',
+      };
     }
 
     if (process.env.GEMINI_API_KEY?.trim()) {
@@ -88,29 +81,7 @@ export class GeminiProviderAuth implements IProviderAuth {
       authenticated: false,
       email: null,
       method: null,
-      error: 'Gemini CLI not logged in — run `gemini` and pick "Login with Google"',
+      error: 'Antigravity is not signed in — run `agy login`',
     };
-  }
-
-  /**
-   * Best-effort read of the signed-in Google address. A missing or unparsable
-   * accounts file is not an auth failure — the OAuth token above already
-   * settled that — so the status just goes out without an email.
-   */
-  private async readAccountEmail(home: string): Promise<string | null> {
-    try {
-      const raw = await readFile(path.join(home, 'google_accounts.json'), 'utf-8');
-      const parsed = JSON.parse(raw) as { active?: unknown; accounts?: unknown };
-      if (typeof parsed.active === 'string' && parsed.active.trim()) {
-        return parsed.active.trim();
-      }
-      if (Array.isArray(parsed.accounts)) {
-        const first = parsed.accounts.find((entry) => typeof entry === 'string' && entry.trim());
-        return typeof first === 'string' ? first.trim() : null;
-      }
-      return null;
-    } catch {
-      return null;
-    }
   }
 }

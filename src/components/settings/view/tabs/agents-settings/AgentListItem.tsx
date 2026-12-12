@@ -37,7 +37,7 @@ const agentConfig: Record<AgentProvider, AgentConfig> = {
     color: 'sky',
   },
   gemini: {
-    name: 'Gemini',
+    name: 'Antigravity',
     color: 'indigo',
   },
   grok: {

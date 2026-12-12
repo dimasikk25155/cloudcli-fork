@@ -16,6 +16,7 @@ import {
 } from '../../../../shared/view/ui/PromptInput';
 
 import EffortControl from './EffortControl';
+import ComposerWinterFrost from './ComposerWinterFrost';
 import PromptCacheChip from './PromptCacheChip';
 import TokenUsageSummary from './TokenUsageSummary';
 import UsageLimitsBadge from './UsageLimitsBadge';
@@ -86,9 +87,9 @@ test('уровень размышления: свой значок (не мол�
 test('подпись чипа прячется на телефоне и в узком поле ввода, а проценты — никогда', () => {
   assert.equal(renderToStaticMarkup(React.createElement(ChipLabel, null, 'Средний')), '<span class="composer-chip-label">Средний</span>');
 
-  const phone = css.match(/@media \(max-width: 767px\) \{\s*\/\* composer:compact \*\/([\s\S]*?)\n  \}/);
+  const phone = css.match(/@media \(max-width: 767px\) \{\s*\/\* composer:compact \*\/([\s\S]*?)\n {2}\}/);
   assert.ok(phone, 'нет телефонной ветки composer:compact');
-  const narrow = css.match(/@container composer \(max-width: (\d+)px\) \{\s*\/\* composer:compact \*\/([\s\S]*?)\n  \}/);
+  const narrow = css.match(/@container composer \(max-width: (\d+)px\) \{\s*\/\* composer:compact \*\/([\s\S]*?)\n {2}\}/);
   assert.ok(narrow, 'нет ветки composer:compact для узкого поля ввода (второй чат)');
   assert.match(css, /\[data-slot='prompt-input'\]\s*\{[^}]*container:\s*composer \/ inline-size/);
   const squash = (value: string) => value.replace(/\s+/g, ' ').trim();
@@ -168,6 +169,7 @@ test('оболочка чата без жёсткой палитры и пар d
     'components/chat/view/subcomponents/TokenUsageSummary.tsx',
     'components/chat/view/subcomponents/UsageLimitsBadge.tsx',
     'components/chat/view/subcomponents/CodexUsageLimitsBadge.tsx',
+    'components/chat/view/subcomponents/GeminiUsageLimitsBadge.tsx',
     'components/chat/view/subcomponents/PromptCacheChip.tsx',
     'components/chat/view/subcomponents/VoiceInputButton.tsx',
     'components/main-content/view/subcomponents/MainContentHeader.tsx',
@@ -210,4 +212,13 @@ test('в зоне чата и панелей размытие — только �
     const hit = code.match(/backdrop-blur(?:-[a-z0-9]+)?|backdropFilter|backdrop-filter/);
     assert.equal(hit, null, `${relative}: «${hit?.[0]}» — стекло делается классами .glass-*`);
   }
+});
+
+test('зимнее оформление поля ввода: высокий снегопад и шапочка сугроба остаются после отправки', () => {
+  const html = renderToStaticMarkup(React.createElement(ComposerWinterFrost));
+  assert.match(html, /class="composer-snowfall-canvas"/);
+  assert.match(html, /class="composer-snowdrift-cap"/);
+  assert.doesNotMatch(composerSource, /<ComposerWinterFrost[^>]*hideCap/);
+  const snowfallBlock = css.match(/\.composer-snowfall-canvas\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(snowfallBlock, /height:\s*clamp\(160px,\s*24vh,\s*220px\)/);
 });

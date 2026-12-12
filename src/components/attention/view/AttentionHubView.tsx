@@ -1,6 +1,6 @@
 import React from 'react';
 import type { ReactNode } from 'react';
-import { CheckCheck, Inbox } from 'lucide-react';
+import { CheckCheck, Inbox, X } from 'lucide-react';
 
 import { cn } from '../../../lib/utils';
 import {
@@ -41,6 +41,7 @@ export type AttentionHubViewProps = {
   items: readonly AttentionItem[];
   nowMs?: number;
   onOpenSession: (item: AttentionItem) => void;
+  onMarkSeen?: (sessionId: string) => void;
   onMarkAllSeen: () => void;
   extraSections?: readonly AttentionHubSection[];
   /** Engine mark next to the name (logos are injected by the app shell). */
@@ -98,6 +99,7 @@ function AttentionRow({
   ttlMin,
   showCacheNote,
   onOpen,
+  onMarkSeen,
   renderProviderMark,
   getProviderLabel,
 }: {
@@ -106,6 +108,7 @@ function AttentionRow({
   ttlMin: number;
   showCacheNote: boolean;
   onOpen: (item: AttentionItem) => void;
+  onMarkSeen?: (sessionId: string) => void;
   renderProviderMark?: (provider: string) => ReactNode;
   getProviderLabel: (provider: string) => string;
 }) {
@@ -113,32 +116,47 @@ function AttentionRow({
   const title = item.title?.trim() || 'Без названия';
   const meta = [item.projectName, getProviderLabel(item.provider), statusLabel].filter(Boolean).join(' · ');
   const cacheNote = showCacheNote ? cacheNoteOf(item, nowMs, ttlMin) : null;
+  const dismissible = Boolean(onMarkSeen && item.unread && isSeenable(item));
 
   return (
-    <button
-      type="button"
-      data-attention-row={item.sessionId}
-      onClick={() => onOpen(item)}
-      className="flex w-full min-w-0 items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none active:bg-accent/60"
-    >
-      <AttentionStatusDot item={item} className="mt-1.5" />
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          {renderProviderMark?.(item.provider)}
-          <span className="min-w-0 flex-1 truncate text-sm text-foreground">{title}</span>
-          <span className="flex-shrink-0 text-[11px] text-muted-foreground">{ageLabel}</span>
+    <div className="flex items-start transition-colors hover:bg-accent/40">
+      <button
+        type="button"
+        data-attention-row={item.sessionId}
+        onClick={() => onOpen(item)}
+        className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2.5 text-left focus-visible:bg-accent/40 focus-visible:outline-none active:bg-accent/60"
+      >
+        <AttentionStatusDot item={item} className="mt-1.5" />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            {renderProviderMark?.(item.provider)}
+            <span className="min-w-0 flex-1 truncate text-sm text-foreground">{title}</span>
+            <span className="flex-shrink-0 text-[11px] text-muted-foreground">{ageLabel}</span>
+          </div>
+          <p className="mt-0.5 flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground">
+            <span className="min-w-0 truncate">{meta}</span>
+            {cacheNote && (
+              <span data-cache-note className={cn('flex-shrink-0 whitespace-nowrap', cacheNote.tone)}>
+                · {cacheNote.text}
+              </span>
+            )}
+          </p>
+          {summary && <p className="mt-0.5 truncate text-xs text-foreground/80">{summary}</p>}
         </div>
-        <p className="mt-0.5 flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground">
-          <span className="min-w-0 truncate">{meta}</span>
-          {cacheNote && (
-            <span data-cache-note className={cn('flex-shrink-0 whitespace-nowrap', cacheNote.tone)}>
-              · {cacheNote.text}
-            </span>
-          )}
-        </p>
-        {summary && <p className="mt-0.5 truncate text-xs text-foreground/80">{summary}</p>}
-      </div>
-    </button>
+      </button>
+      {dismissible && (
+        <button
+          type="button"
+          data-attention-dismiss={item.sessionId}
+          onClick={() => onMarkSeen?.(item.sessionId)}
+          aria-label="Скрыть уведомление"
+          title="Прочитано — убрать из списка"
+          className="mr-1.5 mt-2 flex h-8 w-8 flex-shrink-0 touch-manipulation items-center justify-center rounded-md text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground md:h-7 md:w-7"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden />
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -147,6 +165,7 @@ export default function AttentionHubView({
   items,
   nowMs = Date.now(),
   onOpenSession,
+  onMarkSeen,
   onMarkAllSeen,
   extraSections = [],
   renderProviderMark,
@@ -195,6 +214,7 @@ export default function AttentionHubView({
                   ttlMin={promptCacheTtlMin}
                   showCacheNote={showCacheNotes}
                   onOpen={onOpenSession}
+                  onMarkSeen={onMarkSeen}
                   renderProviderMark={renderProviderMark}
                   getProviderLabel={getProviderLabel}
                 />

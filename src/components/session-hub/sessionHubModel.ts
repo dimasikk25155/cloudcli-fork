@@ -28,7 +28,7 @@ const GROUPS: Array<{ key: SessionHubGroupKey; title: string }> = [
   { key: 'done', title: 'Готово' },
 ];
 
-/** Сколько готовых показывать в панели: прочитанные старые не нужны. */
+/** Сколько готовых непрочитанных показывать в панели. */
 const DONE_LIMIT = 30;
 
 function timeOf(entry: AttentionItem): number {
@@ -37,8 +37,21 @@ function timeOf(entry: AttentionItem): number {
 }
 
 /** Ждёт по-настоящему: открытый запрос или ещё не прочитанный вопрос текстом. */
-function countsAsWaiting(entry: AttentionItem): boolean {
+export function countsAsWaiting(entry: AttentionItem): boolean {
   return entry.state === 'waiting' && (!isSoftWaiting(entry) || entry.unread);
+}
+
+function isActiveInGroup(entry: AttentionItem, key: SessionHubGroupKey): boolean {
+  switch (key) {
+    case 'working':
+      return entry.state === 'working';
+    case 'waiting':
+      return countsAsWaiting(entry);
+    case 'failed':
+      return entry.state === 'failed' && entry.unread;
+    case 'done':
+      return entry.state === 'done' && entry.unread;
+  }
 }
 
 export function sessionHubBar(items: readonly AttentionItem[]): SessionHubBarModel {
@@ -58,11 +71,11 @@ export function sessionHubBar(items: readonly AttentionItem[]): SessionHubBarMod
   };
 }
 
-/** Списки панели: ждут, работают, упали, готово; внутри — свежие сверху. */
+/** Списки панели: ждут, работают, упали, готово (только активные и непрочитанные); внутри — свежие сверху. */
 export function sessionHubGroups(items: readonly AttentionItem[]): SessionHubGroup[] {
   const sorted = [...items].sort((a, b) => timeOf(b) - timeOf(a));
   return GROUPS.map(({ key, title }) => {
-    const list = sorted.filter((entry) => entry.state === key);
+    const list = sorted.filter((entry) => isActiveInGroup(entry, key));
     return { key, title, items: key === 'done' ? list.slice(0, DONE_LIMIT) : list };
   }).filter((group) => group.items.length > 0);
 }

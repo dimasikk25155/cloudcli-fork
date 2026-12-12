@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+
+import Database from 'better-sqlite3';
 
 import {
   claudeProjectDirName,
@@ -19,6 +22,7 @@ type Fixture = {
   to: string;
   claudeRoot: string;
   grokRoot: string;
+  geminiHome: string;
   moved: Array<{ sessionId: string; projectPath: string; jsonlPath: string | null }>;
   attention: Array<{ sessionId: string; projectId: string }>;
   broadcasts: string[];
@@ -33,6 +37,7 @@ function fixture(row: MoveSessionRow | null, overrides: Partial<SessionMoveDepen
   mkdirSync(to, { recursive: true });
   const claudeRoot = path.join(root, '.claude', 'projects');
   const grokRoot = path.join(root, '.grok', 'sessions');
+  const geminiHome = path.join(root, '.gemini');
   const moved: Fixture['moved'] = [];
   const attention: Fixture['attention'] = [];
   const broadcasts: string[] = [];
@@ -48,9 +53,10 @@ function fixture(row: MoveSessionRow | null, overrides: Partial<SessionMoveDepen
     broadcast: (sessionId) => broadcasts.push(sessionId),
     claudeProjectsRoot: claudeRoot,
     grokSessionsRoot: grokRoot,
+    geminiHome,
     ...overrides,
   };
-  return { root, from, to, claudeRoot, grokRoot, moved, attention, broadcasts, deps };
+  return { root, from, to, claudeRoot, grokRoot, geminiHome, moved, attention, broadcasts, deps };
 }
 
 const claudeLines = (cwd: string) => [
@@ -181,6 +187,47 @@ test('Grok: папка сессии переезжает под новый cwd, 
   const summary = JSON.parse(readFileSync(path.join(newDir, 'summary.json'), 'utf8'));
   assert.equal(summary.info.cwd, f.to);
   assert.equal(summary.session_summary, 'x');
+});
+
+test('Gemini: переписка остаётся на месте, workspace_uris в conversation_summaries.db и база обновлены', async () => {
+  const row: MoveSessionRow = { session_id: 'app-g', provider: 'gemini', provider_session_id: 'gem-1', project_path: null, jsonl_path: null };
+  const f = fixture(row);
+  row.project_path = f.from;
+  const agyDir = path.join(f.geminiHome, 'antigravity-cli');
+  const logsDir = path.join(agyDir, 'brain', 'gem-1', '.system_generated', 'logs');
+  mkdirSync(logsDir, { recursive: true });
+  row.jsonl_path = path.join(logsDir, 'transcript_full.jsonl');
+  writeFileSync(row.jsonl_path, '{"type":"USER_INPUT"}\n');
+
+  const dbPath = path.join(agyDir, 'conversation_summaries.db');
+  const db = new Database(dbPath);
+  db.exec('CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, workspace_uris TEXT NOT NULL)');
+  db.prepare('INSERT INTO conversation_summaries (conversation_id, workspace_uris) VALUES (?, ?)').run(
+    'gem-1',
+    JSON.stringify([pathToFileURL(f.from).href]),
+  );
+  db.close();
+
+  const result = await createSessionMoveService(f.deps).moveSession('app-g', 'p-to');
+  assert.equal(result.jsonlPath, row.jsonl_path);
+  assert.equal(existsSync(row.jsonl_path), true);
+  assert.deepEqual(f.moved, [{ sessionId: 'app-g', projectPath: f.to, jsonlPath: row.jsonl_path }]);
+  assert.deepEqual(f.attention, [{ sessionId: 'app-g', projectId: 'p-to' }]);
+  assert.deepEqual(f.broadcasts, ['app-g']);
+
+  const verifyDb = new Database(dbPath, { readonly: true });
+  const updated = verifyDb.prepare('SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ?').get('gem-1') as { workspace_uris: string };
+  verifyDb.close();
+  assert.deepEqual(JSON.parse(updated.workspace_uris), [pathToFileURL(f.to).href]);
+});
+
+test('Gemini: новый чат без conversation_summaries.db переносится без ошибки', async () => {
+  const row: MoveSessionRow = { session_id: 'app-g2', provider: 'gemini', provider_session_id: null, project_path: null, jsonl_path: null };
+  const f = fixture(row);
+  row.project_path = f.from;
+  const result = await createSessionMoveService(f.deps).moveSession('app-g2', 'p-to');
+  assert.equal(result.jsonlPath, null);
+  assert.deepEqual(f.moved, [{ sessionId: 'app-g2', projectPath: f.to, jsonlPath: null }]);
 });
 
 test('чат без переписки на диске (ещё не начат) — только база', async () => {

@@ -32,7 +32,7 @@ function dependencies(spawns: Spawn[]) {
     spawns.push({ provider, options });
   };
   return {
-    spawnFns: { claude: record('claude'), grok: record('grok'), cursor: record('cursor') },
+    spawnFns: { claude: record('claude'), grok: record('grok'), gemini: record('gemini'), cursor: record('cursor') },
     abortFns: {},
     resolveToolApproval: () => {},
     getPendingApprovalsForSession: () => [],
@@ -64,6 +64,7 @@ test('chat.send: a teammate runs fenced to the project, Dima runs free', { skip:
   const project = path.join(tempDirectory, 'difinance');
   await mkdir(project);
   const claudeChat = sessionsDb.createSession('c-1', 'claude', project, 'чат');
+  const geminiChat = sessionsDb.createSession('c-g', 'gemini', project, 'гемини');
   const cursorChat = sessionsDb.createSession('c-2', 'cursor', project, 'курсор');
   const gone = path.join(tempDirectory, 'gone');
   const goneChat = sessionsDb.createSession('c-3', 'claude', gone, 'папки нет');
@@ -81,17 +82,23 @@ test('chat.send: a teammate runs fenced to the project, Dima runs free', { skip:
   assert.deepEqual(spawns[0].options.jail, { root: project, userId: slavik, generation: [], readFiles: [] });
   assert.equal(spawns[0].options.cwd, project);
 
+  await teammate.deliver({ type: 'chat.send', sessionId: geminiChat, content: 'гемини', options: { jail: null, cwd: '/' } });
+  assert.equal(spawns.length, 2);
+  assert.equal(spawns[1].provider, 'gemini');
+  assert.deepEqual(spawns[1].options.jail, { root: project, userId: slavik, generation: [], readFiles: [] });
+  assert.equal(spawns[1].options.cwd, project);
+
   await teammate.deliver({ type: 'chat.send', sessionId: cursorChat, content: 'курсор' });
   assert.equal(teammate.frames.find((frame) => frame.code === 'PROJECT_JAIL_PROVIDER')?.kind, 'protocol_error');
 
   await teammate.deliver({ type: 'chat.send', sessionId: goneChat, content: 'нет папки' });
   assert.equal(teammate.frames.find((frame) => frame.code === 'PROJECT_JAIL_DENIED')?.kind, 'protocol_error');
-  assert.equal(spawns.length, 1);
+  assert.equal(spawns.length, 2);
 
   chatRunRegistry.clearAll();
   const dima = new FakeSocket();
   handleChatConnection(dima as never, { user: { userId: admin } } as never, dependencies(spawns));
   await dima.deliver({ type: 'chat.send', sessionId: cursorChat, content: 'я' });
-  assert.equal(spawns.length, 2);
-  assert.equal(spawns[1].options.jail, undefined);
+  assert.equal(spawns.length, 3);
+  assert.equal(spawns[2].options.jail, undefined);
 });

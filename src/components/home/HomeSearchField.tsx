@@ -18,6 +18,16 @@ export default function HomeSearchField({ value, onChange, onFocusChange }: Home
       <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
       <input
         type="search"
+        name="neo3-home-project-filter"
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        enterKeyHint="search"
+        inputMode="search"
+        data-1p-ignore="true"
+        data-lpignore="true"
+        data-form-type="other"
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onFocus={onFocusChange ? () => onFocusChange(true) : undefined}

@@ -83,6 +83,51 @@ test('Grok: context is shown, subscription limits are not reported', () => {
   assert.deepEqual(limits.windows, []);
 });
 
+test('Gemini: 5-hour and weekly windows come from the matching Antigravity pool', () => {
+  const payload = {
+    ok: true,
+    gemini: {
+      fiveHour: { utilization: 7.6, remainingPct: 92.4, resetsAt: '2026-12-10T16:29:25.000Z' },
+      sevenDay: { utilization: 4.2, remainingPct: 95.8, resetsAt: '2026-12-17T11:29:25.000Z' },
+      pools: {
+        gemini: {
+          name: 'Gemini Models',
+          fiveHour: { utilization: 7.6, remainingPct: 92.4, resetsAt: '2026-12-10T16:29:25.000Z' },
+          sevenDay: { utilization: 4.2, remainingPct: 95.8, resetsAt: '2026-12-17T11:29:25.000Z' },
+        },
+        thirdParty: {
+          name: 'Claude and GPT models',
+          fiveHour: { utilization: 25, remainingPct: 75, resetsAt: '2026-12-10T14:58:07.000Z' },
+          sevenDay: { utilization: 10, remainingPct: 90, resetsAt: '2026-12-17T09:58:07.000Z' },
+        },
+      },
+      fetchedAt: '2026-12-10T12:20:00.000Z',
+    },
+  };
+  const native = normalizeProviderLimits('gemini', {
+    tokenUsage: { used: 50_000 },
+    contextWindow: 1_000_000,
+    limits: payload,
+    model: 'gemini-4-neon',
+  });
+  assert.equal(native.known, true);
+  assert.deepEqual(native.windows, [
+    { label: '5 часов', utilization: 7.6, resetsAt: '2026-12-10T16:29:25.000Z' },
+    { label: 'Неделя', utilization: 4.2, resetsAt: '2026-12-17T11:29:25.000Z' },
+  ]);
+
+  const thirdParty = normalizeProviderLimits('gemini', {
+    tokenUsage: null,
+    contextWindow: null,
+    limits: payload,
+    model: 'claude-opus-5-5',
+  });
+  assert.deepEqual(thirdParty.windows, [
+    { label: '5 часов', utilization: 25, resetsAt: '2026-12-10T14:58:07.000Z' },
+    { label: 'Неделя', utilization: 10, resetsAt: '2026-12-17T09:58:07.000Z' },
+  ]);
+});
+
 test('garbage numbers are unknown', () => {
   const limits = normalizeProviderLimits('claude', {
     tokenUsage: { used: -5 },

@@ -33,7 +33,7 @@ import { teamLimitsFor } from '@/shared/team-limits.js';
 export const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
 
 /** Engines whose processes are wrapped. Other engines are closed to non-admins. */
-export const JAILED_PROVIDERS = new Set(['claude', 'codex', 'grok']);
+export const JAILED_PROVIDERS = new Set(['claude', 'codex', 'grok', 'gemini']);
 
 export type UserJail = {
   /** Real path of the only folder the user's agent may touch. */
@@ -268,9 +268,9 @@ export const JAIL_DENIED_MESSAGE =
   'Запуск отклонён: у этого чата нет папки проекта, а работать вне своей папки нельзя. '
   + 'Открой чат внутри своего проекта.';
 
-/** Text for engines that cannot be fenced (Cursor, Kimi, OpenCode, Gemini…). */
+/** Text for engines that cannot be fenced (Cursor, Kimi, OpenCode…). */
 export const JAIL_PROVIDER_MESSAGE =
-  'Этот движок недоступен в командном доступе: используй Claude, Codex или Grok.';
+  'Этот движок недоступен в командном доступе: используй Claude, Codex, Grok или Gemini.';
 
 /**
  * Instruction appended to the agent's system prompt, so it stops and tells the
@@ -311,8 +311,8 @@ export function jailInstruction(jail: UserJail): string {
   ].join('\n');
 }
 
-/** Claude stores a project's transcripts under ~/.claude/projects/<cwd with non-alphanumerics → '-'>. */
-function claudeProjectsKey(dir: string): string {
+/** Claude stores a project's transcripts and memory under ~/.claude/projects/<cwd with non-alphanumerics → '-'>. */
+export function claudeProjectsKey(dir: string): string {
   return dir.replace(/[^a-zA-Z0-9]/g, '-');
 }
 
@@ -385,10 +385,12 @@ export function buildJailProfile(jail: UserJail, home = os.homedir(), appRoot = 
     // stat() along the path is fine (realpath, cwd); listing or reading is not.
     '(allow file-read-metadata)',
     // Engines and their toolchains.
-    // Not ~/.claude.json (MCP keys) and not ~/.codex (Dima's Codex chats):
-    // Claude runs without it, Codex gets the teammate's own folder below.
+    // Not ~/.claude.json (MCP keys), not ~/.codex (Dima's Codex chats), and
+    // not ~/.gemini (Dima's Antigravity chats/MCP/hooks): Claude runs without
+    // ~/.claude.json; Codex and Gemini get the teammate's own folders below.
     `${rw} (subpath ${h('.claude')}) (subpath ${h('.grok')})`,
     `  (literal ${sbString(path.join(codexHome(home), 'auth.json'))}) (subpath ${sbString(jailCodexHome(jail, home))})`,
+    `  (subpath ${sbString(jailGeminiHome(jail, home))})`,
     `  (subpath ${h('.local')}) (subpath ${h('.npm')}) (subpath ${h('.cache')})`,
     // The keychain holds Dima's passwords and tokens (GitHub, servers…). It is
     // open only while Claude has no separate team sign-in (keychainClosed).
@@ -410,7 +412,8 @@ export function buildJailProfile(jail: UserJail, home = os.homedir(), appRoot = 
     // a teammate's agent must not plant a hook, skill, setting or script that
     // later runs as Dima. Engines keep writing their caches, todos and chats.
     `(deny file-write* ${JAIL_PROTECTED_FILES.map((rel) => `(literal ${h(rel)})`).join(' ')}`,
-    `  ${JAIL_PROTECTED_DIRS.map((rel) => `(subpath ${h(rel)})`).join(' ')})`,
+    `  ${JAIL_PROTECTED_DIRS.map((rel) => `(subpath ${h(rel)})`).join(' ')}`,
+    `  ${GEMINI_JAIL_PROTECTED_FILES.map((rel) => `(literal ${sbString(path.join(jailGeminiHome(jail, home), rel))})`).join(' ')})`,
     // …except this project's own chats (Claude: cwd with non-alphanumerics →
     // '-'; Grok: url-encoded cwd), subfolders included.
     `${rw} (regex #"^${sbRegexLiteral(path.join(home, '.claude/projects', claudeProjectsKey(jail.root)))}")`,
@@ -511,6 +514,226 @@ const CODEX_CONFIG_KEYS = [
   'project_doc_fallback_filenames',
   'project_doc_max_bytes',
 ];
+
+/** Config files inside the teammate's isolated Gemini home that the agent may read but never rewrite. */
+const GEMINI_JAIL_PROTECTED_FILES = [
+  '.gemini/GEMINI.md',
+  '.gemini/config/hooks.json',
+  '.gemini/config/mcp_config.json',
+  '.gemini/antigravity-cli/settings.json',
+];
+
+/**
+ * The teammate's isolated HOME for Antigravity CLI (`agy`): keeps their chats
+ * (`brain/`, `conversations/`, `conversation_summaries.db`), MCP config, hooks
+ * and settings strictly apart from Dima's `~/.gemini`.
+ */
+export function jailGeminiHome(jail: UserJail, home = os.homedir()): string {
+  return path.join(home, '.cloudcli', 'jail', 'users', String(jail.userId ?? 0), 'gemini-home');
+}
+
+/**
+ * Lists all existing isolated teammate `.gemini` roots under
+ * `~/.cloudcli/jail/users/<id>/gemini-home/.gemini` so Neo3 can read their
+ * transcripts and synchronize their sessions.
+ */
+export function listJailGeminiHomes(home = os.homedir()): string[] {
+  const usersDir = path.join(home, '.cloudcli', 'jail', 'users');
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(usersDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const roots: string[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const candidate = path.join(usersDir, entry.name, 'gemini-home', '.gemini');
+    if (fs.existsSync(candidate)) roots.push(candidate);
+  }
+  return roots;
+}
+
+const SAFE_GEMINI_CONVERSATION_ID = /^[a-zA-Z0-9._-]+$/;
+
+/**
+ * Resolves the isolated teammate `gemini-home` that owns an existing Antigravity
+ * CLI conversation (`conversationId`), so an admin resuming a teammate's chat
+ * launches `agy` against that HOME instead of failing with `conversation not found`.
+ * Returns `null` when the conversation lives in the owner's `~/.gemini` or is not found.
+ */
+export function resolveGeminiJailHomeForConversation(
+  conversationId: string | null | undefined,
+  options: { jsonlPath?: string | null; home?: string; geminiHome?: string | null } = {},
+): string | null {
+  if (typeof conversationId !== 'string') return null;
+  const convId = conversationId.trim();
+  if (!convId || convId.includes('..') || !SAFE_GEMINI_CONVERSATION_ID.test(convId)) return null;
+
+  const home = options.home ?? os.homedir();
+  const jailUsersRoot = path.resolve(home, '.cloudcli', 'jail', 'users');
+
+  if (typeof options.jsonlPath === 'string' && options.jsonlPath.trim()) {
+    const normalized = path.resolve(options.jsonlPath.trim());
+    const rel = path.relative(jailUsersRoot, normalized);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      const parts = rel.split(path.sep);
+      if (parts.length >= 3 && parts[1] === 'gemini-home' && parts[2] === '.gemini') {
+        const candidateHome = path.join(jailUsersRoot, parts[0], 'gemini-home');
+        if (fs.existsSync(path.join(candidateHome, '.gemini'))) {
+          return candidateHome;
+        }
+      }
+    }
+  }
+
+  const hasConversation = (geminiRoot: string): boolean => {
+    const cliDir = path.join(geminiRoot, 'antigravity-cli');
+    return fs.existsSync(path.join(cliDir, 'conversations', `${convId}.db`))
+      || fs.existsSync(path.join(cliDir, 'brain', convId));
+  };
+
+  const ownerGemini = options.geminiHome?.trim()
+    ? path.resolve(options.geminiHome.trim())
+    : path.join(home, '.gemini');
+  if (hasConversation(ownerGemini)) {
+    return null;
+  }
+
+  for (const jailedGeminiRoot of listJailGeminiHomes(home)) {
+    if (hasConversation(jailedGeminiRoot)) {
+      return path.dirname(jailedGeminiRoot);
+    }
+  }
+
+  return null;
+}
+
+function ensureSymlink(linkPath: string, targetPath: string): void {
+  if (!fs.existsSync(targetPath)) return;
+  let needsLink = !fs.existsSync(linkPath);
+  try {
+    if (fs.lstatSync(linkPath).isSymbolicLink()) {
+      needsLink = path.resolve(path.dirname(linkPath), fs.readlinkSync(linkPath)) !== path.resolve(targetPath);
+    }
+  } catch {
+    needsLink = true;
+  }
+  if (!needsLink) return;
+  fs.mkdirSync(path.dirname(linkPath), { recursive: true, mode: 0o700 });
+  try { fs.unlinkSync(linkPath); } catch { /* absent or replaced */ }
+  fs.symlinkSync(targetPath, linkPath);
+}
+
+function writePrivateAtomic(filePath: string, content: string): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, content, { mode: 0o600 });
+  fs.renameSync(tmp, filePath);
+}
+
+export type PrepareGeminiHomeOptions = {
+  home?: string;
+  appRoot?: string | null;
+  threads?: { command: string; args: string[] } | null;
+  teamTelegram?: { url: string; token: string } | null;
+  teamKie?: { url: string } | null;
+};
+
+/**
+ * Prepares the teammate's isolated HOME for one jailed `agy` run:
+ * - links only `Library/Keychains` (Google OAuth login) and `.gitconfig`;
+ * - writes a clean `mcp_config.json` with only `neo3-threads`, `telegram`
+ *   (read-only gatekeeper) and `kie` (if enabled) — none of Dima's personal MCPs;
+ * - writes `hooks.json` pointing to `scripts/hooks/agy-jail-hooks.mjs` (no
+ *   Obsidian vault digest, no personal protocol, project CLAUDE.md strictly
+ *   inside `jail.root`, Keychain CLI blocked from shell commands);
+ * - writes `settings.json` with `allowNonWorkspaceAccess: false`.
+ */
+export function prepareGeminiHome(jail: UserJail, options: PrepareGeminiHomeOptions = {}): string {
+  const home = options.home ?? os.homedir();
+  const appRoot = options.appRoot !== undefined ? options.appRoot : APP_ROOT;
+  const dir = jailGeminiHome(jail, home);
+  fs.mkdirSync(path.join(dir, '.gemini', 'config'), { recursive: true, mode: 0o700 });
+  fs.mkdirSync(path.join(dir, '.gemini', 'antigravity-cli'), { recursive: true, mode: 0o700 });
+
+  ensureSymlink(path.join(dir, 'Library', 'Keychains'), path.join(home, 'Library', 'Keychains'));
+  ensureSymlink(path.join(dir, '.gitconfig'), path.join(home, '.gitconfig'));
+
+  const mcpServers: Record<string, unknown> = {};
+  if (options.threads?.command) {
+    mcpServers['neo3-threads'] = {
+      command: options.threads.command,
+      args: options.threads.args,
+      disabled: false,
+    };
+  }
+  if (options.teamTelegram?.url && options.teamTelegram?.token) {
+    mcpServers.telegram = {
+      serverUrl: options.teamTelegram.url,
+      headers: { Authorization: `Bearer ${options.teamTelegram.token}` },
+      disabled: false,
+    };
+  }
+  if (options.teamKie?.url && options.teamTelegram?.token) {
+    mcpServers.kie = {
+      serverUrl: options.teamKie.url,
+      headers: { Authorization: `Bearer ${options.teamTelegram.token}` },
+      disabled: false,
+    };
+  }
+  writePrivateAtomic(
+    path.join(dir, '.gemini', 'config', 'mcp_config.json'),
+    `${JSON.stringify({ mcpServers }, null, 2)}\n`,
+  );
+
+  const hookScript = appRoot ? path.join(appRoot, 'scripts', 'hooks', 'agy-jail-hooks.mjs') : null;
+  const hooksConfig = hookScript && fs.existsSync(hookScript)
+    ? {
+        'neo3-jail-session-start': {
+          SessionStart: [
+            { type: 'command', command: `${JSON.stringify(process.execPath)} ${JSON.stringify(hookScript)} session-start`, timeout: 10 },
+          ],
+        },
+        'neo3-jail-pre-invocation': {
+          PreInvocation: [
+            { type: 'command', command: `${JSON.stringify(process.execPath)} ${JSON.stringify(hookScript)} pre-invocation`, timeout: 10 },
+          ],
+        },
+        'neo3-jail-pre-tool': {
+          PreToolUse: [
+            {
+              matcher: 'run_command',
+              hooks: [
+                { type: 'command', command: `${JSON.stringify(process.execPath)} ${JSON.stringify(hookScript)} pre-tool`, timeout: 5 },
+              ],
+            },
+          ],
+        },
+      }
+    : {};
+  writePrivateAtomic(
+    path.join(dir, '.gemini', 'config', 'hooks.json'),
+    `${JSON.stringify(hooksConfig, null, 2)}\n`,
+  );
+
+  writePrivateAtomic(
+    path.join(dir, '.gemini', 'antigravity-cli', 'settings.json'),
+    `${JSON.stringify({
+      allowNonWorkspaceAccess: false,
+      artifactReviewPolicy: 'always-proceed',
+      showFeedbackSurvey: false,
+      toolPermission: 'always-proceed',
+    }, null, 2)}\n`,
+  );
+
+  writePrivateAtomic(
+    path.join(dir, '.gemini', 'GEMINI.md'),
+    'Speak Russian with the user. Code and code comments in English. Follow the workspace and team-access rules injected into this session.\n',
+  );
+
+  return dir;
+}
 
 /**
  * Env of a jailed Claude run: no claude.ai connectors (Dima's Gmail,

@@ -85,7 +85,7 @@
     "openInEditor": "Editörde Aç"
   },
   "mainContent": {
-    "loading": "Neo3 Agent System Yükleniyor",
+    "loading": "Neo3 AI Yükleniyor",
     "settingUpWorkspace": "Çalışma alanın hazırlanıyor...",
     "chooseProject": "Projeni Seç",
     "selectProjectDescription": "Claude ile kodlamaya başlamak için kenar çubuğundan bir proje seç. Her proje kendi sohbet oturumlarını ve dosya geçmişini içerir.",

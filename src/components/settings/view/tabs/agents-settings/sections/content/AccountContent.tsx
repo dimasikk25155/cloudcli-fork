@@ -57,8 +57,8 @@ const agentConfig: Record<AgentProvider, AgentVisualConfig> = {
     ...sharedVisualConfig,
   },
   gemini: {
-    name: 'Gemini',
-    description: 'Google Gemini CLI assistant',
+    name: 'Antigravity',
+    description: 'Google Antigravity, модель Gemini 4',
     ...sharedVisualConfig,
   },
   grok: {

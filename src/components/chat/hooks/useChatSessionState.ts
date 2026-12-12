@@ -34,6 +34,8 @@ interface UseChatSessionStateArgs {
   statusCheckSentAtRef: MutableRefObject<Map<string, number>>;
   /** Highest live seq observed per session; sent as `lastSeq` on subscribe. */
   lastSeqRef: MutableRefObject<Map<string, number>>;
+  /** Run id of the last live event observed per session; sent as `runId` on subscribe. */
+  lastRunIdRef?: MutableRefObject<Map<string, string>>;
   sessionStore: SessionStore;
 }
 
@@ -112,6 +114,7 @@ export function useChatSessionState({
   resetStreamingState,
   statusCheckSentAtRef,
   lastSeqRef,
+  lastRunIdRef,
   sessionStore,
 }: UseChatSessionStateArgs) {
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(selectedSession?.id || null);
@@ -509,9 +512,12 @@ export function useChatSessionState({
     };
   }, [chatMessages.length, isLoadingSessionMessages, scrollToBottom]);
 
+  const selectedProjectId = selectedProject?.projectId ?? null;
+  const selectedSessionId = selectedSession?.id ?? null;
+
   // Main session loading effect — store-based
   useEffect(() => {
-    if (!selectedSession || !selectedProject) {
+    if (!selectedSessionId || !selectedProjectId) {
       // A freshly created session can be mid-run before the router has a
       // canonical selectedSession (the URL effect synthesizes one on the
       // next render). Keep the active view intact instead of wiping it.
@@ -524,13 +530,12 @@ export function useChatSessionState({
       messagesOffsetRef.current = 0;
       setHasMoreMessages(false);
       setTotalMessages(0);
-      setTokenBudget(selectedSession?.id ? null : { used: 0 });
+      setTokenBudget(selectedSessionId ? null : { used: 0 });
       lastLoadedSessionKeyRef.current = null;
       return;
     }
 
-    const selectedSessionId = selectedSession.id;
-    const sessionKey = `${selectedSessionId}:${selectedProject.projectId}`;
+    const sessionKey = `${selectedSessionId}:${selectedProjectId}`;
 
     const subscribeToSelectedSession = () => {
       if (!ws) {
@@ -543,6 +548,7 @@ export function useChatSessionState({
         sessions: [{
           sessionId: selectedSessionId,
           lastSeq: lastSeqRef.current.get(selectedSessionId) ?? 0,
+          runId: lastRunIdRef?.current.get(selectedSessionId) ?? null,
         }],
       });
     };
@@ -612,11 +618,12 @@ export function useChatSessionState({
   }, [
     setTokenBudget,
     resetStreamingState,
-    selectedProject,
-    selectedSession?.id,
+    selectedProjectId,
+    selectedSessionId,
     sendMessage,
     statusCheckSentAtRef,
     lastSeqRef,
+    lastRunIdRef,
     ws,
     sessionStore,
   ]);

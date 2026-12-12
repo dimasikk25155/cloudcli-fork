@@ -1,3 +1,5 @@
+import type { LLMProvider } from '../../../types/app';
+
 /**
  * Live stream text of a chat, buffered per session.
  *
@@ -89,4 +91,52 @@ export function createStreamBuffers({
  */
 export function shouldHandleSubscribedAck(sentAt: ReadonlyMap<string, number>, sessionId: string | null | undefined): boolean {
   return Boolean(sessionId) && sentAt.has(sessionId as string);
+}
+
+export type StreamStoreSink = {
+  updateStreaming: (sessionId: string, accumulatedText: string, provider: LLMProvider, serverTimestamp?: string) => void;
+  finalizeStreaming: (sessionId: string) => void;
+};
+
+/**
+ * Routes `stream_delta` and `stream_end` frames into the per-session stream
+ * buffer and store sink. Works identically for active and background sessions:
+ * raw `stream_delta` chunks must never be appended individually to
+ * `realtimeMessages`, otherwise each small delta renders as its own bubble.
+ */
+export function routeStreamFrame(
+  msg: { kind?: string; content?: unknown; provider?: unknown; timestamp?: unknown },
+  sid: string | null | undefined,
+  fallbackProvider: LLMProvider,
+  streamBuffers: StreamBuffers,
+  sink: StreamStoreSink,
+): boolean {
+  if (msg.kind === 'stream_delta') {
+    const text = typeof msg.content === 'string' ? msg.content : '';
+    if (!text) return true;
+    if (sid) {
+      const streamProvider = (typeof msg.provider === 'string' && msg.provider ? msg.provider : fallbackProvider) as LLMProvider;
+      // The frame's own (server) time: a tab opened mid-answer replays these
+      // frames, and the bubble must not be stamped with the moment it opened.
+      streamBuffers.append(sid, text, (sessionId, textSoFar, startedAt) => {
+        sink.updateStreaming(sessionId, textSoFar, streamProvider, startedAt);
+      }, typeof msg.timestamp === 'string' ? msg.timestamp : undefined);
+    }
+    return true;
+  }
+
+  if (msg.kind === 'stream_end') {
+    if (sid) {
+      const streamProvider = (typeof msg.provider === 'string' && msg.provider ? msg.provider : fallbackProvider) as LLMProvider;
+      const startedAt = streamBuffers.startedAt(sid);
+      const streamed = streamBuffers.take(sid);
+      if (streamed) {
+        sink.updateStreaming(sid, streamed, streamProvider, startedAt);
+      }
+      sink.finalizeStreaming(sid);
+    }
+    return true;
+  }
+
+  return false;
 }

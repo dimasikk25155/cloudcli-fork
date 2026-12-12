@@ -1,8 +1,15 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDownIcon } from 'lucide-react';
 
-import { SELECTABLE_PROVIDERS, selectableModels } from '../../../utils/providerSelectionPolicy';
+import { GEMINI_MENU_FALLBACK, SELECTABLE_PROVIDERS, selectableModels } from '../../../utils/providerSelectionPolicy';
+import {
+  COMPOSER_MODEL_GROUP_LABELS,
+  OPENCODE_MODELS_NOTICE_EVENT,
+  listProviderInComposer,
+  readOpenCodeModelsVisible,
+  subscribeOpenCodeModelsVisible,
+} from '../utils/openCodeModelMenu';
 import { useAuth } from '../../../contexts/AuthContext';
 import { voiceRecoveryScope } from '../../../lib/voiceRecovery';
 import { useWebSocket } from '../../../contexts/WebSocketContext';
@@ -39,12 +46,9 @@ import { lastModelActivityAt, latestTimestamp, promptCacheApplies } from '../../
 // to exactly one CLI and cannot change engines mid-flight.
 // 17.09.2026: Codex joined — every subscription model of the three vendors
 // (Anthropic / OpenAI / xAI) is one tap away, filed under a vendor header.
+// OpenCode's long catalog is a fourth header, off until a voice phrase
+// (see openCodeModelMenu.ts) — it used to render with no header under xAI.
 const COMPOSER_CROSS_ENGINE_PROVIDERS = SELECTABLE_PROVIDERS;
-const COMPOSER_MODEL_GROUP_LABELS: Partial<Record<Provider, string>> = {
-  claude: 'Anthropic',
-  codex: 'OpenAI',
-  grok: 'xAI',
-};
 
 import ChatMessagesPane from './subcomponents/ChatMessagesPane';
 import PinnedUserMessage from './subcomponents/PinnedUserMessage';
@@ -109,6 +113,7 @@ function ChatInterface({
   // on every sequenced frame, read whenever a `chat.subscribe` is sent so the
   // server replays only the events this client actually missed.
   const lastSeqRef = useRef(new Map<string, number>());
+  const lastRunIdRef = useRef(new Map<string, string>());
 
   const resetStreamingState = useCallback((sessionId?: string | null) => {
     streamBuffers.reset(sessionId);
@@ -210,6 +215,7 @@ function ChatInterface({
     resetStreamingState,
     statusCheckSentAtRef,
     lastSeqRef,
+    lastRunIdRef,
     sessionStore,
   });
 
@@ -280,8 +286,10 @@ function ChatInterface({
   const resubscribeActiveSession = useCallback(() => {
     const id = selectedSession?.id || currentSessionId;
     if (!id) return;
+    lastSeqRef.current.set(id, 0);
+    lastRunIdRef.current.delete(id);
     statusCheckSentAtRef.current.set(id, Date.now());
-    sendMessage({ type: 'chat.subscribe', sessions: [{ sessionId: id, lastSeq: lastSeqRef.current.get(id) ?? 0 }] });
+    sendMessage({ type: 'chat.subscribe', sessions: [{ sessionId: id, lastSeq: 0, runId: null }] });
   }, [selectedSession?.id, currentSessionId, sendMessage]);
 
   const {
@@ -361,6 +369,8 @@ function ChatInterface({
     canAbortSession,
     onQueueConsumed: resubscribeActiveSession,
     tokenBudget,
+    lastSeqRef,
+    lastRunIdRef,
     sendMessage,
     sendByCtrlEnter,
     sendByDoubleEnter,
@@ -430,6 +440,7 @@ function ChatInterface({
       sessions: [{
         sessionId: selectedSession.id,
         lastSeq: lastSeqRef.current.get(selectedSession.id) ?? 0,
+        runId: lastRunIdRef.current.get(selectedSession.id) ?? null,
       }],
     });
   }, [selectedProject, selectedSession, sendMessage, sessionStore, isProcessing]);
@@ -459,6 +470,7 @@ function ChatInterface({
     streamBuffers,
     isEmbedded,
     lastSeqRef,
+    lastRunIdRef,
     statusCheckSentAtRef,
     onSessionProcessing,
     onSessionIdle,
@@ -598,14 +610,41 @@ function ChatInterface({
   // Cross-engine models are listed in every chat, not just empty ones — hiding
   // them inside a running chat read as "Grok disappeared". In a running chat
   // the label says where the pick lands, because it opens a new chat there.
+  const showOpenCodeModels = useSyncExternalStore(
+    subscribeOpenCodeModelsVisible,
+    readOpenCodeModelsVisible,
+    () => false,
+  );
+  const [openCodeNotice, setOpenCodeNotice] = useState<string | null>(null);
+  useEffect(() => {
+    const onNotice = (event: Event) => {
+      const text = (event as CustomEvent<string>).detail;
+      if (typeof text === 'string' && text) setOpenCodeNotice(text);
+    };
+    window.addEventListener(OPENCODE_MODELS_NOTICE_EVENT, onNotice);
+    return () => window.removeEventListener(OPENCODE_MODELS_NOTICE_EVENT, onNotice);
+  }, []);
+  useEffect(() => {
+    if (!openCodeNotice) return undefined;
+    const timer = window.setTimeout(() => setOpenCodeNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [openCodeNotice]);
+
   const { options: composerModelOptions, providerByModel: composerModelProviders } = useMemo(() => {
-    const visibleModels = (target: typeof provider) => (
-      selectableModels(target, providerModelCatalog[target])
-        .map((option) => ({ ...option, group: COMPOSER_MODEL_GROUP_LABELS[target] }))
-    );
+    const visibleModels = (target: typeof provider) => {
+      const listed = selectableModels(target, providerModelCatalog[target]);
+      // The menu must show Gemini 4 even before the catalog request returns,
+      // and even if a stale catalog still lists the retired Gemini CLI ids.
+      const options = target === 'gemini' && listed.length === 0
+        ? [GEMINI_MENU_FALLBACK]
+        : listed;
+      return options.map((option) => ({ ...option, group: COMPOSER_MODEL_GROUP_LABELS[target] }));
+    };
     const hasRunningSession = Boolean(currentSessionId || selectedSession?.id);
     const providerByModel = new Map<string, typeof provider>();
-    const options = visibleModels(provider);
+    const options = listProviderInComposer(provider, showOpenCodeModels)
+      ? visibleModels(provider)
+      : [];
     options.forEach((option) => providerByModel.set(option.value, provider));
     // A chat on the canvas cannot open «в новом чате»: its own engine only.
     if (isEmbedded) {
@@ -613,7 +652,7 @@ function ChatInterface({
     }
 
     COMPOSER_CROSS_ENGINE_PROVIDERS.forEach((candidate) => {
-      if (candidate === provider) {
+      if (candidate === provider || !listProviderInComposer(candidate, showOpenCodeModels)) {
         return;
       }
       visibleModels(candidate).forEach((option) => {
@@ -631,7 +670,7 @@ function ChatInterface({
     });
 
     return { options, providerByModel };
-  }, [providerModelCatalog, provider, currentSessionId, selectedSession?.id, t, isEmbedded]);
+  }, [providerModelCatalog, provider, currentSessionId, selectedSession?.id, t, isEmbedded, showOpenCodeModels]);
 
   // «Авто-перенос» and «Перенести»: the server moves a grown chat — by the
   // switch or by the button — and this tab follows the open chat to its
@@ -677,6 +716,8 @@ function ChatInterface({
               ? t('messageTypes.kimi', { defaultValue: 'Kimi' })
               : provider === 'grok'
                 ? t('messageTypes.grok', { defaultValue: 'Grok' })
+                : provider === 'gemini'
+                  ? t('messageTypes.gemini', { defaultValue: 'Antigravity' })
                 : t('messageTypes.claude');
 
     return (
@@ -785,6 +826,11 @@ function ChatInterface({
             </div>
           )}
 
+          {openCodeNotice && (
+            <p role="status" className="px-4 pb-1 text-center text-xs text-muted-foreground">
+              {openCodeNotice}
+            </p>
+          )}
           {workspaceHandoffError && (
             <div role="alert" className="m-2 rounded border border-destructive/40 p-3 text-sm">
               <p>{workspaceHandoffError}</p>
@@ -927,6 +973,8 @@ function ChatInterface({
                       ? t('messageTypes.kimi', { defaultValue: 'Kimi' })
                       : provider === 'grok'
                         ? t('messageTypes.grok', { defaultValue: 'Grok' })
+                        : provider === 'gemini'
+                          ? t('messageTypes.gemini', { defaultValue: 'Antigravity' })
                         : t('messageTypes.claude'),
           })}
           isTextareaExpanded={isTextareaExpanded}

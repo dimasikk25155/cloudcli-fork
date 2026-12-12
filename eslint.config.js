@@ -187,15 +187,24 @@ export default tseslint.config(
             "server/shared/chat-event-log.ts", // logChatEvent: one timed journal line per chat event (subscribe, send, abort, run, queue), never message text
             "server/shared/turn-ending.ts", // classifyTurnEnding: the one rule «the turn ended with a question / a manual ask»; session-attention settles the chat status by it
             "server/shared/project-tier.ts", // ensureProjectLocal: brings a project mac-disk moved to T7 back before an engine starts in it
+            "server/shared/neo3-session.ts", // NEO3_SESSION=1 marker passed to engine child processes
           ], // classify shared utility files so modules can depend on them explicitly
           mode: "file",
         },
         {
-          type: "backend-legacy-runtime", // legacy runtime persistence modules used while providers migrate into server/modules
+          type: "backend-legacy-runtime", // legacy runtime persistence and engine runner modules used while providers migrate into server/modules
           pattern: [
             "server/projects.js",
             "server/utils/runtime-paths.js",
-          ], // provider history loading still resolves session data through these legacy runtime files
+            "server/services/notification-orchestrator.js",
+            "server/claude-sdk.js",
+            "server/cursor-cli.js",
+            "server/openai-codex.js",
+            "server/opencode-cli.js",
+            "server/kimi-cli.js",
+            "server/gemini-cli.js",
+            "server/grok-cli.js",
+          ], // provider history loading and agent-run still resolve session data / engine runners through these legacy runtime files
           mode: "file",
         },
         {

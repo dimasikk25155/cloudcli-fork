@@ -131,6 +131,13 @@ function isStructured(entry: AttentionItem): boolean {
   return Boolean(entry.detail?.requestId) && STRUCTURED_REASONS.has(String(entry.reason));
 }
 
+/** Ждущий вопрос, актуальный для мастера: открытый запрос или ещё не прочитанный вопрос текстом. */
+function isActiveWaiting(entry: AttentionItem): boolean {
+  if (entry.state !== 'waiting') return false;
+  const isSoft = entry.reason === 'manual_ask' || entry.reason === 'text_question';
+  return !isSoft || entry.unread;
+}
+
 function toQuestion(entry: AttentionItem): MasterQuestion {
   const choices = isStructured(entry)
     ? pickAnswerChoices(entry, MAX_CHOICES).map(({ id, label }) => ({ id, label }))
@@ -241,7 +248,7 @@ export function createMasterSessionService(dependencies: MasterSessionDependenci
   }
 
   function waitingFor(user: AttentionUser): AttentionItem[] {
-    return dependencies.attention.listForUser(user).filter((entry) => entry.state === 'waiting');
+    return dependencies.attention.listForUser(user).filter(isActiveWaiting);
   }
 
   const ledger = dependencies.ledger ?? null;

@@ -10,10 +10,13 @@ import { closeConnection, initializeDatabase, userDb } from '@/modules/database/
 import {
   buildJailProfile,
   jailCommand,
+  jailGeminiHome,
   jailInstruction,
   jailSupported,
   githubOriginOf,
+  listJailGeminiHomes,
   prepareCodexHome,
+  prepareGeminiHome,
   prepareGrokSessionDir,
   prepareJailDeploy,
   SANDBOX_EXEC,
@@ -311,4 +314,52 @@ test('prepareGrokSessionDir: project chat folder exists before the jail starts',
   // Idempotent: a second message must not fail because the folder is already there.
   assert.equal(prepareGrokSessionDir({ root, userId: 3 }, path.join(home, '.grok')), dir);
   assert.equal(statSync(path.join(home, '.grok', 'sessions')).isDirectory(), true);
+});
+
+test('prepareGeminiHome and sandbox-exec isolate teammate agy from Dima ~/.gemini', async (t) => {
+  const home = await realpath(await mkdtemp(path.join(tmpdir(), 'user-jail-gemini-')));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const project = path.join(home, 'Projects', 'client');
+  await mkdir(project, { recursive: true });
+  await mkdir(path.join(home, 'Library', 'Keychains'), { recursive: true });
+  await writeFile(path.join(home, '.gitconfig'), '[user]\n\tname = Test\n');
+  await mkdir(path.join(home, '.gemini', 'antigravity-cli', 'brain', 'dima-secret'), { recursive: true });
+  await mkdir(path.join(home, '.gemini', 'config'), { recursive: true });
+  await writeFile(path.join(home, '.gemini', 'antigravity-cli', 'brain', 'dima-secret', 'transcript.jsonl'), 'PRIVATE\n');
+  await writeFile(path.join(home, '.gemini', 'config', 'mcp_config.json'), '{"mcpServers":{"windows":{"command":"py"}}}');
+
+  const jail = { root: project, userId: 4 };
+  const dir = prepareGeminiHome(jail, {
+    home,
+    threads: { command: '/usr/local/bin/node', args: ['/app/threads-mcp.js'] },
+    teamTelegram: { url: 'http://127.0.0.1:3001/api/team-mcp/telegram', token: 'tok-tg' },
+    teamKie: { url: 'http://127.0.0.1:3001/api/team-mcp/kie' },
+  });
+  assert.equal(dir, jailGeminiHome(jail, home));
+  assert.deepEqual(listJailGeminiHomes(home), [path.join(dir, '.gemini')]);
+
+  const mcp = JSON.parse(readFileSync(path.join(dir, '.gemini', 'config', 'mcp_config.json'), 'utf8'));
+  assert.deepEqual(Object.keys(mcp.mcpServers).sort(), ['kie', 'neo3-threads', 'telegram']);
+  assert.equal(mcp.mcpServers.telegram.headers.Authorization, 'Bearer tok-tg');
+  assert.equal(mcp.mcpServers.kie.headers.Authorization, 'Bearer tok-tg');
+  assert.equal(mcp.mcpServers.windows, undefined);
+
+  const settings = JSON.parse(readFileSync(path.join(dir, '.gemini', 'antigravity-cli', 'settings.json'), 'utf8'));
+  assert.equal(settings.allowNonWorkspaceAccess, false);
+
+  const hooks = JSON.parse(readFileSync(path.join(dir, '.gemini', 'config', 'hooks.json'), 'utf8'));
+  assert.match(JSON.stringify(hooks), /agy-jail-hooks\.mjs/);
+
+  if (!jailSupported()) return;
+  const profile = buildJailProfile({ ...jail, keychainClosed: false }, home, null);
+  const run = (script: string) => spawnSync(SANDBOX_EXEC, ['-p', profile, '/bin/sh', '-c', script], { cwd: project, encoding: 'utf8' });
+
+  // Owner's ~/.gemini stays completely closed.
+  assert.notEqual(run(`cat ${JSON.stringify(path.join(home, '.gemini', 'config', 'mcp_config.json'))}`).status, 0);
+  assert.notEqual(run(`cat ${JSON.stringify(path.join(home, '.gemini', 'antigravity-cli', 'brain', 'dima-secret', 'transcript.jsonl'))}`).status, 0);
+  // Teammate's own gemini-home is writable for chats, but its config/hooks are read-only.
+  assert.equal(run(`mkdir -p ${JSON.stringify(path.join(dir, '.gemini', 'antigravity-cli', 'brain', 'own'))} && echo ok > ${JSON.stringify(path.join(dir, '.gemini', 'antigravity-cli', 'brain', 'own', 't.jsonl'))}`).status, 0);
+  assert.notEqual(run(`echo '{}' > ${JSON.stringify(path.join(dir, '.gemini', 'config', 'hooks.json'))}`).status, 0);
+  assert.notEqual(run(`echo '{}' > ${JSON.stringify(path.join(dir, '.gemini', 'config', 'mcp_config.json'))}`).status, 0);
+  assert.notEqual(run(`echo '{}' > ${JSON.stringify(path.join(dir, '.gemini', 'antigravity-cli', 'settings.json'))}`).status, 0);
 });

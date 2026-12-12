@@ -1,6 +1,9 @@
 import { constants as fsConstants } from 'node:fs';
 import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import Database from 'better-sqlite3';
 
 import { AppError } from '@/shared/utils.js';
 
@@ -20,6 +23,10 @@ import { AppError } from '@/shared/utils.js';
  *   codex  — файл остаётся на месте (папки по датам), в нём меняется `cwd`.
  *   grok   — папка `~/.grok/sessions/<cwd в URL-кодировке>/<id>/` переезжает,
  *            в `summary.json` меняется `info.cwd`.
+ *   gemini — переписка Antigravity (`brain/<id>/`) привязана к UUID, а не к
+ *            папке проекта; в `conversation_summaries.db` обновляется
+ *            `workspace_uris`, а следующий ход `agy --conversation` идёт уже
+ *            с новым cwd.
  * Остальные движки (Cursor, Kimi, OpenCode…) — отказ: их хранилище не
  * проверено, а сломанная переписка хуже, чем чат в «чужой» папке.
  *
@@ -32,7 +39,7 @@ import { AppError } from '@/shared/utils.js';
  * потом старый файл удаляется. Сорвалось посередине — старая переписка цела.
  */
 
-export const MOVABLE_PROVIDERS = ['claude', 'codex', 'grok'] as const;
+export const MOVABLE_PROVIDERS = ['claude', 'codex', 'grok', 'gemini'] as const;
 type MovableProvider = (typeof MOVABLE_PROVIDERS)[number];
 
 export type MoveSessionRow = {
@@ -58,6 +65,7 @@ export type SessionMoveDependencies = {
   broadcast: (sessionId: string) => void;
   claudeProjectsRoot: string;
   grokSessionsRoot: string;
+  geminiHome?: string;
 };
 
 export type MoveSessionResult = {
@@ -208,6 +216,30 @@ export function createSessionMoveService(deps: SessionMoveDependencies) {
     return path.join(newDir, path.basename(file));
   };
 
+  const moveGemini = async (row: MoveSessionRow, toPath: string): Promise<string | null> => {
+    const conversationId = row.provider_session_id || row.session_id;
+    const geminiHome = deps.geminiHome;
+    if (conversationId && geminiHome) {
+      const workspaceUris = JSON.stringify([pathToFileURL(toPath).href]);
+      for (const engineDir of ['antigravity-cli', 'antigravity'] as const) {
+        const dbPath = path.join(geminiHome, engineDir, 'conversation_summaries.db');
+        if (!(await exists(dbPath))) continue;
+        let db: Database.Database | null = null;
+        try {
+          db = new Database(dbPath, { fileMustExist: true, timeout: 2_000 });
+          db.prepare(
+            'UPDATE conversation_summaries SET workspace_uris = ? WHERE conversation_id = ?',
+          ).run(workspaceUris, conversationId);
+        } catch {
+          // Non-fatal: GeminiSessionSynchronizer prefers mapped project_path in Neo3 DB.
+        } finally {
+          db?.close();
+        }
+      }
+    }
+    return row.jsonl_path;
+  };
+
   return {
     async moveSession(sessionId: string, targetProjectId: string): Promise<MoveSessionResult> {
       const row = deps.getSession(sessionId);
@@ -224,7 +256,7 @@ export function createSessionMoveService(deps: SessionMoveDependencies) {
         fail('Чат уже в этом проекте.', 'SAME_PROJECT', 400);
       }
       if (!isMovable(session.provider)) {
-        fail('Чаты этого движка переносить пока нельзя — только Claude, Codex и Grok.', 'MOVE_UNSUPPORTED');
+        fail('Чаты этого движка переносить пока нельзя — только Claude, Codex, Grok и Gemini.', 'MOVE_UNSUPPORTED');
       }
       if (deps.isProcessing(session.session_id)) {
         fail('Чат сейчас работает — перенести можно, когда он закончит.', 'SESSION_RUNNING');
@@ -246,7 +278,9 @@ export function createSessionMoveService(deps: SessionMoveDependencies) {
           ? await moveClaude(session, fromPath, toPath)
           : provider === 'codex'
             ? await moveCodex(session, fromPath, toPath)
-            : await moveGrok(session, fromPath, toPath);
+            : provider === 'grok'
+              ? await moveGrok(session, fromPath, toPath)
+              : await moveGemini(session, toPath);
         jsonlPath = moved ?? session.jsonl_path;
       }
 

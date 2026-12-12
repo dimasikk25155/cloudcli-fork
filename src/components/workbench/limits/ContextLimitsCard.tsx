@@ -8,7 +8,7 @@ import { useAutoRelay } from '../../relay';
 import { useSessionEngine, useSessionTokenUsage, useUsageLimitsBody } from '../useSessionFacts';
 import type { WorkbenchRenderContext } from '../workbenchTabs';
 
-const ENGINE_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', grok: 'Grok' };
+const ENGINE_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Antigravity', grok: 'Grok' };
 const tokens = (value: number) => value.toLocaleString('ru-RU');
 
 // The chat itself follows a finished move (ChatInterface); the card only starts it.
@@ -64,6 +64,7 @@ export default function ContextLimitsCard({ context }: { context: WorkbenchRende
     tokenUsage: usage,
     contextWindow: engine.contextWindow,
     limits: limitsBody,
+    model: engine.model,
   });
   const relayOn = useModEnabled('modRelay');
   const relay = useAutoRelay(relayOn ? sessionId : null, ignoreMoved);

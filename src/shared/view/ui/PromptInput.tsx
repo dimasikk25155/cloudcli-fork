@@ -47,6 +47,7 @@ export const PromptInput = React.forwardRef<HTMLFormElement, PromptInputProps>(
         <form
           ref={ref}
           data-slot="prompt-input"
+          data-status={status}
           className={cn(
             // Без overflow-hidden: всплывающие подсказки кнопок (ошибка
             // голоса, лимиты Kimi) выходят за карточку вверх.

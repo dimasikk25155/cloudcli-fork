@@ -384,42 +384,164 @@ export function pruneRealtimeSupersededByServer(
   }
 
   const serverIds = new Set(serverMessages.map((message) => message.id));
+  const serverToolIds = new Set<string>();
+  let serverUserCount = 0;
+  for (const serverMessage of serverMessages) {
+    if ((serverMessage.kind === 'tool_use' || serverMessage.kind === 'tool_result') && serverMessage.toolId) {
+      serverToolIds.add(serverMessage.toolId);
+    }
+    if (serverMessage.kind === 'text' && serverMessage.role === 'user') {
+      serverUserCount += 1;
+    }
+  }
+  const lastServerTurnOrdinal = serverUserCount - 1;
 
-  return realtimeMessages.filter((message) => {
+  const turnOrdinals = realtimeMessages.map((message) => (
+    getUserTurnOrdinalBefore(message, serverMessages, realtimeMessages)
+  ));
+
+  const directlySuperseded = realtimeMessages.map((message) => {
     if (serverIds.has(message.id)) {
-      return false;
+      return true;
     }
-
     if (isSupersededLocalUser(message, serverMessages)) {
+      return true;
+    }
+    if (message.kind === 'text' && message.role === 'user') {
+      return hasServerEchoForLocalUser(message, serverMessages);
+    }
+    if (message.kind === 'stream_delta' || message.id === `__streaming_${message.sessionId}`) {
+      return isAssistantTextEchoedInSameTurnOnServer(message, serverMessages, realtimeMessages)
+        || isAssistantTextAlreadyOnServer(message, serverMessages);
+    }
+    if (message.kind === 'text' && message.role === 'assistant') {
+      return isAssistantTextEchoedInSameTurnOnServer(message, serverMessages, realtimeMessages)
+        || isAssistantTextAlreadyOnServer(message, serverMessages);
+    }
+    if ((message.kind === 'tool_use' || message.kind === 'tool_result') && message.toolId) {
+      return serverToolIds.has(message.toolId);
+    }
+    return false;
+  });
+
+  // Match live tool_use rows to server tool_use rows within the same turn by
+  // toolName budget so providers whose live toolIds differ from disk history
+  // (e.g. Gemini agy_tool_<conv>_<step> vs agy_tool_<conv>_<planner>_<idx>)
+  // do not leave duplicate tool cards / plans below the final answer.
+  const indicesByTurn = new Map<number, number[]>();
+  for (let index = 0; index < realtimeMessages.length; index++) {
+    const turn = turnOrdinals[index];
+    const bucket = indicesByTurn.get(turn);
+    if (bucket) {
+      bucket.push(index);
+    } else {
+      indicesByTurn.set(turn, [index]);
+    }
+  }
+
+  const serverThinkingByTurn = new Map<number, Set<string>>();
+  for (const [turnOrdinal, indices] of indicesByTurn) {
+    const turnRange = findServerTurnRangeByOrdinal(serverMessages, turnOrdinal);
+    if (!turnRange) {
+      continue;
+    }
+    const turnSlice = serverMessages.slice(turnRange.start + 1, turnRange.end);
+    const remainingByName = new Map<string, number>();
+    const thinkingSet = new Set<string>();
+    for (const serverMessage of turnSlice) {
+      if (serverMessage.kind === 'tool_use') {
+        const key = serverMessage.toolName || '';
+        remainingByName.set(key, (remainingByName.get(key) ?? 0) + 1);
+      } else if (serverMessage.kind === 'thinking' && serverMessage.content?.trim()) {
+        thinkingSet.add(serverMessage.content.trim());
+      }
+    }
+    if (thinkingSet.size > 0) {
+      serverThinkingByTurn.set(turnOrdinal, thinkingSet);
+    }
+
+    for (const index of indices) {
+      const message = realtimeMessages[index];
+      if (message.kind === 'tool_use' && directlySuperseded[index]) {
+        const key = message.toolName || '';
+        const count = remainingByName.get(key) ?? 0;
+        if (count > 0) {
+          remainingByName.set(key, count - 1);
+        }
+      }
+    }
+
+    for (const index of indices) {
+      const message = realtimeMessages[index];
+      if (message.kind === 'tool_use' && !directlySuperseded[index]) {
+        const key = message.toolName || '';
+        const count = remainingByName.get(key) ?? 0;
+        if (count > 0) {
+          remainingByName.set(key, count - 1);
+          directlySuperseded[index] = true;
+        }
+      }
+    }
+  }
+
+  const supersededWatermarkByTurn = new Map<number, number>();
+  for (let index = 0; index < realtimeMessages.length; index++) {
+    if (!directlySuperseded[index]) {
+      continue;
+    }
+    const message = realtimeMessages[index];
+    const isAssistantSide = message.kind === 'stream_delta'
+      || (message.kind === 'text' && message.role === 'assistant')
+      || message.kind === 'tool_use'
+      || message.kind === 'tool_result';
+    if (isAssistantSide) {
+      supersededWatermarkByTurn.set(turnOrdinals[index], index);
+    }
+  }
+
+  const droppedToolIds = new Set<string>();
+  for (let index = 0; index < realtimeMessages.length; index++) {
+    const message = realtimeMessages[index];
+    if (message.kind !== 'tool_use' || !message.toolId) {
+      continue;
+    }
+    const turn = turnOrdinals[index];
+    const watermark = supersededWatermarkByTurn.get(turn);
+    const isOlderTurn = lastServerTurnOrdinal >= 0 && turn < lastServerTurnOrdinal;
+    if (directlySuperseded[index] || isOlderTurn || (watermark !== undefined && index <= watermark)) {
+      droppedToolIds.add(message.toolId);
+    }
+  }
+
+  return realtimeMessages.filter((message, index) => {
+    if (directlySuperseded[index]) {
       return false;
     }
-
-    if (message.kind === 'stream_delta' || message.id === `__streaming_${message.sessionId}`) {
-      if (
-        isAssistantTextEchoedInSameTurnOnServer(message, serverMessages, realtimeMessages)
-        || isAssistantTextAlreadyOnServer(message, serverMessages)
-      ) {
-        return false;
-      }
-      return true;
-    }
-
-    if (message.kind === 'text' && message.role === 'assistant') {
-      if (
-        isAssistantTextEchoedInSameTurnOnServer(message, serverMessages, realtimeMessages)
-        || isAssistantTextAlreadyOnServer(message, serverMessages)
-      ) {
-        return false;
-      }
-      return true;
-    }
-
     if (message.kind === 'text' && message.role === 'user') {
-      return !hasServerEchoForLocalUser(message, serverMessages);
+      return true;
     }
 
-    if (message.kind === 'tool_use' && message.toolId) {
-      if (serverMessages.some((serverMessage) => serverMessage.kind === 'tool_use' && serverMessage.toolId === message.toolId)) {
+    const turn = turnOrdinals[index];
+    const watermark = supersededWatermarkByTurn.get(turn);
+    const isOlderTurn = lastServerTurnOrdinal >= 0 && turn < lastServerTurnOrdinal;
+
+    if (message.kind === 'tool_use') {
+      return !(isOlderTurn || (watermark !== undefined && index <= watermark));
+    }
+
+    if (message.kind === 'tool_result') {
+      if (message.toolId && droppedToolIds.has(message.toolId)) {
+        return false;
+      }
+      return !(isOlderTurn || (watermark !== undefined && index <= watermark));
+    }
+
+    if (message.kind === 'thinking') {
+      if (isOlderTurn || (watermark !== undefined && index <= watermark)) {
+        return false;
+      }
+      const trimmed = message.content?.trim();
+      if (trimmed && serverThinkingByTurn.get(turn)?.has(trimmed)) {
         return false;
       }
     }

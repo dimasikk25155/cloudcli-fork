@@ -10,6 +10,7 @@ import {
 import { neonVariantFile } from '../../contexts/themeMigration';
 
 import { backgroundLayerClass } from './backgroundLayer';
+import NewYearTreeBackground from './NewYearTreeBackground';
 import ThemeVideoBackground from './ThemeVideoBackground';
 
 /**
@@ -91,6 +92,10 @@ export default function ThemeBackground({
         contained={contained}
       />
     );
+  }
+
+  if (theme === 'newyear') {
+    return <NewYearTreeBackground contained={contained} />;
   }
 
   if (FLAT_THEMES.has(theme)) {

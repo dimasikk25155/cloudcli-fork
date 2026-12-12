@@ -204,6 +204,28 @@ export const GROK_FALLBACK_MODELS: ProviderModelsDefinition = {
 
 export const GROK_MODELS_CACHE_PATH = path.join(os.homedir(), '.grok', 'models_cache.json');
 const GROK_EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'];
+/** Window Neo3 asks Grok to open (see ~/.grok/config.toml). The CLI catalog's own default is 256k. */
+const GROK_PREFERRED_CONTEXT_WINDOW = 500_000;
+
+function listedContextWindows(info: Record<string, unknown>): number[] {
+  if (!Array.isArray(info.context_windows)) return [];
+  return info.context_windows.filter((value): value is number =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0);
+}
+
+/**
+ * Denominator of the context badge. Grok 4.x lists 256k and 500k and marks
+ * 256k as `context_window`. Chats run on 500k when that size is offered.
+ */
+function grokContextWindow(info: Record<string, unknown>, fallback: number | undefined): number | undefined {
+  const listed = listedContextWindows(info);
+  if (listed.includes(GROK_PREFERRED_CONTEXT_WINDOW)) return GROK_PREFERRED_CONTEXT_WINDOW;
+  if (typeof info.context_window === 'number' && Number.isFinite(info.context_window) && info.context_window > 0) {
+    return info.context_window;
+  }
+  if (listed.length > 0) return Math.max(...listed);
+  return fallback;
+}
 
 /** Project only public info fields: sibling fields in this cache can contain credentials. */
 export function buildGrokCatalogFromCache(raw: unknown, previous = GROK_FALLBACK_MODELS): ProviderModelsDefinition | null {
@@ -227,8 +249,7 @@ export function buildGrokCatalogFromCache(raw: unknown, previous = GROK_FALLBACK
       ...fallback,
       label: typeof info.name === 'string' && info.name ? info.name : fallback.label,
       description: typeof info.description === 'string' ? info.description : fallback.description,
-      contextWindow: typeof info.context_window === 'number' && Number.isFinite(info.context_window) && info.context_window > 0
-        ? info.context_window : fallback.contextWindow,
+      contextWindow: grokContextWindow(info, fallback.contextWindow),
       effort: info.supports_reasoning_effort === false ? undefined : levels.length ? {
         default: typeof defaultEffort === 'string' && levels.includes(defaultEffort) ? defaultEffort
           : levels.includes('high') ? 'high' : undefined,

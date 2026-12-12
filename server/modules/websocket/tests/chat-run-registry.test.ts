@@ -319,6 +319,11 @@ test('replayEvents returns only events after the requested seq', async () => {
     const replayed = chatRunRegistry.replayEvents('app-run-4', 1);
     assert.deepEqual(replayed.map((event) => event.content), ['b', 'c']);
     assert.deepEqual(replayed.map((event) => event.seq), [2, 3]);
+    assert.ok(replayed.every((event) => event.runId === run.runId));
+
+    // Stale seq from a previous longer run or mismatched runId replays from 0.
+    assert.deepEqual(chatRunRegistry.replayEvents('app-run-4', 500).map((event) => event.seq), [1, 2, 3]);
+    assert.deepEqual(chatRunRegistry.replayEvents('app-run-4', 2, 'older-run-id').map((event) => event.seq), [1, 2, 3]);
   });
 });
 

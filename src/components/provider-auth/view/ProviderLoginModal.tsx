@@ -46,11 +46,9 @@ const getProviderCommand = ({
   }
 
   if (provider === 'gemini') {
-    // Gemini CLI has no `login` subcommand: the auth-method picker is part of
-    // the interactive TUI's first run. Launching it bare is what shows the
-    // "Login with Google" option (the subscription/OAuth path) — picking a
-    // GEMINI_API_KEY here would bill per token instead.
-    return 'gemini';
+    // Antigravity subscription login. --no-browser prints a URL instead of
+    // opening a browser on the server. A Gemini API key would bill per token.
+    return '"$HOME/.local/bin/agy" login --no-browser';
   }
 
   if (provider === 'grok') {
@@ -76,7 +74,7 @@ const getProviderTitle = (provider: LLMProvider) => {
   if (provider === 'codex') return 'Codex CLI Login';
   if (provider === 'opencode') return 'OpenCode CLI Login';
   if (provider === 'kimi') return 'Kimi Code CLI Login';
-  if (provider === 'gemini') return 'Gemini CLI Login';
+  if (provider === 'gemini') return 'Antigravity Login';
   if (provider === 'grok') return 'Grok Build CLI Login';
   return 'Claude CLI Login';
 };

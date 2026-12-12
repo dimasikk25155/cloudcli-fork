@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
+import { attentionStore } from '../attention/useAttention';
+
 import { fetchMasterQuestions, prepareMasterDrafts, sendMasterAnswers } from './masterSessionApi';
 import {
   applyDrafts,
@@ -10,6 +12,7 @@ import {
   type MasterQuestion,
   type MasterSendResult,
 } from './masterSessionModel';
+import { countsAsWaiting } from './sessionHubModel';
 
 /**
  * Состояние мастер-сессии на вкладку: одно на панель диалогов и секцию в
@@ -65,7 +68,13 @@ export const masterSessionStore = {
     if (state.loading) return;
     update({ loading: true, error: null });
     try {
-      update({ questions: await fetchMasterQuestions(), loading: false, loaded: true });
+      const fetched = await fetchMasterQuestions();
+      const byId = attentionStore.getSnapshot().byId;
+      const questions = fetched.filter((q) => {
+        const entry = byId.get(q.sessionId);
+        return !entry || countsAsWaiting(entry);
+      });
+      update({ questions, loading: false, loaded: true });
     } catch (error) {
       update({ loading: false, loaded: true, error: (error as Error).message });
     }

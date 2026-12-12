@@ -67,7 +67,7 @@ const MOVE_ERROR_TEXT: Record<string, string> = {
   SESSION_RUNNING: 'Чат сейчас работает — перенести можно, когда он закончит.',
   SESSION_QUEUED: 'У чата есть сообщение в очереди — сначала отправь или убери его.',
   SESSION_LINKED: 'У чата есть эстафета или треды — такой чат пока не переносится.',
-  MOVE_UNSUPPORTED: 'Чаты этого движка переносить пока нельзя — только Claude, Codex и Grok.',
+  MOVE_UNSUPPORTED: 'Чаты этого движка переносить пока нельзя — только Claude, Codex, Grok и Gemini.',
   SAME_PROJECT: 'Чат уже в этом проекте.',
   ADMIN_REQUIRED: 'Переносить чаты может только администратор.',
   PROJECT_DIR_MISSING: 'Папки проекта нет на диске.',

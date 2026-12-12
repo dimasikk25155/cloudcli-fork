@@ -1083,6 +1083,7 @@ export async function handleAgentRun(req, res) {
         cwd: finalProjectPath,
         sessionId: sessionId || null,
         model: model || geminiModels.DEFAULT,
+        effort,
         permissionMode: 'bypassPermissions' // Agent runs are non-interactive, like the other providers above
       }, writer);
     } else if (provider === 'grok') {

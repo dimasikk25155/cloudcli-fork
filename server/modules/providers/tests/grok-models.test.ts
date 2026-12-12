@@ -205,6 +205,19 @@ test('a broken or missing CLI cache falls back to the static catalog', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('the badge uses 500k when the CLI catalog defaults to the smaller window', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grok-window-'));
+  const file = path.join(dir, 'models.json');
+  try {
+    fs.writeFileSync(file, JSON.stringify({ models: { 'grok-4.7': { info: {
+      id: 'grok-4.7', context_window: 256000, context_windows: [256000, 500000],
+      supports_reasoning_effort: true,
+      reasoning_efforts: [{ value: 'high', default: true }],
+    } } } }));
+    assert.equal(readGrokModelsDefinition(file).OPTIONS[0].contextWindow, 500000);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('Grok refresh keeps curated IDs and last valid levels after corrupt writes', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grok-refresh-'));
   const file = path.join(dir, 'models.json');

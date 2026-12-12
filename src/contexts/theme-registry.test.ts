@@ -84,8 +84,8 @@ describe('реестр тем', () => {
     assert.equal(match?.[1], 'ember');
   });
 
-  it('тем ровно шесть, в порядке выбора, с подписями из спецификации', () => {
-    assert.deepEqual(themes, ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight']);
+  it('тем ровно семь, в порядке выбора, с подписями из спецификации', () => {
+    assert.deepEqual(themes, ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight', 'newyear']);
     const labels: Record<string, string> = {
       ember: 'Оранжевая',
       codex: 'Графит',
@@ -93,11 +93,12 @@ describe('реестр тем', () => {
       neon: 'Неон',
       glass: 'Бирюзовая',
       claudeLight: 'Светлая Claude',
+      newyear: 'Новогодняя',
     };
     for (const [theme, label] of Object.entries(labels)) {
       assert.match(contextSource, new RegExp(`^\\s{2}${theme}: '${label}',$`, 'm'), `подпись темы ${theme}`);
     }
-    assert.equal(themeLabels.length, 6, 'в THEME_LABELS остались подписи убранных тем');
+    assert.equal(themeLabels.length, 7, 'в THEME_LABELS остались подписи убранных тем');
     assert.deepEqual([...lightThemes].sort(), ['claudeLight', 'glass']);
   });
 
@@ -159,6 +160,7 @@ describe('реестр тем', () => {
     assert.deepEqual([...photo[1].matchAll(/'([^']+)'/g)].map((entry) => entry[1]), ['neon']);
     assert.match(backgroundSource, /neonVariantFile\(neonVariant\)/, 'фото «Неона» берётся по варианту');
     assert.match(backgroundSource, /isVideoTheme\(theme\)/);
+    assert.match(backgroundSource, /theme === 'newyear'[\s\S]*NewYearTreeBackground/);
     // Условие фона больше не знает убранной тёмной «Claude».
     const gate = appContentSource.match(/const themeBackground = \(([^\n]*?customBackgroundUrl)\) \? \(/);
     assert.ok(gate, 'не нашёл условие фона в AppContent');

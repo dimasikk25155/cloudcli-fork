@@ -49,6 +49,8 @@ type ChatRun = {
   thinkingMs: number;
   sawThinking: boolean;
   lastAnswer: string | null;
+  /** Accumulated assistant text for streaming-only engines (`gemini`, `opencode`). */
+  streamBuffer: string;
   appSessionId: string;
   provider: LLMProvider;
   providerSessionId: string | null;
@@ -223,6 +225,17 @@ function recordTurnTiming(run: ChatRun, message: NormalizedMessage): void {
   run.lastEventAt = at;
 }
 
+/**
+ * Promotes any buffered streamed assistant text to `lastAnswer` and resets
+ * the buffer so engines that stream via `stream_delta`/`stream_end` without a
+ * trailing `text` frame (Antigravity/Gemini, OpenCode) still measure and save
+ * turn timings.
+ */
+function flushStreamAnswer(run: ChatRun): void {
+  if (run.streamBuffer.trim()) run.lastAnswer = run.streamBuffer;
+  run.streamBuffer = '';
+}
+
 function decorateAndRecordEvent(run: ChatRun, message: NormalizedMessage): NormalizedMessage | null {
   // Nothing escapes a finished run — this is what makes Stop mean stop.
   // Cancelling a run is not instantaneous: `interrupt()` is advisory (the CLI
@@ -257,6 +270,7 @@ function decorateAndRecordEvent(run: ChatRun, message: NormalizedMessage): Norma
     ...message,
     sessionId: run.appSessionId,
     seq: run.lastSeq,
+    runId: run.runId,
   };
   // «Стоп» for a background task exists only when the engine has a stop.
   if ((message.kind as string) === 'background_tasks') {
@@ -277,6 +291,7 @@ function decorateAndRecordEvent(run: ChatRun, message: NormalizedMessage): Norma
       durationMs: Math.max(0, run.completedAt - run.startedAt),
       events: run.lastSeq,
     });
+    flushStreamAnswer(run);
     if (!message.aborted && message.success !== false
       && (message.exitCode === undefined || message.exitCode === 0) && run.lastAnswer) {
       const durationMs = Math.max(0, Math.round(run.now() - run.monotonicStart));
@@ -294,8 +309,18 @@ function decorateAndRecordEvent(run: ChatRun, message: NormalizedMessage): Norma
     evictRunLater(run.appSessionId);
   }
 
-  if (message.kind === 'text' && message.role === 'assistant' && !message.parentToolUseId
-    && message.content?.trim()) run.lastAnswer = message.content;
+  if (!message.parentToolUseId) {
+    if (message.kind === 'stream_delta' && typeof message.content === 'string') {
+      run.streamBuffer += message.content;
+    } else if (message.kind === 'stream_end') {
+      flushStreamAnswer(run);
+    } else if (message.kind === 'text' && message.role === 'assistant') {
+      if (message.content?.trim()) run.lastAnswer = message.content;
+      run.streamBuffer = '';
+    } else if (message.kind === 'tool_use' || message.kind === 'tool_result' || message.kind === 'thinking') {
+      flushStreamAnswer(run);
+    }
+  }
 
   try {
     run.ideas.event(outbound);
@@ -445,6 +470,7 @@ export const chatRunRegistry = {
       thinkingMs: 0,
       sawThinking: false,
       lastAnswer: null,
+      streamBuffer: '',
       appSessionId: input.appSessionId,
       provider: input.provider,
       providerSessionId: input.providerSessionId,
@@ -649,13 +675,16 @@ export const chatRunRegistry = {
    * An empty array with `run.lastSeq > afterSeq` not covered by the buffer
    * means the buffer was truncated; the client should refresh over REST.
    */
-  replayEvents(appSessionId: string, afterSeq: number): NormalizedMessage[] {
+  replayEvents(appSessionId: string, afterSeq: number, clientRunId?: string | null): NormalizedMessage[] {
     const run = runs.get(appSessionId);
     if (!run) {
       return [];
     }
 
-    return run.events.filter((event) => typeof event.seq === 'number' && event.seq > afterSeq);
+    const effectiveAfterSeq = (clientRunId && clientRunId !== run.runId) || afterSeq > run.lastSeq
+      ? 0
+      : afterSeq;
+    return run.events.filter((event) => typeof event.seq === 'number' && event.seq > effectiveAfterSeq);
   },
 
   /**

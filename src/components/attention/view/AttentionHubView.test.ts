@@ -150,3 +150,29 @@ test('hub with «Таймер кэша» off: the same Claude rows, no cache not
   assert.doesNotMatch(html, /кэш/);
   assert.doesNotMatch(html, /data-cache-note/);
 });
+
+test('hub: renders per-row dismiss button only for unread done/failed and soft questions when onMarkSeen is provided', () => {
+  const html = render(React.createElement(AttentionHubView, {
+    items: [
+      item({ sessionId: 'ask', state: 'waiting', reason: 'ask', unread: true, detail: { requestId: 'r1', question: 'Выбор?' } }),
+      item({ sessionId: 'plan', state: 'waiting', reason: 'plan', unread: true, detail: { requestId: 'r2', question: 'План?' } }),
+      item({ sessionId: 'perm', state: 'waiting', reason: 'permission', unread: true, detail: { requestId: 'r3', question: 'Bash?' } }),
+      item({ sessionId: 'soft', state: 'waiting', reason: 'text_question', unread: true, detail: { question: 'Делать?' } }),
+      item({ sessionId: 'manual', state: 'waiting', reason: 'manual_ask', unread: true, detail: { excerpt: 'Введи код' } }),
+      item({ sessionId: 'run', state: 'working', unread: true }),
+      item({ sessionId: 'done-unread', state: 'done', unread: true }),
+      item({ sessionId: 'fail-unread', state: 'failed', reason: 'error', unread: true }),
+    ],
+    nowMs: NOW,
+    onOpenSession: () => {},
+    onMarkSeen: () => {},
+    onMarkAllSeen: () => {},
+  }));
+
+  for (const id of ['soft', 'manual', 'done-unread', 'fail-unread']) {
+    assert.match(html, new RegExp(`data-attention-dismiss="${id}"`), `expected dismiss button for ${id}`);
+  }
+  for (const id of ['ask', 'plan', 'perm', 'run']) {
+    assert.doesNotMatch(html, new RegExp(`data-attention-dismiss="${id}"`), `unexpected dismiss button for ${id}`);
+  }
+});

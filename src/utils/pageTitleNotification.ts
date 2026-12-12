@@ -9,7 +9,7 @@
 
 const COMPLETION_TITLE_INDICATOR = '[Done]';
 const TITLE_INDICATOR_CLEAR_DELAY_MS = 2000;
-const DEFAULT_BASE_TITLE = 'Neo3 Agent System';
+const DEFAULT_BASE_TITLE = 'Neo3 AI';
 
 type TitleParts = { base: string; count: number; done: boolean };
 

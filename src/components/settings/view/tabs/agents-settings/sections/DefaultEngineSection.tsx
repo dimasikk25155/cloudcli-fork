@@ -20,9 +20,11 @@ const DEFAULT_CHAT_PROVIDER_CACHE_KEY = 'default-chat-provider';
 const LAST_USED = '';
 
 const ENGINE_LABELS: Record<string, string> = {
+  gemini: 'Antigravity',
   claude: 'Claude',
   codex: 'Codex',
   grok: 'Grok',
+  opencode: 'OpenCode',
 };
 
 export default function DefaultEngineSection() {

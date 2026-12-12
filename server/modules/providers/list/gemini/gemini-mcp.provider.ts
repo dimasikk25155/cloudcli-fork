@@ -1,3 +1,4 @@
+import fsSync from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -13,24 +14,32 @@ import {
 } from '@/shared/utils.js';
 
 /**
- * Gemini keeps MCP servers under `mcpServers` in its settings.json, in the same
- * Claude-Code-style shape the other providers use:
- *   { "mcpServers": { name: { command, args, env } | { url, headers? } } }
- * Scopes:
- *   user    — ~/.gemini/settings.json (or $GEMINI_HOME/settings.json)
- *   project — <workspace>/.gemini/settings.json
+ * Antigravity CLI (`agy`) reads global MCP servers from
+ * `~/.gemini/config/mcp_config.json` (and workspace `.agents/mcp_config.json`,
+ * with legacy `.gemini/settings.json` fallback on read).
  *
- * Unlike the other providers, this file is NOT MCP-only — it also holds the
- * user's own Gemini settings (auth type, UI preferences). Every write therefore
- * reads the whole document, replaces just the `mcpServers` branch and writes it
- * back, so unrelated settings survive untouched.
+ * Entries may carry Antigravity-specific metadata (`$typeName`, `disabled`) and
+ * use `serverUrl` for Streamable HTTP servers alongside `url`. Preserve all
+ * unknown root and per-server fields on writes.
  */
-const resolveGeminiSettingsPath = (scope: McpScope, workspacePath: string): string =>
-  scope === 'user'
-    ? path.join(getGeminiHome(), 'settings.json')
-    : path.join(workspacePath, '.gemini', 'settings.json');
+const resolveGeminiMcpReadPath = (scope: McpScope, workspacePath: string): string => {
+  if (scope === 'user') {
+    return path.join(getGeminiHome(), 'config', 'mcp_config.json');
+  }
+  const agentsPath = path.join(workspacePath, '.agents', 'mcp_config.json');
+  if (fsSync.existsSync(agentsPath)) {
+    return agentsPath;
+  }
+  const legacyPath = path.join(workspacePath, '.gemini', 'settings.json');
+  return fsSync.existsSync(legacyPath) ? legacyPath : agentsPath;
+};
 
-const readGeminiSettings = async (filePath: string): Promise<Record<string, unknown>> => {
+const resolveGeminiMcpWritePath = (scope: McpScope, workspacePath: string): string =>
+  scope === 'user'
+    ? path.join(getGeminiHome(), 'config', 'mcp_config.json')
+    : path.join(workspacePath, '.agents', 'mcp_config.json');
+
+const readGeminiMcpConfig = async (filePath: string): Promise<Record<string, unknown>> => {
   try {
     const content = await readFile(filePath, 'utf8');
     return readObjectRecord(JSON.parse(content)) ?? {};
@@ -44,7 +53,7 @@ const readGeminiSettings = async (filePath: string): Promise<Record<string, unkn
   }
 };
 
-const writeGeminiSettings = async (filePath: string, data: Record<string, unknown>): Promise<void> => {
+const writeGeminiMcpConfig = async (filePath: string, data: Record<string, unknown>): Promise<void> => {
   await mkdir(path.dirname(filePath), { recursive: true });
   await writeFile(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
 };
@@ -55,8 +64,8 @@ export class GeminiMcpProvider extends McpProvider {
   }
 
   protected async readScopedServers(scope: McpScope, workspacePath: string): Promise<Record<string, unknown>> {
-    const settings = await readGeminiSettings(resolveGeminiSettingsPath(scope, workspacePath));
-    return readObjectRecord(settings.mcpServers) ?? {};
+    const config = await readGeminiMcpConfig(resolveGeminiMcpReadPath(scope, workspacePath));
+    return readObjectRecord(config.mcpServers) ?? {};
   }
 
   protected async writeScopedServers(
@@ -64,10 +73,10 @@ export class GeminiMcpProvider extends McpProvider {
     workspacePath: string,
     servers: Record<string, unknown>,
   ): Promise<void> {
-    const filePath = resolveGeminiSettingsPath(scope, workspacePath);
-    const settings = await readGeminiSettings(filePath);
-    settings.mcpServers = servers;
-    await writeGeminiSettings(filePath, settings);
+    const filePath = resolveGeminiMcpWritePath(scope, workspacePath);
+    const config = await readGeminiMcpConfig(filePath);
+    config.mcpServers = servers;
+    await writeGeminiMcpConfig(filePath, config);
   }
 
   protected buildServerConfig(input: UpsertProviderMcpServerInput): Record<string, unknown> {
@@ -94,8 +103,22 @@ export class GeminiMcpProvider extends McpProvider {
     }
 
     return {
-      url: input.url,
+      serverUrl: input.url,
       ...(input.headers ? { headers: input.headers } : {}),
+    };
+  }
+
+  protected mergeServerConfig(previous: unknown, input: UpsertProviderMcpServerInput): Record<string, unknown> {
+    const preserved = { ...(readObjectRecord(previous) ?? {}) };
+    const oppositeKeys = input.transport === 'stdio'
+      ? ['url', 'serverUrl', 'headers']
+      : ['command', 'args', 'env', 'url'];
+    for (const key of oppositeKeys) {
+      delete preserved[key];
+    }
+    return {
+      ...preserved,
+      ...this.buildServerConfig(input),
     };
   }
 
@@ -105,7 +128,7 @@ export class GeminiMcpProvider extends McpProvider {
     rawConfig: unknown,
   ): ProviderMcpServer | null {
     const config = readObjectRecord(rawConfig);
-    if (!config) {
+    if (!config || config.disabled === true) {
       return null;
     }
 
@@ -122,7 +145,7 @@ export class GeminiMcpProvider extends McpProvider {
       };
     }
 
-    const url = readOptionalString(config.url);
+    const url = readOptionalString(config.url) ?? readOptionalString(config.serverUrl);
     if (url) {
       return {
         provider: 'gemini',

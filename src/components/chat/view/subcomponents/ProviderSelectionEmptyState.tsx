@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
 
@@ -23,10 +23,12 @@ import {
 } from "../../../../shared/view/ui";
 import { applyProviderModel } from "../../utils/providerModelState";
 import { SELECTABLE_PROVIDERS, selectableModels } from "../../../../utils/providerSelectionPolicy";
+import { listProviderInComposer, readOpenCodeModelsVisible, subscribeOpenCodeModelsVisible } from "../../utils/openCodeModelMenu";
+import NewYearTreeEmblem from "../../../branding/NewYearTreeEmblem";
 
 import FirstTaskHints from "./FirstTaskHints";
 
-const PROVIDER_NAMES = { claude: "Anthropic", codex: "OpenAI", grok: "xAI", opencode: "OpenCode" };
+const PROVIDER_NAMES = { claude: "Anthropic", codex: "OpenAI", grok: "xAI", gemini: "Antigravity", opencode: "OpenCode" };
 const PROVIDER_META = SELECTABLE_PROVIDERS.map(id => ({ id, name: PROVIDER_NAMES[id] }));
 
 const MOD_KEY =
@@ -107,7 +109,7 @@ function getProviderDisplayName(p: LLMProvider) {
   if (p === "codex") return "Codex";
   if (p === "opencode") return "OpenCode";
   if (p === "kimi") return "Kimi";
-  if (p === "gemini") return "Gemini";
+  if (p === "gemini") return "Antigravity";
   if (p === "grok") return "Grok";
   return "Claude";
 }
@@ -138,16 +140,21 @@ export default function ProviderSelectionEmptyState({
 }: ProviderSelectionEmptyStateProps) {
   const { t } = useTranslation("chat");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const showOpenCodeModels = useSyncExternalStore(
+    subscribeOpenCodeModelsVisible,
+    readOpenCodeModelsVisible,
+    () => false,
+  );
 
   const visibleProviderGroups = useMemo<ProviderGroup[]>(() => {
-    return PROVIDER_META.map((p) => ({
+    return PROVIDER_META.filter((p) => listProviderInComposer(p.id, showOpenCodeModels)).map((p) => ({
       id: p.id,
       name: p.name,
       // `hidden` models are wired but deliberately not offered (see
       // ProviderModelOption.hidden) — same rule as the composer's model chip.
       models: selectableModels(p.id, providerModelCatalog[p.id]),
     }));
-  }, [providerModelCatalog]);
+  }, [providerModelCatalog, showOpenCodeModels]);
 
   const currentModel = getCurrentModel(
     provider,
@@ -219,7 +226,8 @@ export default function ProviderSelectionEmptyState({
     return (
       <div className="flex h-full items-center justify-center px-4">
         <div className="w-full max-w-[34.25rem]">
-          <div className="mb-8 text-center">
+          <div className="mb-6 text-center sm:mb-8">
+            <NewYearTreeEmblem />
             <h2 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
               {t("providerSelection.title")}
             </h2>
@@ -390,6 +398,7 @@ export default function ProviderSelectionEmptyState({
     return (
       <div className="flex h-full items-center justify-center">
         <div className="max-w-[34.25rem] px-6 text-center">
+          <NewYearTreeEmblem />
           <p className="mb-1.5 text-lg font-semibold text-foreground">
             {t("session.continue.title")}
           </p>

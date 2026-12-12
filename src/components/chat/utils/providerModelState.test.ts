@@ -133,7 +133,7 @@ test('new choice lists stay curated across refreshes and never restore a hidden 
     { value: 'gpt-5.6-terra', label: 'Terra' },
     { value: 'gpt-7-astra', label: 'Future confirmed Astra' },
   ] };
-  assert.deepEqual(SELECTABLE_PROVIDERS, ['claude', 'codex', 'grok', 'opencode']);
+  assert.deepEqual(SELECTABLE_PROVIDERS, ['gemini', 'claude', 'codex', 'grok', 'opencode']);
   assert.deepEqual(selectableModels('codex', definition).map(option => option.value), ['gpt-6-sol', 'gpt-7-astra']);
   assert.deepEqual(selectableModels('cursor', definition), []);
   assert.deepEqual(selectableModels('codex', null), []);

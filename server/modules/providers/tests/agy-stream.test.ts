@@ -1,0 +1,450 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+// eslint-disable-next-line boundaries/no-unknown -- CLI entry wrapper sits outside server/modules boundary elements
+import { buildAgyArgs, buildAgyProcessEnv } from '../../../gemini-cli.js';
+import { appendImagesInputTag } from '../../../shared/image-attachments.js';
+import { resolveGeminiJailHomeForConversation } from '../../../shared/user-jail.js';
+import { GeminiSessionsProvider, readGeminiSessionBudget } from '../list/gemini/gemini-sessions.provider.js';
+
+const provider = new GeminiSessionsProvider();
+
+test('agy args are the official headless flags, not the retired gemini CLI', () => {
+  assert.deepEqual(buildAgyArgs({
+    prompt: 'hi',
+    model: 'gemini-4-hydrogen',
+    effort: 'high',
+    permissionMode: 'plan',
+    conversationId: null,
+  }), [
+    '-p', 'hi',
+    '--output-format', 'stream-json',
+    '--mode', 'plan',
+    '--model', 'gemini-4-hydrogen',
+    '--effort', 'high',
+  ]);
+
+  assert.deepEqual(buildAgyArgs({
+    prompt: 'go',
+    model: 'gemini-4-hydrogen',
+    effort: 'low',
+    permissionMode: 'bypassPermissions',
+    conversationId: 'conv-1',
+  }), [
+    '-p', 'go',
+    '--output-format', 'stream-json',
+    '--dangerously-skip-permissions',
+    '--model', 'gemini-4-hydrogen',
+    '--effort', 'low',
+    '--conversation', 'conv-1',
+  ]);
+});
+
+test('the Gemini 4 chip becomes --model plus --effort, and an old suffixed id keeps its level', () => {
+  const untouched = buildAgyArgs({
+    prompt: 'hi',
+    model: 'gemini-4-hydrogen',
+    effort: 'default',
+    permissionMode: 'plan',
+    conversationId: null,
+  });
+  assert.equal(untouched[untouched.indexOf('--model') + 1], 'gemini-4-hydrogen');
+  assert.equal(untouched[untouched.indexOf('--effort') + 1], 'high');
+
+  const legacy = buildAgyArgs({
+    prompt: 'hi',
+    model: 'gemini-4-hydrogen-low',
+    effort: 'default',
+    permissionMode: 'plan',
+    conversationId: null,
+  });
+  assert.equal(legacy[legacy.indexOf('--model') + 1], 'gemini-4-hydrogen');
+  assert.equal(legacy[legacy.indexOf('--effort') + 1], 'low');
+
+  const chipWins = buildAgyArgs({
+    prompt: 'hi',
+    model: 'gemini-4-hydrogen-low',
+    effort: 'xhigh',
+    permissionMode: 'plan',
+    conversationId: null,
+  });
+  assert.equal(chipWins[chipWins.indexOf('--effort') + 1], 'xhigh');
+
+  const otherFamily = buildAgyArgs({
+    prompt: 'hi',
+    model: 'claude-opus',
+    effort: 'default',
+    permissionMode: 'plan',
+    conversationId: null,
+  });
+  assert.equal(otherFamily[otherFamily.indexOf('--model') + 1], 'claude-opus');
+  assert.equal(otherFamily.includes('--effort'), false);
+
+  const otherWithChip = buildAgyArgs({
+    prompt: 'hi',
+    model: 'claude-opus',
+    effort: 'medium',
+    permissionMode: 'plan',
+    conversationId: null,
+  });
+  assert.equal(otherWithChip[otherWithChip.indexOf('--model') + 1], 'claude-opus');
+  assert.equal(otherWithChip[otherWithChip.indexOf('--effort') + 1], 'medium');
+});
+
+test('agy stream shows the live answer once and keeps the conversation id', () => {
+  const created = provider.normalizeMessage({
+    event: 'init',
+    conversation_id: 'conv-1',
+    init: { model: 'gemini-4-hydrogen-low' },
+  }, null);
+  assert.equal(created[0]?.kind, 'session_created');
+  assert.equal(created[0]?.newSessionId, 'conv-1');
+
+  const live = provider.normalizeMessage({
+    event: 'step_update',
+    step_update: { conversation_id: 'conv-1', state: 'ACTIVE', step_type: 'agent_response', text_delta: 'ok' },
+  }, 'conv-1');
+  assert.equal(live[0]?.kind, 'stream_delta');
+  assert.equal(live[0]?.content, 'ok');
+
+  const done = provider.normalizeMessage({
+    event: 'step_update',
+    step_update: { conversation_id: 'conv-1', state: 'DONE', step_type: 'user_input' },
+  }, 'conv-1');
+  assert.deepEqual(done, []);
+
+  const result = provider.normalizeMessage({
+    event: 'result',
+    result: { conversation_id: 'conv-1', status: 'SUCCESS', response: 'ok\n' },
+  }, 'conv-1');
+  assert.deepEqual(result, []);
+});
+
+test('a failed agy turn surfaces the error text', () => {
+  const failed = provider.normalizeMessage({
+    event: 'result',
+    result: { status: 'ERROR', response: 'quota' },
+  }, 'conv-1');
+  assert.equal(failed[0]?.kind, 'error');
+  assert.equal(failed[0]?.content, 'quota');
+});
+
+test('agy stream emits thinking, tool_use/tool_result, token_budget, and denied_actions errors', () => {
+  const convId = 'conv-stream-rich';
+  provider.normalizeMessage({
+    event: 'init',
+    conversation_id: convId,
+    init: { model: 'gemini-4-carbon' },
+  }, null);
+
+  // Thinking deltas buffer until text_delta arrives so the UI gets one thinking block
+  assert.deepEqual(provider.normalizeMessage({
+    event: 'step_update',
+    step_update: { conversation_id: convId, step_index: 3, state: 'ACTIVE', step_type: 'agent_response', thinking_delta: 'Check ' },
+  }, convId), []);
+
+  const textMsgs = provider.normalizeMessage({
+    event: 'step_update',
+    step_update: { conversation_id: convId, step_index: 3, state: 'ACTIVE', step_type: 'agent_response', thinking_delta: 'files.', text_delta: 'Привет' },
+  }, convId);
+  assert.equal(textMsgs[0]?.kind, 'thinking');
+  assert.equal(textMsgs[0]?.content, 'Check files.');
+  assert.equal(textMsgs[1]?.kind, 'stream_delta');
+  assert.equal(textMsgs[1]?.content, 'Привет');
+
+  const doneText = provider.normalizeMessage({
+    event: 'step_update',
+    step_update: {
+      conversation_id: convId,
+      step_index: 3,
+      state: 'DONE',
+      step_type: 'agent_response',
+      usage: { input_tokens: 1000, cache_read_tokens: 4000, output_tokens: 200 },
+    },
+  }, convId);
+  assert.equal(doneText[0]?.kind, 'stream_end');
+  assert.equal(doneText[1]?.kind, 'status');
+  assert.equal(doneText[1]?.text, 'token_budget');
+  assert.equal((doneText[1]?.tokenBudget as Record<string, unknown>)?.used, 5200);
+  assert.equal((doneText[1]?.tokenBudget as Record<string, unknown>)?.total, 1_000_000);
+
+  // Active -> Done tool sequence should emit tool_use once and then tool_result
+  const toolStart = provider.normalizeMessage({
+    event: 'step_update',
+    step_update: {
+      conversation_id: convId,
+      step_index: 4,
+      state: 'ACTIVE',
+      step_type: 'tool',
+      tool_name: 'run_command',
+      tool_info: { name: 'run_command', parameters: { CommandLine: 'pwd' } },
+    },
+  }, convId);
+  assert.equal(toolStart.length, 1);
+  assert.equal(toolStart[0]?.kind, 'tool_use');
+  assert.equal(toolStart[0]?.toolName, 'run_command');
+
+  const toolEnd = provider.normalizeMessage({
+    event: 'step_update',
+    step_update: {
+      conversation_id: convId,
+      step_index: 4,
+      state: 'DONE',
+      step_type: 'tool',
+      tool_name: 'run_command',
+      tool_info: { name: 'run_command', output: '/tmp/ok' },
+    },
+  }, convId);
+  assert.equal(toolEnd.length, 1);
+  assert.equal(toolEnd[0]?.kind, 'tool_result');
+  assert.equal(toolEnd[0]?.toolId, toolStart[0]?.toolId);
+  assert.equal(toolEnd[0]?.content, '/tmp/ok');
+  assert.equal(toolEnd[0]?.isError, false);
+
+  // Fast tool error without prior ACTIVE event should synthesize tool_use + isError tool_result
+  const fastError = provider.normalizeMessage({
+    event: 'step_update',
+    step_update: {
+      conversation_id: convId,
+      step_index: 5,
+      state: 'ERROR',
+      step_type: 'tool',
+      tool_name: 'read_file',
+      tool_info: { name: 'read_file', parameters: { Path: '/missing' }, error: { message: 'file does not exist' } },
+    },
+  }, convId);
+  assert.equal(fastError.length, 2);
+  assert.equal(fastError[0]?.kind, 'tool_use');
+  assert.equal(fastError[1]?.kind, 'tool_result');
+  assert.equal(fastError[1]?.isError, true);
+  assert.equal(fastError[1]?.content, 'file does not exist');
+
+  // Denied actions with empty response surface a clear headless error
+  const denied = provider.normalizeMessage({
+    event: 'result',
+    result: {
+      conversation_id: convId,
+      status: 'SUCCESS',
+      response: '',
+      denied_actions: [{ action: 'command', display_name: 'Bash' }],
+    },
+  }, convId);
+  assert.equal(denied[0]?.kind, 'error');
+  assert.match(String(denied[0]?.content), /Bash/);
+});
+
+test('fetchHistory and readGeminiSessionBudget parse agy transcript_full.jsonl safely', async () => {
+  const prevHome = process.env.GEMINI_HOME;
+  const tmpHome = await mkdtemp(path.join(os.tmpdir(), 'agy-history-'));
+  process.env.GEMINI_HOME = tmpHome;
+
+  try {
+    const convId = 'conv-hist-1';
+    const logsDir = path.join(tmpHome, 'antigravity-cli', 'brain', convId, '.system_generated', 'logs');
+    await mkdir(logsDir, { recursive: true });
+    const rows = [
+      {
+        step_index: 0,
+        source: 'USER_EXPLICIT',
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: '2026-12-10T12:00:00Z',
+        content: `<USER_REQUEST>\n<agent_brief>hidden</agent_brief>\n${appendImagesInputTag('Проверь статус', [{ path: '/tmp/pic.png', name: 'pic.png' }])}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nignored\n</ADDITIONAL_METADATA>`,
+      },
+      {
+        step_index: 1,
+        source: 'SYSTEM_SDK',
+        type: 'SYSTEM_MESSAGE',
+        status: 'DONE',
+        created_at: '2026-12-10T12:00:01Z',
+        content: 'system prompt',
+      },
+      {
+        step_index: 2,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: '2026-12-10T12:00:02Z',
+        model: 'gemini-4-neon-high',
+        input_tokens: 1500,
+        cache_read_tokens: 30000,
+        output_tokens: 250,
+        thinking: 'Checking git status first',
+        content: 'Смотрю статус.',
+        tool_calls: [{ name: 'run_command', args: { CommandLine: 'git status' } }],
+      },
+      {
+        step_index: 3,
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'DONE',
+        created_at: '2026-12-10T12:00:03Z',
+        content: 'Created At: 2026-12-10T15:00:03+03:00\nCompleted At: 2026-12-10T15:00:03+03:00\nCommand exited with code 0.\n\nclean',
+      },
+    ];
+    await writeFile(path.join(logsDir, 'transcript_full.jsonl'), `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+
+    const history = await provider.fetchHistory(convId);
+    assert.equal(history.total, 4);
+    assert.equal(history.messages[0]?.role, 'user');
+    assert.equal(history.messages[0]?.content, 'Проверь статус');
+    assert.deepEqual(history.messages[0]?.images, [{ path: '/tmp/pic.png', name: 'pic.png' }]);
+    assert.equal(history.messages[1]?.kind, 'thinking');
+    assert.equal(history.messages[1]?.content, 'Checking git status first');
+    assert.equal(history.messages[2]?.role, 'assistant');
+    assert.equal(history.messages[2]?.content, 'Смотрю статус.');
+    assert.equal(history.messages[3]?.kind, 'tool_use');
+    assert.equal(history.messages[3]?.toolName, 'run_command');
+    assert.equal(history.messages[3]?.toolResult?.isError, false);
+    assert.match(String(history.messages[3]?.toolResult?.content), /clean/);
+
+    const budget = await readGeminiSessionBudget(convId);
+    assert.equal(budget.used, 31750);
+    assert.equal(budget.total, 1_000_000);
+    assert.equal(budget.inputTokens, 31500);
+    assert.equal(budget.outputTokens, 250);
+
+    const missing = await readGeminiSessionBudget('../escape');
+    assert.deepEqual(missing, { used: null });
+  } finally {
+    if (prevHome === undefined) delete process.env.GEMINI_HOME;
+    else process.env.GEMINI_HOME = prevHome;
+    await rm(tmpHome, { recursive: true, force: true });
+  }
+});
+
+test('buildAgyProcessEnv isolates HOME, sets NEO3_JAIL_ROOT for jailed runs, and wires Claude project memory dir', () => {
+  const env = buildAgyProcessEnv(
+    { PATH: '/usr/bin', HOME: '/Users/dima', GEMINI_HOME: '/Users/dima/.gemini' },
+    { jail: { root: '/Users/dima/Projects/app', userId: 4 }, senderNote: 'Этот ход отправил тиммейт с логином volkodav' },
+    {},
+    '/Users/dima/.cloudcli/jail/users/4/gemini-home',
+  );
+  assert.equal(env.HOME, '/Users/dima/.cloudcli/jail/users/4/gemini-home');
+  assert.equal(env.GEMINI_HOME, undefined);
+  assert.equal(env.NEO3_JAIL_ROOT, '/Users/dima/Projects/app');
+  assert.equal(env.NEO3_CLAUDE_PROJECT_MEMORY_DIR, '/Users/dima/.claude/projects/-Users-dima-Projects-app/memory');
+  assert.match(String(env.NEO3_SENDER_NOTE), /строго внутри папки проекта/);
+  assert.match(String(env.NEO3_SENDER_NOTE), /volkodav/);
+
+  // Admin resuming a teammate's Gemini chat: keeps teammate HOME for conversation lookup,
+  // drops NEO3_JAIL_ROOT, and still points memory at the owner's ~/.claude/projects/<key>/memory.
+  const adminResumeEnv = buildAgyProcessEnv(
+    { PATH: '/usr/bin', HOME: '/Users/dima', GEMINI_HOME: '/Users/dima/.gemini' },
+    { cwd: '/Users/dima/Projects/app', senderNote: 'Этот ход отправил админ Neo3' },
+    {},
+    '/Users/dima/.cloudcli/jail/users/4/gemini-home',
+  );
+  assert.equal(adminResumeEnv.HOME, '/Users/dima/.cloudcli/jail/users/4/gemini-home');
+  assert.equal(adminResumeEnv.NEO3_JAIL_ROOT, undefined);
+  assert.equal(adminResumeEnv.NEO3_CLAUDE_PROJECT_MEMORY_DIR, '/Users/dima/.claude/projects/-Users-dima-Projects-app/memory');
+  assert.match(String(adminResumeEnv.NEO3_SENDER_NOTE), /админ Neo3/);
+});
+
+test('resolveGeminiJailHomeForConversation finds teammate gemini-home by jsonlPath or disk fallback', async (t) => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'agy-jail-lookup-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+
+  const jailHome = path.join(home, '.cloudcli', 'jail', 'users', '4', 'gemini-home');
+  const jailConvDir = path.join(jailHome, '.gemini', 'antigravity-cli', 'conversations');
+  const ownerConvDir = path.join(home, '.gemini', 'antigravity-cli', 'conversations');
+  await mkdir(jailConvDir, { recursive: true });
+  await mkdir(ownerConvDir, { recursive: true });
+
+  await writeFile(path.join(jailConvDir, 'conv-team-1.db'), '');
+  await writeFile(path.join(ownerConvDir, 'conv-owner-1.db'), '');
+
+  const jsonl = path.join(jailHome, '.gemini', 'antigravity-cli', 'brain', 'conv-team-1', '.system_generated', 'logs', 'transcript_full.jsonl');
+  assert.equal(resolveGeminiJailHomeForConversation('conv-team-1', { home, jsonlPath: jsonl }), jailHome);
+  assert.equal(resolveGeminiJailHomeForConversation('conv-team-1', { home }), jailHome);
+  assert.equal(resolveGeminiJailHomeForConversation('conv-owner-1', { home }), null);
+  assert.equal(resolveGeminiJailHomeForConversation('conv-missing', { home }), null);
+  assert.equal(resolveGeminiJailHomeForConversation('../escape', { home }), null);
+});
+
+test('agy-jail-hooks.mjs stays inside NEO3_JAIL_ROOT, loads MEMORY.md + distinct CLAUDE.md, and scopes Keychain guard to jailed runs', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'agy-jail-hook-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const parentClaude = path.join(root, 'CLAUDE.md');
+  const project = path.join(root, 'project');
+  const projectSym = path.join(root, 'project-sym');
+  const projectStub = path.join(root, 'project-stub');
+  const memDir = path.join(root, 'memory');
+  await mkdir(project, { recursive: true });
+  await mkdir(projectSym, { recursive: true });
+  await mkdir(projectStub, { recursive: true });
+  await mkdir(memDir, { recursive: true });
+
+  await writeFile(parentClaude, 'SECRET PARENT RULES\n');
+  await writeFile(path.join(project, 'AGENTS.md'), 'NATIVE AGENTS RULES\n');
+  await writeFile(path.join(project, 'CLAUDE.md'), '@AGENTS.md\n\nPROJECT ONLY RULES\n');
+
+  await writeFile(path.join(projectSym, 'CLAUDE.md'), 'SYMLINKED RULES\n');
+  await symlink(path.join(projectSym, 'CLAUDE.md'), path.join(projectSym, 'AGENTS.md'));
+
+  await writeFile(path.join(projectStub, 'AGENTS.md'), 'REAL AGENTS RULES\n');
+  await writeFile(path.join(projectStub, 'CLAUDE.md'), '@AGENTS.md\n');
+
+  await writeFile(path.join(memDir, 'MEMORY.md'), '- [Rule](rule-one.md) — never run backtests before research\n');
+  await writeFile(path.join(memDir, 'rule-one.md'), 'Details of rule one\n');
+
+  const hookPath = path.resolve(process.cwd(), 'scripts/hooks/agy-jail-hooks.mjs');
+  const invoke = (event: string, payload: unknown, extraEnv: Record<string, string | undefined> = {}) => {
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      NEO3_JAIL_ROOT: project,
+      NEO3_CLAUDE_PROJECT_MEMORY_DIR: memDir,
+      ...extraEnv,
+    };
+    for (const [k, v] of Object.entries(env)) {
+      if (v === undefined) delete env[k];
+    }
+    const res = spawnSync(process.execPath, [hookPath, event], {
+      input: JSON.stringify(payload),
+      encoding: 'utf8',
+      env: env as NodeJS.ProcessEnv,
+    });
+    assert.equal(res.status, 0, res.stderr);
+    return JSON.parse(res.stdout || '{}');
+  };
+
+  // Distinct CLAUDE.md alongside AGENTS.md is injected, plus MEMORY.md and topic file listing
+  const started = invoke('session-start', { workspacePaths: [project] });
+  const injectedText = JSON.stringify(started);
+  assert.match(injectedText, /PROJECT ONLY RULES/);
+  assert.doesNotMatch(injectedText, /SECRET PARENT RULES/);
+  assert.match(injectedText, /never run backtests before research/);
+  assert.match(injectedText, /rule-one\.md/);
+
+  // Symlinked AGENTS.md -> CLAUDE.md is skipped (already loaded natively by agy)
+  const startedSym = invoke('session-start', { workspacePaths: [projectSym] }, { NEO3_JAIL_ROOT: projectSym });
+  assert.doesNotMatch(JSON.stringify(startedSym), /SYMLINKED RULES/);
+
+  // Pure @AGENTS.md stub CLAUDE.md is skipped
+  const startedStub = invoke('session-start', { workspacePaths: [projectStub] }, { NEO3_JAIL_ROOT: projectStub });
+  assert.doesNotMatch(JSON.stringify(startedStub), /PROJECT RULES from/);
+
+  const preInv = invoke('pre-invocation', { invocationNum: 0 }, { NEO3_SENDER_NOTE: 'JAIL NOTE' });
+  assert.match(JSON.stringify(preInv), /JAIL NOTE/);
+  assert.match(JSON.stringify(preInv), /МСК/);
+
+  const blocked = invoke('pre-tool', {
+    toolCall: { name: 'run_command', args: { CommandLine: 'security find-generic-password -s foo' } },
+  });
+  assert.equal(blocked.decision, 'deny');
+
+  // Admin resuming in teammate home (no NEO3_JAIL_ROOT): Keychain guard does not block admin
+  const adminAllowed = invoke('pre-tool', {
+    toolCall: { name: 'run_command', args: { CommandLine: 'security find-generic-password -s foo' } },
+  }, { NEO3_JAIL_ROOT: undefined });
+  assert.equal(adminAllowed.decision, 'allow');
+
+  const allowed = invoke('pre-tool', {
+    toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } },
+  });
+  assert.equal(allowed.decision, 'allow');
+});

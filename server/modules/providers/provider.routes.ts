@@ -1,13 +1,12 @@
-import { canAccessProject, canAccessSession } from '@/modules/websocket/services/project-access.service.js';
 import express, { type Request, type Response } from 'express';
 
 import { appConfigDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { assertCanLinkNewChild, linkSession, relatedSessionIds } from '@/modules/session-links/index.js';
-import { chatRunRegistry } from '@/modules/websocket/index.js';
+import { canAccessProject, canAccessSession, chatRunRegistry } from '@/modules/websocket/index.js';
 import { providerAuthService } from '@/modules/providers/services/provider-auth.service.js';
 import { providerCapabilitiesService } from '@/modules/providers/services/provider-capabilities.service.js';
 import { mcpServerNamesByScope, providerMcpService, redactMcpServerSecrets } from '@/modules/providers/services/mcp.service.js';
-import { autoRelayService } from '@/modules/auto-relay/auto-relay.service.js';
+import { autoRelayService } from '@/modules/auto-relay/index.js';
 import { providerModelsService } from '@/modules/providers/services/provider-models.service.js';
 import { providerSkillsService } from '@/modules/providers/services/skills.service.js';
 import { sessionConversationsSearchService } from '@/modules/providers/services/session-conversations-search.service.js';
@@ -23,6 +22,7 @@ import type {
   UpsertProviderMcpServerInput,
 } from '@/shared/types.js';
 import { isAdminUser, projectAccessFor } from '@/shared/project-access.js';
+import { isSupportedProvider } from '@/shared/providers.js';
 import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils.js';
 
 const router = express.Router();
@@ -298,21 +298,16 @@ const parseProviderSkillCreatePayload = (payload: unknown): ProviderSkillCreateI
 
 const parseProvider = (value: unknown): LLMProvider => {
   const normalized = normalizeProviderParam(value);
-  if (
-    normalized === 'claude'
-    || normalized === 'codex'
-    || normalized === 'cursor'
-    || normalized === 'opencode'
-    || normalized === 'kimi'
-    || normalized === 'grok'
-  ) {
-    return normalized;
+  // One list (shared/providers.js). A hand-copied whitelist here omitted
+  // gemini, so a new Antigravity chat died with 400 before agy ever started.
+  if (!isSupportedProvider(normalized)) {
+    throw new AppError(`Unsupported provider "${normalized}".`, {
+      code: 'UNSUPPORTED_PROVIDER',
+      statusCode: 400,
+    });
   }
 
-  throw new AppError(`Unsupported provider "${normalized}".`, {
-    code: 'UNSUPPORTED_PROVIDER',
-    statusCode: 400,
-  });
+  return normalized as LLMProvider;
 };
 
 const parseSessionRenameSummary = (payload: unknown): string => {

@@ -56,7 +56,7 @@ export default function SessionHubBar({ onOpenSession, opens = 'dialogs' }: Sess
           onClick={() => setOpen(true)}
           aria-haspopup="dialog"
           className="glass-pill touch-manipulation gap-2 px-3 text-xs text-muted-foreground hover:text-foreground"
-          title={toAttention ? 'Ждут тебя' : 'Все диалоги и мастер-сессия'}
+          title={toAttention ? 'Ждут тебя' : 'Активные чаты и мастер-сессия'}
         >
           <MessagesSquare className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />
           <span className="flex items-center gap-1.5">

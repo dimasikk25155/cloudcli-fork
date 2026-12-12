@@ -15,7 +15,7 @@ import { requireSessionAccess } from '@/shared/require-session-access.js';
 
 import { projectsDb, sessionsDb } from '../modules/database/index.js';
 import { readClaudeContextBudget } from '../shared/context-budget.js';
-import { readCodexSessionBudget } from '../modules/providers/index.js';
+import { readCodexSessionBudget, readGeminiSessionBudget } from '../modules/providers/index.js';
 
 // Get token usage for a specific session. `projectId` is the DB primary key;
 // the Claude branch below resolves it to an absolute path via the DB.
@@ -122,6 +122,14 @@ export async function sessionTokenUsageHandler(req, res) {
             } finally {
                 db.close();
             }
+        }
+
+        // Handle Antigravity / Gemini CLI sessions
+        if (provider === 'gemini') {
+            return res.json(await readGeminiSessionBudget(providerNativeSessionId, {
+                jsonlPath: sessionRow.jsonl_path,
+                providerSessionId: providerNativeSessionId,
+            }));
         }
 
         // Handle Codex sessions

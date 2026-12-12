@@ -325,7 +325,11 @@ export async function runHeadlessPrompt(options) {
       await spawnKimi(trimmedPrompt, { ...base, model: model || models.DEFAULT }, collector);
     } else if (provider === 'gemini') {
       const models = (await providerModelsService.getProviderModels('gemini')).models;
-      await spawnGemini(trimmedPrompt, { ...base, model: model || models.DEFAULT, permissionMode: 'bypassPermissions' }, collector);
+      await spawnGemini(
+        trimmedPrompt,
+        { ...base, model: model || models.DEFAULT, effort, permissionMode: readOnly ? 'plan' : 'bypassPermissions', meter },
+        collector,
+      );
     } else if (provider === 'grok') {
       const models = (await providerModelsService.getProviderModels('grok')).models;
       await spawnGrok(trimmedPrompt, { ...base, model: model || models.DEFAULT, effort, permissionMode: 'bypassPermissions', meter }, collector);

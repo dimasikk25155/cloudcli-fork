@@ -109,6 +109,19 @@ test('questions: only waiting sessions the user may see, with choices of a struc
   assert.deepEqual(forMate.map((entry) => entry.sessionId), ['ask']);
 });
 
+test('questions: already-read soft questions (manual_ask, text_question) are excluded, open requests and unread soft questions stay', () => {
+  const { service, setItems } = setup();
+  setItems([
+    ASK,
+    item({ sessionId: 'soft-unread', projectId: 'p1', reason: 'text_question', unread: true, detail: { question: 'Новое?' } }),
+    item({ sessionId: 'manual-read', projectId: 'p1', reason: 'manual_ask', unread: false, detail: { excerpt: 'Старое' } }),
+    item({ sessionId: 'text-read', projectId: 'p1', reason: 'text_question', unread: false, detail: { question: 'Старый вопрос?' } }),
+    item({ sessionId: 'ask-read-flag', projectId: 'p1', reason: 'ask', unread: false, detail: { requestId: 'req-2', question: 'Открытый запрос?' } }),
+  ]);
+  const questions = service.listQuestions(ADMIN);
+  assert.deepEqual(questions.map((entry) => entry.sessionId), ['ask', 'soft-unread', 'ask-read-flag']);
+});
+
 test('send: a structural answer goes to pending-answers, a text answer becomes a chat message', async () => {
   const { service, calls } = setup();
   const result = await service.send(ADMIN, {

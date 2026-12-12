@@ -163,7 +163,7 @@ test('POST /api/providers/sessions with a parent creates a linked chat; refusals
     sessionsDb.createAppSession('http-parent', 'claude', projectA);
     sessionsDb.createAppSession('http-foreign-parent', 'claude', foreignProject);
 
-    const { default: providerRouter } = await import('@/modules/providers/provider.routes.js');
+    const { providerRoutes: providerRouter } = await import('@/modules/providers/index.js');
     const { sessionLinksRoutes } = await import('@/modules/session-links/index.js');
     const app = express();
     app.use(express.json());
@@ -189,6 +189,9 @@ test('POST /api/providers/sessions with a parent creates a linked chat; refusals
     try {
       const created = await create({ provider: 'grok', projectPath: projectA, parentSessionId: 'http-parent', relation: 'thread' });
       assert.equal(created.status, 201);
+      const geminiChat = await create({ provider: 'gemini', projectPath: projectA });
+      assert.equal(geminiChat.status, 201, 'gemini must be allowed to open a chat');
+      assert.ok(((await geminiChat.json()) as { data: { sessionId: string } }).data.sessionId);
       const childId = ((await created.json()) as { data: { sessionId: string } }).data.sessionId;
       assert.ok(childId);
 
@@ -242,9 +245,8 @@ test('renaming or archiving a linked chat re-sends the cards that show it', asyn
     sessionsDb.createAppSession('card-child', 'grok', projectA);
     linkSession({ childSessionId: 'card-child', parentSessionId: 'card-parent', relation: 'relay', user: admin });
 
-    const { default: providerRouter } = await import('@/modules/providers/provider.routes.js');
-    const { clientIdentities } = await import('@/modules/websocket/services/project-access.service.js');
-    const { connectedClients } = await import('@/modules/websocket/services/websocket-state.service.js');
+    const { providerRoutes: providerRouter } = await import('@/modules/providers/index.js');
+    const { clientIdentities, connectedClients } = await import('@/modules/websocket/index.js');
     const frames: Array<{ kind?: string; sessionId?: string; session?: { links?: { parent?: { name: string | null }; children: Array<{ name: string | null }> } } }> = [];
     const socket = { readyState: 1, send: (payload: string) => { frames.push(JSON.parse(payload)); } };
     clientIdentities.set(socket as never, { id: admin.id, role: 'admin' } as never);

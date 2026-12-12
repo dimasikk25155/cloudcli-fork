@@ -111,6 +111,18 @@ test('phone drawer header: no search field and no Home of its own — both are i
   assert.match(desktop, /title="Home screen"/);
 });
 
+test('desktop project search is not a login field, so Firefox does not inject the saved username', () => {
+  const desktop = desktopHeader(render());
+  const input = desktop.match(/<input\b[^>]*nav-search-input[^>]*>/)?.[0]
+    ?? desktop.match(/<input\b[^>]*>/)?.[0]
+    ?? '';
+  assert.match(input, /type="search"/);
+  assert.match(input, /name="neo3-project-filter"/);
+  // React 18 prints the prop as autoComplete; browsers treat that as autocomplete.
+  assert.match(input, /autoComplete="off"|autocomplete="off"/);
+  assert.doesNotMatch(input, /type="text"/);
+});
+
 test('phone drawer header: round glass buttons with names, 44 px to the finger', () => {
   const phone = phoneHeader(render());
   const buttons = [...phone.matchAll(/<button[^>]*data-sidebar-header-action="([^"]+)"[^>]*>/g)];

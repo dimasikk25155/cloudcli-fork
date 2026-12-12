@@ -20,7 +20,7 @@
     "runClaudeCli": "Başlamak için bir proje dizininde Claude CLI çalıştır"
   },
   "app": {
-    "title": "Neo3 Agent System",
+    "title": "Neo3 AI",
     "subtitle": "AI kodlama asistanı arayüzü"
   },
   "sessions": {
