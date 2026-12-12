@@ -7,7 +7,12 @@ import path from 'node:path';
 import crossSpawn from 'cross-spawn';
 
 import { sessionsDb } from './modules/database/index.js';
-import { providerAuthService, providerModelsService, sessionsService } from './modules/providers/index.js';
+import {
+  carriesUnshownThinking,
+  providerAuthService,
+  providerModelsService,
+  sessionsService,
+} from './modules/providers/index.js';
 import { notifyRunFailed, notifyRunStopped } from './services/notification-orchestrator.js';
 import {
   appendImagesInputTag,
@@ -352,6 +357,16 @@ async function spawnGemini(command, options = {}, ws) {
       try {
         feedRunMeter(response);
         const normalized = sessionsService.normalizeMessage('gemini', response, resolvedSessionId);
+        // «Время размышления»: Antigravity hides thinking text in stream-json and
+        // reports `usage.thinking_tokens > 0` when an agent_response step finishes.
+        if (carriesUnshownThinking(response, normalized)) {
+          ws.send(createNormalizedMessage({
+            kind: 'thinking',
+            content: '',
+            sessionId: resolvedSessionId,
+            provider: 'gemini',
+          }));
+        }
         for (const msg of normalized) {
           if (msg.kind === 'session_created' && msg.newSessionId) {
             adoptConversation(msg.newSessionId);

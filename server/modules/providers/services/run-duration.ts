@@ -53,8 +53,22 @@ const THINKING_BLOCK_TYPES = new Set(['thinking', 'redacted_thinking']);
  */
 export function carriesUnshownThinking(raw: unknown, normalized: Array<{ kind?: string }>): boolean {
   if (!raw || typeof raw !== 'object') return false;
-  const line = raw as { type?: unknown; message?: { content?: unknown } };
+  const line = raw as {
+    type?: unknown;
+    event?: unknown;
+    step_update?: { step_type?: unknown; state?: unknown; usage?: { thinking_tokens?: unknown } };
+    message?: { content?: unknown };
+  };
   if (normalized.some((message) => message.kind === 'thinking')) return false;
+  // Antigravity (`gemini`): `stream-json` omits thinking text and reports
+  // `usage.thinking_tokens > 0` when an `agent_response` step finishes.
+  if (line.event === 'step_update' && line.step_update && typeof line.step_update === 'object') {
+    const step = line.step_update;
+    if (step.step_type === 'agent_response' && step.state === 'DONE'
+      && typeof step.usage?.thinking_tokens === 'number' && step.usage.thinking_tokens > 0) {
+      return true;
+    }
+  }
   // Grok: a reasoning line whose summary is empty (encrypted content only).
   if (line.type === 'reasoning') return true;
   if (line.type !== 'assistant' || !Array.isArray(line.message?.content)) return false;

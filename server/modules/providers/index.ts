@@ -16,4 +16,5 @@ export { getCodexUsage } from './list/codex/codex-limits.js';
 export { readCodexSessionBudget } from './list/codex/codex-context.js';
 export { readGeminiSessionBudget } from './list/gemini/gemini-sessions.provider.js';
 export { getGeminiUsage } from './list/gemini/gemini-limits.js';
+export { carriesUnshownThinking } from './services/run-duration.js';
 export { default as providerRoutes } from './provider.routes.js';

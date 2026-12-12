@@ -113,4 +113,17 @@ test('a thinking block the adapter did not show (empty text, signature only) is 
   // Grok reasoning lines with an empty summary (encrypted content only).
   assert.equal(carriesUnshownThinking({ type: 'reasoning', summary: [], encrypted_content: 'x' }, []), true);
   assert.equal(carriesUnshownThinking({ type: 'reasoning', summary: [{ text: 'мысль' }] }, [row('t', 1, 'мысль', { kind: 'thinking' })]), false);
+  // Antigravity (`gemini`) step_update DONE with usage.thinking_tokens > 0.
+  assert.equal(carriesUnshownThinking({
+    event: 'step_update',
+    step_update: { step_type: 'agent_response', state: 'DONE', usage: { thinking_tokens: 109 } },
+  }, []), true);
+  assert.equal(carriesUnshownThinking({
+    event: 'step_update',
+    step_update: { step_type: 'agent_response', state: 'DONE', usage: { thinking_tokens: 0 } },
+  }, []), false);
+  assert.equal(carriesUnshownThinking({
+    event: 'step_update',
+    step_update: { step_type: 'agent_response', state: 'ACTIVE', usage: { thinking_tokens: 50 } },
+  }, []), false);
 });

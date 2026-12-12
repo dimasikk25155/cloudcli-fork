@@ -144,5 +144,25 @@ test('streaming-only engines (gemini, opencode) measure thinking, keep only the 
     assert.equal(opencode.complete?.completionDurationMs, 4_000);
     assert.equal(opencode.rows.length, 1);
     assert.equal(opencode.rows[0].answer_hash, answerHash('Короткий ответ'));
+
+    // Antigravity (`gemini`) live stream hides thinking text and emits an empty
+    // thinking marker at DONE (via `usage.thinking_tokens > 0`):
+    // - step 1 (tool call, no text): full gap before DONE (7_000 ms)
+    // - step 2 (streamed answer): pre-stream gap (5_000 ms), NOT the 1_000 ms text stream
+    const hiddenThinking = replay('thinking-gemini-hidden', 'gemini', [
+      { at: 7_000, event: { kind: 'thinking', content: '', provider: 'gemini' } },
+      { at: 7_100, event: { kind: 'tool_use', toolName: 'run_command', toolId: 't1', provider: 'gemini' } },
+      { at: 10_000, event: { kind: 'tool_result', toolId: 't1', content: 'ok', provider: 'gemini' } },
+      { at: 15_000, event: { kind: 'stream_delta', content: 'Готово', provider: 'gemini' } },
+      { at: 15_800, event: { kind: 'stream_delta', content: '!', provider: 'gemini' } },
+      { at: 16_000, event: { kind: 'thinking', content: '', provider: 'gemini' } },
+      { at: 16_000, event: { kind: 'stream_end', provider: 'gemini' } },
+      { at: 16_200, event: { kind: 'complete', exitCode: 0, provider: 'gemini' } },
+    ]);
+    assert.equal(hiddenThinking.complete?.thinkingDurationMs, 7_000 + 5_000);
+    assert.equal(hiddenThinking.complete?.completionDurationMs, 16_200);
+    assert.equal(hiddenThinking.rows.length, 1);
+    assert.equal(hiddenThinking.rows[0].thinking_ms, 12_000);
+    assert.equal(hiddenThinking.rows[0].answer_hash, answerHash('Готово!'));
   });
 });

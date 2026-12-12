@@ -48,6 +48,13 @@ type ChatRun = {
   lastEventAt: number;
   thinkingMs: number;
   sawThinking: boolean;
+  /**
+   * Gap between the previous event and the first `stream_delta` of a streamed
+   * assistant block. Engines that only report hidden thinking at step end
+   * (Antigravity `usage.thinking_tokens`) consume this gap via an empty
+   * `thinking` marker emitted right before `stream_end`.
+   */
+  preStreamGapMs: number | null;
   lastAnswer: string | null;
   /** Accumulated assistant text for streaming-only engines (`gemini`, `opencode`). */
   streamBuffer: string;
@@ -218,9 +225,21 @@ export function backgroundConsoleOn(userId: ModUserId, using: IsModOn = isModOn)
 function recordTurnTiming(run: ChatRun, message: NormalizedMessage): void {
   if (message.parentToolUseId) return;
   const at = run.now();
+  if (message.kind === 'stream_delta' && run.streamBuffer === '' && run.preStreamGapMs === null) {
+    run.preStreamGapMs = Math.max(0, at - run.lastEventAt);
+  }
   if (message.kind === 'thinking') {
-    run.thinkingMs += Math.max(0, at - run.lastEventAt);
+    const isHiddenMarker = !message.content?.trim();
+    if (isHiddenMarker && run.preStreamGapMs !== null) {
+      run.thinkingMs += run.preStreamGapMs;
+      run.preStreamGapMs = null;
+    } else {
+      run.thinkingMs += Math.max(0, at - run.lastEventAt);
+      run.preStreamGapMs = null;
+    }
     run.sawThinking = true;
+  } else if (message.kind !== 'stream_delta') {
+    run.preStreamGapMs = null;
   }
   run.lastEventAt = at;
 }
@@ -469,6 +488,7 @@ export const chatRunRegistry = {
       lastEventAt: monotonicStart,
       thinkingMs: 0,
       sawThinking: false,
+      preStreamGapMs: null,
       lastAnswer: null,
       streamBuffer: '',
       appSessionId: input.appSessionId,
