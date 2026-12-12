@@ -332,7 +332,7 @@ test('providerMcpService global adder writes to all providers and rejects unsupp
     const kimiProject = await readJson(path.join(workspacePath, '.kimi-code', 'mcp.json'));
     assert.ok((kimiProject.mcpServers as Record<string, unknown>)['global-http']);
 
-    const geminiProject = await readJson(path.join(workspacePath, '.gemini', 'settings.json'));
+    const geminiProject = await readJson(path.join(workspacePath, '.agents', 'mcp_config.json'));
     assert.ok((geminiProject.mcpServers as Record<string, unknown>)['global-http']);
 
     // Grok deliberately shares Claude's files (harness compatibility), so the

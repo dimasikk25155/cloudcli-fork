@@ -154,7 +154,10 @@ test('GeminiSessionSynchronizer indexes CLI & desktop sessions, claims pending r
       return db;
     };
 
-    const workspaceUri = JSON.stringify([pathToFileURL(env.workspace).toString()]);
+    // Use a non-/tmp path so the test works on Linux (where os.tmpdir() is /tmp,
+    // which GeminiSessionSynchronizer intentionally filters out as probe runs).
+    const projectPath = '/workspace/gemini-int-project';
+    const workspaceUri = JSON.stringify([pathToFileURL(projectPath).toString()]);
     const tmpUri = JSON.stringify([pathToFileURL('/tmp/agy-probe').toString()]);
 
     const cliDb = createSummaryDb(agyCliDir);
@@ -196,7 +199,7 @@ test('GeminiSessionSynchronizer indexes CLI & desktop sessions, claims pending r
     const subPromptFile = await writeTranscript(agyDesktopDir, 'agy-sub-2', 'The following is a <SYSTEM_MESSAGE>...');
     await writeTranscript(agyDesktopDir, 'agy-desk-1');
 
-    sessionsDb.createAppSession('neo3-session-1', 'gemini', env.workspace);
+    sessionsDb.createAppSession('neo3-session-1', 'gemini', projectPath);
 
     const sync = new GeminiSessionSynchronizer();
     assert.equal(await sync.synchronizeFile(subFile), null);

@@ -1753,8 +1753,12 @@
     opacity: 0.96;
   }
 
+  :root {
+    --glass-streaming-glow: 0 0 22px -6px rgba(172, 218, 255, 0.28), 0 0 12px -4px rgba(198, 184, 255, 0.20);
+  }
+
   [data-slot='prompt-input'][data-status='streaming'] {
-    box-shadow: 0 0 22px -6px rgba(172, 218, 255, 0.28), 0 0 12px -4px rgba(198, 184, 255, 0.20);
+    box-shadow: var(--glass-streaming-glow);
   }
 
   [data-slot='prompt-input'][data-status='streaming'] .composer-frost-rim {
