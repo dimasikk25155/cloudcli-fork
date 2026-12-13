@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS users (
     is_active BOOLEAN DEFAULT 1,
     git_name TEXT,
     git_email TEXT,
-    has_completed_onboarding BOOLEAN DEFAULT 0,
+    has_completed_onboarding BOOLEAN DEFAULT 1,
     role TEXT NOT NULL DEFAULT 'user'
 );
 `;

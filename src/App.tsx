@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Route, Routes } from 'react-router-dom';
+import { BrowserRouter as Router, Navigate, Route, Routes } from 'react-router-dom';
 import { I18nextProvider } from 'react-i18next';
 
 import { ThemeProvider } from './contexts/ThemeContext';
@@ -6,6 +6,7 @@ import { AuthProvider, ProtectedRoute } from './components/auth';
 import { WebSocketProvider } from './contexts/WebSocketContext';
 import { PluginsProvider } from './contexts/PluginsContext';
 import AppContent from './components/app/AppContent';
+import ErrorBoundary from './components/main-content/view/ErrorBoundary';
 import i18n from './i18n/config.js';
 
 const DEPLOYMENT_ASSET_DIRECTORIES = new Set(['assets', 'static', 'icons', 'images']);
@@ -110,12 +111,43 @@ export default function App() {
           <WebSocketProvider>
             <PluginsProvider>
               <ProtectedRoute>
-                <Router basename={routerBasename}>
-                  <Routes>
-                    <Route path="/" element={<AppContent />} />
-                    <Route path="/session/:sessionId" element={<AppContent />} />
-                  </Routes>
-                </Router>
+                <ErrorBoundary
+                  showDetails
+                  renderFallback={({ error, resetErrorBoundary }) => (
+                    <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+                      <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-lg">
+                        <h2 className="text-base font-semibold">Не удалось открыть интерфейс</h2>
+                        <p className="mt-2 text-sm text-muted-foreground">
+                          {error instanceof Error ? error.message : String(error)}
+                        </p>
+                        <div className="mt-5 flex justify-center gap-3">
+                          <button
+                            type="button"
+                            onClick={resetErrorBoundary}
+                            className="rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+                          >
+                            Повторить
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => window.location.reload()}
+                            className="rounded-xl border border-border px-4 py-2 text-sm font-medium text-foreground"
+                          >
+                            Обновить страницу
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                >
+                  <Router basename={routerBasename}>
+                    <Routes>
+                      <Route path="/" element={<AppContent />} />
+                      <Route path="/session/:sessionId" element={<AppContent />} />
+                      <Route path="*" element={<Navigate to="/" replace />} />
+                    </Routes>
+                  </Router>
+                </ErrorBoundary>
               </ProtectedRoute>
             </PluginsProvider>
           </WebSocketProvider>

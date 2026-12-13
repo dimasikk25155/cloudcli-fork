@@ -180,20 +180,13 @@ export const userDb = {
     ).run(userId);
   },
 
-  /** Reopens the first-run tour for the given user. */
+  /** Onboarding is permanently disabled; never resets back to 0. */
   resetOnboarding(userId: number): void {
-    const db = getConnection();
-    db.prepare(
-      'UPDATE users SET has_completed_onboarding = 0 WHERE id = ?'
-    ).run(userId);
+    this.completeOnboarding(userId);
   },
 
-  /** Returns true if the user has finished the onboarding flow. */
-  hasCompletedOnboarding(userId: number): boolean {
-    const db = getConnection();
-    const row = db
-      .prepare('SELECT has_completed_onboarding FROM users WHERE id = ?')
-      .get(userId) as { has_completed_onboarding: number } | undefined;
-    return row?.has_completed_onboarding === 1;
+  /** Onboarding is permanently disabled and always treated as completed. */
+  hasCompletedOnboarding(_userId: number): boolean {
+    return true;
   },
 };

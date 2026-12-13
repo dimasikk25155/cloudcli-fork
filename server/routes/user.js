@@ -111,33 +111,25 @@ router.post('/complete-onboarding', authenticateToken, async (req, res) => {
 });
 
 router.post('/reset-onboarding', authenticateToken, async (req, res) => {
+  // Onboarding wizard was permanently removed; keep completed=1 for all clients.
   try {
-    const userId = req.user.id;
-    userDb.resetOnboarding(userId);
-
+    userDb.completeOnboarding(req.user.id);
     res.json({
       success: true,
-      message: 'Onboarding reset'
+      message: 'Onboarding is disabled'
     });
   } catch (error) {
-    console.error('Error resetting onboarding:', error);
-    res.status(500).json({ error: 'Failed to reset onboarding' });
+    console.error('Error handling reset-onboarding:', error);
+    res.status(500).json({ error: 'Failed to update onboarding status' });
   }
 });
 
-router.get('/onboarding-status', authenticateToken, async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const hasCompleted = userDb.hasCompletedOnboarding(userId);
-
-    res.json({
-      success: true,
-      hasCompletedOnboarding: hasCompleted
-    });
-  } catch (error) {
-    console.error('Error checking onboarding status:', error);
-    res.status(500).json({ error: 'Failed to check onboarding status' });
-  }
+router.get('/onboarding-status', authenticateToken, async (_req, res) => {
+  // Always report completed so even older cached clients skip the removed wizard.
+  res.json({
+    success: true,
+    hasCompletedOnboarding: true
+  });
 });
 
 export default router;
