@@ -3,8 +3,8 @@ import type { LLMProvider, ProviderModelOption, ProviderModelsDefinition } from 
 /** New choices only. Runtime provider types and historical sessions stay intact. */
 export const SELECTABLE_PROVIDERS = ['gemini', 'claude', 'codex', 'grok', 'opencode'] as const;
 export type SelectableProvider = typeof SELECTABLE_PROVIDERS[number];
-/** One Gemini 4 row. The four `gemini-4-hydrogen-<effort>` ids are the same model. */
-export const GEMINI_MODEL_ID = 'gemini-4-hydrogen';
+/** Default Gemini 4 row. Effort-suffixed ids (`gemini-4-neon-<effort>`) collapse onto their stem. */
+export const GEMINI_MODEL_ID = 'gemini-4-neon';
 
 const GEMINI_SUFIX_FAMILY = /^(gemini-4-(?:hydrogen|neon|carbon)|claude-(?:opus|sonnet)-5-5)-(low|medium|high|xhigh)$/;
 
@@ -22,7 +22,7 @@ export function geminiEffortFromLegacyModel(model: string | null | undefined): s
 
 export const GEMINI_MENU_FALLBACK: ProviderModelOption = {
   value: GEMINI_MODEL_ID,
-  label: 'Gemini 4',
+  label: 'Gemini 4 Neon',
   contextWindow: 1_000_000,
   effort: {
     default: 'high',

@@ -11,7 +11,6 @@ import type {
   AuthStatusPayload,
   AuthUser,
   AuthUserPayload,
-  OnboardingStatusPayload,
 } from '../types';
 import { safeLocalStorage } from '../../chat/utils/chatStorage';
 import { parseJsonSafely, resolveApiErrorMessage } from '../utils';
@@ -53,7 +52,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [terminalDisabled, setTerminalDisabled] = useState(false);
-  const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const setSession = useCallback((nextUser: AuthUser, nextToken: string): boolean => {
@@ -70,26 +68,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setToken(null);
     clearStoredToken();
   }, []);
-
-  const checkOnboardingStatus = useCallback(async () => {
-    try {
-      const response = await api.user.onboardingStatus();
-      if (!response.ok) {
-        return;
-      }
-
-      const payload = await parseJsonSafely<OnboardingStatusPayload>(response);
-      setHasCompletedOnboarding(Boolean(payload?.hasCompletedOnboarding));
-    } catch (caughtError) {
-      console.error('Error checking onboarding status:', caughtError);
-      // Fail open to avoid blocking access on transient onboarding status errors.
-      setHasCompletedOnboarding(true);
-    }
-  }, []);
-
-  const refreshOnboardingStatus = useCallback(async () => {
-    await checkOnboardingStatus();
-  }, [checkOnboardingStatus]);
 
   const checkAuthStatus = useCallback(async () => {
     try {
@@ -138,27 +116,24 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
 
       setUser(userPayload.user);
-      await checkOnboardingStatus();
     } catch (caughtError) {
       console.error('[Auth] Auth status check failed:', caughtError);
       setError(AUTH_ERROR_MESSAGES.authStatusCheckFailed);
     } finally {
       setIsLoading(false);
     }
-  }, [checkOnboardingStatus, clearSession, token]);
+  }, [clearSession, token]);
 
   useEffect(() => {
     if (IS_PLATFORM) {
       setUser({ username: 'platform-user' });
       setNeedsSetup(false);
-      void checkOnboardingStatus().finally(() => {
-        setIsLoading(false);
-      });
+      setIsLoading(false);
       return;
     }
 
     void checkAuthStatus();
-  }, [checkAuthStatus, checkOnboardingStatus]);
+  }, [checkAuthStatus]);
 
   const login = useCallback<AuthContextValue['login']>(
     async (username, password) => {
@@ -178,7 +153,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
           return { success: false, error: AUTH_ERROR_MESSAGES.storageFull };
         }
         setNeedsSetup(false);
-        await checkOnboardingStatus();
         return { success: true };
       } catch (caughtError) {
         console.error('Login error:', caughtError);
@@ -186,7 +160,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         return { success: false, error: AUTH_ERROR_MESSAGES.networkError };
       }
     },
-    [checkOnboardingStatus, setSession],
+    [setSession],
   );
 
   const register = useCallback<AuthContextValue['register']>(
@@ -207,7 +181,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
           return { success: false, error: AUTH_ERROR_MESSAGES.storageFull };
         }
         setNeedsSetup(false);
-        await checkOnboardingStatus();
         return { success: true };
       } catch (caughtError) {
         console.error('Registration error:', caughtError);
@@ -215,22 +188,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
         return { success: false, error: AUTH_ERROR_MESSAGES.networkError };
       }
     },
-    [checkOnboardingStatus, setSession],
+    [setSession],
   );
-
-  const restartOnboarding = useCallback(async (): Promise<AuthActionResult> => {
-    try {
-      const response = await api.user.resetOnboarding();
-      if (!response.ok) {
-        return { success: false, error: AUTH_ERROR_MESSAGES.networkError };
-      }
-      setHasCompletedOnboarding(false);
-      return { success: true };
-    } catch (caughtError) {
-      console.error('Error resetting onboarding:', caughtError);
-      return { success: false, error: AUTH_ERROR_MESSAGES.networkError };
-    }
-  }, []);
 
   const logout = useCallback(() => {
     const tokenToInvalidate = token;
@@ -250,24 +209,18 @@ export function AuthProvider({ children }: AuthProviderProps) {
       isLoading,
       needsSetup,
       terminalDisabled,
-      hasCompletedOnboarding,
       error,
       login,
       register,
       logout,
-      refreshOnboardingStatus,
-      restartOnboarding,
     }),
     [
       error,
-      hasCompletedOnboarding,
       isLoading,
       login,
       logout,
       needsSetup,
       terminalDisabled,
-      refreshOnboardingStatus,
-      restartOnboarding,
       register,
       token,
       user,

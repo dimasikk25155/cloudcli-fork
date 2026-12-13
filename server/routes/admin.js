@@ -1,6 +1,6 @@
 import express from 'express';
 import bcrypt from 'bcrypt';
-import { userDb, projectsDb, userProjectAccessDb } from '../modules/database/index.js';
+import { userDb, projectsDb, userProjectAccessDb, providerPreferencesDb } from '../modules/database/index.js';
 import { allowKieUser } from '../modules/team-kie/index.js';
 import { effectivePermissions, parseProjectPermissions, writeProjectPermissions } from '../shared/team-limits.js';
 import { readTeamDeployers } from '../shared/user-jail.js';
@@ -51,6 +51,7 @@ router.post('/users', async (req, res) => {
     const resolvedRole = role === 'admin' ? 'admin' : 'user';
     const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
     const user = userDb.createUserWithRole(username, passwordHash, resolvedRole);
+    providerPreferencesDb.seedDefaults(user.id);
 
     res.json({
       success: true,

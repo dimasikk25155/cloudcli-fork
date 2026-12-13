@@ -24,10 +24,6 @@ export type AuthUserPayload = {
   user?: AuthUser;
 };
 
-export type OnboardingStatusPayload = {
-  hasCompletedOnboarding?: boolean;
-};
-
 export type ApiErrorPayload = {
   error?: string;
   message?: string;
@@ -39,13 +35,10 @@ export type AuthContextValue = {
   isLoading: boolean;
   needsSetup: boolean;
   terminalDisabled: boolean;
-  hasCompletedOnboarding: boolean;
   error: string | null;
   login: (username: string, password: string) => Promise<AuthActionResult>;
   register: (username: string, password: string) => Promise<AuthActionResult>;
   logout: () => void;
-  refreshOnboardingStatus: () => Promise<void>;
-  restartOnboarding: () => Promise<AuthActionResult>;
 };
 
 export type AuthProviderProps = {

@@ -4,6 +4,7 @@ import test from 'node:test';
 
 import {
   claimDeviceTheme,
+  migrateLegacyDefaultTheme,
   readDeviceTheme,
   resolveAccountTheme,
   takeAccountTheme,
@@ -83,7 +84,7 @@ const memoryStorage = (initial: Record<string, string> = {}) => {
 
 /** Запуск приложения: провайдер читает тему устройства и первым рендером записывает показанную. */
 const launch = (storage: ReturnType<typeof memoryStorage>) => {
-  const theme = readDeviceTheme(storage) ?? 'ember';
+  const theme = readDeviceTheme(storage) ?? 'codex';
   writeDeviceTheme(storage, theme);
   return theme;
 };
@@ -97,7 +98,7 @@ const choose = (storage: ReturnType<typeof memoryStorage>, theme: string) => {
 test('новое устройство: после входа через форму берётся тема аккаунта', () => {
   const storage = memoryStorage();
   // Экран входа: токена нет, запрос настроек аккаунта не прошёл.
-  assert.equal(launch(storage), 'ember');
+  assert.equal(launch(storage), 'codex');
   // Вошёл — настройки аккаунта перечитаны.
   assert.deepEqual(takeAccountTheme(storage, 'glass'), { apply: true, theme: 'glass', neonVariant: null });
 });
@@ -106,7 +107,7 @@ test('новое устройство: ответ аккаунта не приш
   const storage = memoryStorage();
   launch(storage);
   // Второй запуск: тему по умолчанию записал код, человек её не выбирал.
-  assert.equal(launch(storage), 'ember');
+  assert.equal(launch(storage), 'codex');
   assert.equal(readDeviceTheme(storage), null);
   assert.deepEqual(takeAccountTheme(storage, 'synthwaveDrive'), { apply: true, theme: 'neon', neonVariant: 'synthwave' });
 });
@@ -152,8 +153,25 @@ test('в аккаунте темы нет или id незнакомый: уст
     assert.deepEqual(takeAccountTheme(storage, accountTheme), { apply: false });
     // Первый ответ аккаунта закрыл вопрос: позже чужой выбор сюда не приедет.
     assert.deepEqual(takeAccountTheme(storage, 'glass'), { apply: false });
-    assert.equal(readDeviceTheme(storage), 'ember');
+    assert.equal(readDeviceTheme(storage), 'codex');
   }
+});
+
+test('одноразовый переезд со старого дефолта ember переводит на codex, но бережёт явный выбор', () => {
+  // Пользователь без сохранённой темы в аккаунте (раньше получил ember по умолчанию).
+  const legacyDefault = memoryStorage({ appTheme: 'ember' });
+  assert.deepEqual(migrateLegacyDefaultTheme(legacyDefault, undefined), { apply: true, theme: 'codex' });
+  // Повторный запуск после переезда больше не вмешивается, даже если человек вернул ember.
+  choose(legacyDefault, 'ember');
+  assert.deepEqual(migrateLegacyDefaultTheme(legacyDefault, undefined), { apply: false });
+
+  // Хозяин/пользователь с явной оранжевой темой в аккаунте остаётся на ней.
+  const owner = memoryStorage({ appTheme: 'ember' });
+  assert.deepEqual(migrateLegacyDefaultTheme(owner, 'ember'), { apply: false });
+
+  // Пользователь, выбравший другую тему на устройстве, остаётся на ней.
+  const custom = memoryStorage({ appTheme: 'bio' });
+  assert.deepEqual(migrateLegacyDefaultTheme(custom, undefined), { apply: false });
 });
 
 test('подмена убранной темы аккаунта не ведёт на claudeLight', () => {
@@ -179,7 +197,7 @@ test('ThemeProvider узнаёт о входе и перечитывает на�
   assert.match(provider, /const \{ token \} = useAuth\(\);/);
   // Запрос настроек аккаунта повторяется при смене токена (вход через форму).
   const load = provider.match(
-    /useEffect\(\(\) => \{\n    let cancelled = false;\n    authenticatedFetch\('\/api\/settings\/ui-preferences'\)([\s\S]*?)\n  \}, \[([^\]]*)\]\);/,
+    /useEffect\(\(\) => \{\n {4}let cancelled = false;\n {4}authenticatedFetch\('\/api\/settings\/ui-preferences'\)([\s\S]*?)\n {2}\}, \[([^\]]*)\]\);/,
   );
   assert.ok(load, 'не нашёл эффект, читающий настройки аккаунта');
   assert.equal(load[2].trim(), 'token', 'настройки аккаунта читаются один раз при монтировании, а не после входа');
@@ -192,7 +210,7 @@ test('ThemeProvider узнаёт о входе и перечитывает на�
   assert.doesNotMatch(provider, /localStorage\.setItem\('appTheme'/);
   assert.match(provider, /writeDeviceTheme\(localStorage, theme\);/);
   // Выбор человека: тема становится своей и уходит в аккаунт стартовой.
-  const setTheme = provider.match(/const setTheme = \(next\) => \{([\s\S]*?)\n  \};/);
+  const setTheme = provider.match(/const setTheme = \(next\) => \{([\s\S]*?)\n {2}\};/);
   assert.ok(setTheme, 'не нашёл setTheme');
   assert.match(setTheme[1], /claimDeviceTheme\(localStorage\);/);
   assert.match(setTheme[1], /method: 'PUT',\s*body: JSON\.stringify\(\{ theme: next \}\)/);

@@ -51,7 +51,7 @@ const server = await createServer({
       if (id === '/fixture-about.tsx') return '\0fixture-about.tsx';
     },
     load(id) {
-      if (id === '\0fixture-auth') return "export const useAuth = () => ({user:{role:'admin'},restartOnboarding:async()=>({success:true})});";
+      if (id === '\0fixture-auth') return "export const useAuth = () => ({user:{role:'admin'}});";
       if (id === '\0fixture-about.tsx') return entry;
     },
     configureServer(vite) {

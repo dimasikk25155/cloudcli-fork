@@ -31,7 +31,7 @@ import {
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'] as const;
 type GeminiEffort = typeof EFFORT_ORDER[number];
 
-export const GEMINI_MODEL_ID = 'gemini-4-hydrogen';
+export const GEMINI_MODEL_ID = 'gemini-4-neon';
 
 export const GEMINI_EFFORT = {
   default: 'high' as const,
@@ -42,7 +42,7 @@ export const GEMINI_FALLBACK_MODELS: ProviderModelsDefinition = {
   OPTIONS: [
     {
       value: GEMINI_MODEL_ID,
-      label: 'Gemini 4',
+      label: 'Gemini 4 Neon',
       description: 'Antigravity · подписка Google, не тратит лимит Claude',
       contextWindow: getContextWindow(GEMINI_MODEL_ID),
       effort: GEMINI_EFFORT,
@@ -72,13 +72,13 @@ export function parseAgyModelsListing(text: string): AgyModelRow[] {
 }
 
 function familyLabel(stem: string, members: { label: string; effort: string }[]): string {
-  if (stem === GEMINI_MODEL_ID) return 'Gemini 4';
   const raw = members.find((member) => member.effort === 'high')?.label || members[0]?.label || stem;
   const stripped = raw
     .replace(/\s*\((?:low|medium|high|xhigh)\)\s*$/i, '')
     .replace(/\s+(?:low|medium|high|xhigh)\s*$/i, '')
     .trim();
-  return stripped || stem;
+  if (stripped) return stripped;
+  return stem === GEMINI_MODEL_ID ? 'Gemini 4 Neon' : stem;
 }
 
 /**

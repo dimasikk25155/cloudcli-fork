@@ -14,6 +14,8 @@ import { LEGACY_THEME_MAP, migrateThemeId } from './themeMigration.js';
 
 /** Пометка «тему записал код, а не человек». Нет ключа — тема своя. */
 export const DEVICE_THEME_ORIGIN_KEY = 'appThemeOrigin';
+/** Одноразовый переход со старой темы по умолчанию (`ember`) на «Графит» (`codex`). */
+export const DEFAULT_THEME_MIGRATION_KEY = 'themeDefaultCodexV1';
 const ORIGIN_DEFAULT = 'default';
 
 /** Прежний ключ `shaderVariant` читается так же, как в начальном состоянии темы. */
@@ -62,7 +64,7 @@ export const resolveAccountTheme = ({ deviceTheme, accountTheme }) => {
   }
   const migrated = migrateThemeId(accountTheme);
   // Незнакомый id (тема из будущей версии, мусор) migrateThemeId отправляет в
-  // «Оранжевую»; на новом устройстве это стартовая тема по умолчанию и так.
+  // «Графит»; на новом устройстве это стартовая тема по умолчанию и так.
   // Применять такое нельзя: аккаунт не должен ничего менять без понятного id.
   if (migrated.migrated && !Object.hasOwn(LEGACY_THEME_MAP, accountTheme)) {
     return { apply: false };
@@ -79,4 +81,28 @@ export const takeAccountTheme = (storage, accountTheme) => {
   const result = resolveAccountTheme({ deviceTheme: readDeviceTheme(storage), accountTheme });
   claimDeviceTheme(storage);
   return result;
+};
+
+/**
+ * Одноразовый переезд устройств, на которых старая тема по умолчанию (`ember`)
+ * успела записаться в localStorage и закрепиться без выбора человека.
+ *
+ * Если в аккаунте уже сохранена любая тема (включая `ember`, выбранную вручную),
+ * ничего не трогаем. Если темы в аккаунте нет, а на устройстве стоит `ember`,
+ * переводим его на новый дефолт `codex` один раз; дальнейший выбор человека
+ * (включая возврат к `ember`) уже не перезаписывается.
+ */
+export const migrateLegacyDefaultTheme = (storage, accountTheme) => {
+  if (storage.getItem(DEFAULT_THEME_MIGRATION_KEY) === '1') {
+    return { apply: false };
+  }
+  storage.setItem(DEFAULT_THEME_MIGRATION_KEY, '1');
+  if (typeof accountTheme === 'string' && accountTheme) {
+    return { apply: false };
+  }
+  const stored = readStoredTheme(storage);
+  if (stored === 'ember') {
+    return { apply: true, theme: 'codex' };
+  }
+  return { apply: false };
 };

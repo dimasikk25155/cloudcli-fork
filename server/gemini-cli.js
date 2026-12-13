@@ -70,7 +70,8 @@ const AGY_FAMILY_WITH_EFFORT = /^(gemini-4-(?:hydrogen|neon|carbon)|claude-(?:op
 /**
  * Resolves `--model` and `--effort` for Antigravity CLI.
  *
- * `gemini-4-hydrogen` defaults to `high` when the composer chip is `default`.
+ * Omitted models default to `gemini-4-neon` at `high`. Both `gemini-4-neon`
+ * and `gemini-4-hydrogen` default to `high` when the composer chip is `default`.
  * Any known effort-suffixed family id (`gemini-4-neon-medium`, `claude-opus-5-5-high`, …)
  * collapses to its stem and preserves its suffix unless the effort chip chose
  * another level. Other model ids (`gemini-pro-orchestrator*`, custom ids) pass
@@ -84,9 +85,15 @@ export function resolveAgyLaunch(model, effort) {
   const requested = typeof effort === 'string' ? effort.trim() : '';
   const explicit = AGY_EFFORTS.includes(requested) ? requested : '';
 
-  if (!raw || stem === 'gemini-4-hydrogen') {
+  if (!raw) {
     return {
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-4-neon',
+      effort: explicit || 'high',
+    };
+  }
+  if (stem === 'gemini-4-neon' || stem === 'gemini-4-hydrogen') {
+    return {
+      model: stem,
       effort: explicit || suffixEffort || 'high',
     };
   }

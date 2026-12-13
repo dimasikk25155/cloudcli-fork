@@ -1,6 +1,6 @@
 import express from 'express';
 import bcrypt from 'bcrypt';
-import { userDb } from '../modules/database/index.js';
+import { userDb, providerPreferencesDb } from '../modules/database/index.js';
 import { getConnection } from '../modules/database/connection.js';
 import { generateToken, authenticateToken } from '../middleware/auth.js';
 
@@ -52,6 +52,7 @@ router.post('/register', async (req, res) => {
       
       // Create user — the first-ever user is always admin (single-user setup flow)
       const user = userDb.createUserWithRole(username, passwordHash, 'admin');
+      providerPreferencesDb.seedDefaults(user.id);
       
       // Generate token
       const token = generateToken(user);

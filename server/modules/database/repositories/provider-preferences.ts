@@ -8,6 +8,9 @@
 
 import { getConnection } from '@/modules/database/connection.js';
 
+export const DEFAULT_NEW_USER_PROVIDER = 'gemini';
+export const DEFAULT_NEW_USER_GEMINI_MODEL = 'gemini-4-neon';
+
 export type ProviderPreferences = {
   models: Record<string, string>;
   efforts: Record<string, string>;
@@ -96,6 +99,21 @@ export const providerPreferencesDb = {
     };
     providerPreferencesDb.upsert(userId, next);
     return next;
+  },
+
+  /** Seeds default engine/model preferences for a newly created account if unset. */
+  seedDefaults(userId: number | bigint): ProviderPreferences {
+    const db = getConnection();
+    db.prepare(
+      `INSERT OR IGNORE INTO user_provider_preferences (user_id, models_json, efforts_json, work_mode, default_provider, updated_at)
+       VALUES (?, ?, ?, NULL, ?, CURRENT_TIMESTAMP)`
+    ).run(
+      userId,
+      JSON.stringify({ [DEFAULT_NEW_USER_PROVIDER]: DEFAULT_NEW_USER_GEMINI_MODEL }),
+      JSON.stringify({}),
+      DEFAULT_NEW_USER_PROVIDER,
+    );
+    return providerPreferencesDb.getProviderPreferences(Number(userId));
   },
 
   upsert(userId: number, preferences: ProviderPreferences): void {

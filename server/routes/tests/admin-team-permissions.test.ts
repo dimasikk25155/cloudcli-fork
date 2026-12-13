@@ -8,7 +8,7 @@ import test from 'node:test';
 
 import express from 'express';
 
-import { closeConnection, initializeDatabase, projectsDb, userDb, userProjectAccessDb } from '@/modules/database/index.js';
+import { closeConnection, initializeDatabase, projectsDb, providerPreferencesDb, userDb, userProjectAccessDb } from '@/modules/database/index.js';
 import { teamLimitsFor } from '@/shared/team-limits.js';
 
 import adminRoutes from '../admin.js';
@@ -103,4 +103,11 @@ test('admin switches: read, store per project, open Kie gatekeeper, summarize te
   assert.equal(summary.status, 200);
   assert.deepEqual(summary.body.users.map((u: { username: string }) => u.username), ['sergey-s']);
   assert.deepEqual(summary.body.users[0].projects.map((p: { projectId: string; kie: boolean; deploy: boolean }) => [p.projectId, p.kie, p.deploy]), [[siteId, true, false]]);
+
+  // New employee accounts start on Antigravity CLI with Gemini 4 Neon.
+  const created = await call('POST', '/users', { username: 'new-member', password: 'password123', role: 'user' });
+  assert.equal(created.status, 200);
+  const seeded = providerPreferencesDb.getProviderPreferences(Number(created.body.user.id));
+  assert.equal(seeded.defaultProvider, 'gemini');
+  assert.equal(seeded.models.gemini, 'gemini-4-neon');
 });

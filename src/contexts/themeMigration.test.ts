@@ -76,10 +76,10 @@ describe('подмена убранных тем', () => {
     }
   });
 
-  it('неизвестный, пустой и чужеродный id → оранжевая', () => {
+  it('неизвестный, пустой и чужеродный id → графитовая', () => {
     for (const junk of ['aether', 'default', '', null, undefined, 42, 'constructor', '__proto__', 'toString']) {
       const result = migrateThemeId(junk as never);
-      assert.equal(result.theme, 'ember', `id ${String(junk)}`);
+      assert.equal(result.theme, 'codex', `id ${String(junk)}`);
       assert.equal(result.neonVariant, null);
       assert.equal(result.migrated, true);
     }
@@ -231,14 +231,14 @@ describe('скрипт до первой отрисовки (index.html)', () =>
     assert.equal(result.statusBar, 'default');
   });
 
-  it('неизвестный id → оранжевая; пустое устройство → оранжевая без записи темы', () => {
+  it('неизвестный id → графитовая; пустое устройство → графитовая без записи темы', () => {
     const unknown = boot({ appTheme: 'aether' });
-    assert.equal(unknown.theme, 'ember');
-    assert.equal(unknown.storage.appTheme, 'ember');
+    assert.equal(unknown.theme, 'codex');
+    assert.equal(unknown.storage.appTheme, 'codex');
     assert.equal(unknown.dark, true);
 
     const fresh = boot({});
-    assert.equal(fresh.theme, 'ember');
+    assert.equal(fresh.theme, 'codex');
     assert.equal(fresh.variant, undefined);
     // Тему аккаунта новое устройство берёт позже — запись здесь её опередила бы.
     assert.equal('appTheme' in fresh.storage, false);

@@ -6,7 +6,7 @@
 // Совпадение копий сторожит themeMigration.test.ts.
 
 /** Тема, в которую попадает всё неизвестное. Равна DEFAULT_THEME реестра. */
-const FALLBACK_THEME = 'ember';
+const FALLBACK_THEME = 'codex';
 
 /** Живые темы. Копия THEMES из ThemeContext.jsx (тест сверяет). */
 const CURRENT_THEMES = ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight', 'newyear'];
@@ -59,7 +59,7 @@ export const neonVariantFile = (id) => {
  *
  * - живая тема → она же, `migrated: false`;
  * - убранная → ближайшая по LEGACY_THEME_MAP (+ вариант «Неона» для фото-тем);
- * - всё остальное (мусор, пусто, тема из будущей версии) → оранжевая.
+ * - всё остальное (мусор, пусто, тема из будущей версии) → графитовая.
  *
  * `neonVariant` заполнен только когда его диктует убранная тема: у живого
  * «Неона» вариант хранится отдельно (`localStorage.neonVariant`).

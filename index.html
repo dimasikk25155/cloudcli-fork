@@ -82,14 +82,14 @@
         try {
           var root = document.documentElement;
           var saved = localStorage.getItem('appTheme') || localStorage.getItem('shaderVariant');
-          var theme = saved || 'ember';
+          var theme = saved || 'codex';
           var variant = localStorage.getItem('neonVariant');
           var color = localStorage.getItem('appThemeColor');
           if (THEMES.indexOf(theme) === -1) {
-            // Убранная тема → ближайшая живая; всё неизвестное → оранжевая.
+            // Убранная тема → ближайшая живая; всё неизвестное → графитовая.
             var legacy = Object.prototype.hasOwnProperty.call(LEGACY_THEME_MAP, theme)
               ? LEGACY_THEME_MAP[theme]
-              : ['ember'];
+              : ['codex'];
             theme = legacy[0];
             if (legacy[1]) {
               variant = legacy[1];

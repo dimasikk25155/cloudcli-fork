@@ -4,7 +4,13 @@ import { useAuth } from '../components/auth/context/AuthContext';
 import { authenticatedFetch } from '../utils/api';
 import { applyTweaks, hslTripletToHex, parseTweakMap } from '../utils/themeTweaks';
 
-import { claimDeviceTheme, readDeviceTheme, takeAccountTheme, writeDeviceTheme } from './deviceTheme';
+import {
+  claimDeviceTheme,
+  migrateLegacyDefaultTheme,
+  readDeviceTheme,
+  takeAccountTheme,
+  writeDeviceTheme,
+} from './deviceTheme';
 import { deviceOwnsWallpaper, takeAccountWallpaper } from './deviceWallpaper';
 import {
   DEFAULT_NEON_VARIANT,
@@ -33,7 +39,7 @@ export const useTheme = () => {
 export const THEMES = ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight', 'newyear'];
 
 // Тема по умолчанию для новых установок и для всего неизвестного.
-export const DEFAULT_THEME = 'ember';
+export const DEFAULT_THEME = 'codex';
 
 // Подписи в выборе темы. Ключи менять нельзя — они лежат на устройствах,
 // в аккаунтах и в именах CSS-блоков.
@@ -309,6 +315,11 @@ export const ThemeProvider = ({ children }) => {
           // Вариант диктует только убранная фото-тема.
           if (fromAccount.neonVariant) {
             setNeonVariantRaw(fromAccount.neonVariant);
+          }
+        } else {
+          const migratedDefault = migrateLegacyDefaultTheme(localStorage, savedTheme);
+          if (migratedDefault.apply) {
+            setThemeRaw(migratedDefault.theme);
           }
         }
         // Фон аккаунта — только новому устройству: выключатель на айфоне

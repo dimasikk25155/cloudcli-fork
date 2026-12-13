@@ -38,7 +38,7 @@ const FALLBACK_DEFAULT_MODEL: Record<LLMProvider, string> = {
   codex: 'gpt-6-sol',
   opencode: 'anthropic/claude-sonnet-4-5',
   kimi: 'kimi-code/k3',
-  gemini: 'gemini-4-hydrogen',
+  gemini: 'gemini-4-neon',
   // 22.09.2026: real model ids with an effort chip, like Anthropic/OpenAI.
   // The old `grok-mode-*` presets still resolve server-side (hidden entries),
   // but a new chat must not start on one — see LEGACY_GROK_MODEL_IDS.
@@ -92,7 +92,7 @@ const readStoredProvider = (): LLMProvider => {
   const storedProvider = localStorage.getItem('selected-provider');
   return isSelectableProvider(storedProvider)
     ? storedProvider as LLMProvider
-    : 'grok';
+    : 'gemini';
 };
 
 /**
@@ -185,7 +185,14 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
   // the account default set in Settings (WORK_MODE_DEFAULT_KEY).
   const [workMode, setWorkMode] = useState<WorkMode>(readDefaultWorkMode);
   const [pendingPermissionRequests, setPendingPermissionRequests] = useState<PendingPermissionRequest[]>([]);
-  const [storedProvider, setProvider] = useState<LLMProvider>(readStoredProvider);
+  const [storedProvider, setProviderRaw] = useState<LLMProvider>(readStoredProvider);
+  const draftProviderPickedRef = useRef(false);
+  const setProvider = useCallback((next: LLMProvider) => {
+    if (!selectedSessionIdRef.current) {
+      draftProviderPickedRef.current = true;
+    }
+    setProviderRaw(next);
+  }, []);
   const provider = selectedSession?.__provider
     ?? resolveChatSelection(storedProvider, '').provider;
   const [cursorModelState, setCursorModel] = useState<string>(() => {
@@ -362,10 +369,16 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
         }
         const hasOpenSession = Boolean(selectedSessionIdRef.current);
         // Cache the new-chat engine for readStoredProvider / the new-chat
-        // button. Applied on the next "new chat", deliberately not to the
-        // current draft — a provider picked by hand must not snap back.
+        // button, and seed an untouched empty draft so existing users inherit
+        // their account default immediately without needing an extra reload.
         if (data.defaultProvider && isSelectableProvider(data.defaultProvider)) {
           localStorage.setItem(DEFAULT_CHAT_PROVIDER_KEY, data.defaultProvider);
+          if (!hasOpenSession && !draftProviderPickedRef.current && !draftModelPickedRef.current) {
+            setProviderRaw(data.defaultProvider as LLMProvider);
+            if (!isEmbedded) {
+              localStorage.setItem('selected-provider', data.defaultProvider);
+            }
+          }
         } else if (data.defaultProvider !== undefined) {
           localStorage.removeItem(DEFAULT_CHAT_PROVIDER_KEY);
         }
@@ -401,7 +414,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
     return () => {
       cancelled = true;
     };
-  }, [setActiveProviderModel]);
+  }, [setActiveProviderModel, isEmbedded]);
 
   useEffect(() => {
     const refresh = () => {
@@ -708,6 +721,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
     if (selectedSession?.id) return;
     setProviderEfforts({});
     draftModelPickedRef.current = false;
+    draftProviderPickedRef.current = false;
   }, [selectedSession?.id]);
 
   // Session intent overrides legacy provider preferences. Reset remains a
@@ -742,7 +756,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
       return;
     }
 
-    setProvider(selectedSession.__provider);
+    setProviderRaw(selectedSession.__provider);
     if (!isEmbedded) {
       localStorage.setItem('selected-provider', selectedSession.__provider);
     }

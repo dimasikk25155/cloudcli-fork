@@ -1,8 +1,7 @@
-import { useState } from 'react';
 import { ExternalLink, MessageSquare } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { APP_NAME, CLOUDCLI_WORDMARK_FONT_FAMILY, GUIDE_URL } from '../../../../constants/branding';
+import { APP_NAME, CLOUDCLI_WORDMARK_FONT_FAMILY } from '../../../../constants/branding';
 import { useVersionCheck } from '../../../../hooks/useVersionCheck';
 import { useAuth } from '../../../auth/context/AuthContext';
 
@@ -30,25 +29,13 @@ function GitHubIcon({ className }: { className?: string }) {
  */
 export default function AboutTab() {
   const { t } = useTranslation('settings');
-  const { restartOnboarding, user } = useAuth();
-  const [replayError, setReplayError] = useState('');
-  const [isReplaying, setIsReplaying] = useState(false);
+  const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const { report, checking, reportError, currentVersion, checkUpstream, healthError } = useVersionCheck(
     'siteboon', 'claudecodeui', isAdmin,
   );
   const releasesUrl = report?.release?.url || `${GITHUB_REPO_URL}/releases`;
   const formatDate = (value?: string | null) => value ? new Date(value).toLocaleString('ru-RU') : 'Ещё не было';
-
-  const handleReplay = async () => {
-    setReplayError('');
-    setIsReplaying(true);
-    const result = await restartOnboarding();
-    setIsReplaying(false);
-    if (!result.success) {
-      setReplayError(t('about.replayError'));
-    }
-  };
 
   return (
     <div className="space-y-6">
@@ -157,31 +144,6 @@ export default function AboutTab() {
           <p className="text-xs leading-relaxed text-muted-foreground">Для подготовки переноса передайте агенту SHA кандидата и выбранные изменения. Ваше согласование требуется до переноса кода. Эта кнопка ничего не устанавливает.</p>
         </section>
       )}
-
-      <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
-        <p className="text-sm font-medium text-foreground">{t('about.replay')}</p>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t('about.replayHelp')}</p>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleReplay()}
-            disabled={isReplaying}
-            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-60"
-          >
-            {t('about.replay')}
-          </button>
-          <a
-            href={GUIDE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
-            {t('about.guide')}
-            <ExternalLink className="h-3 w-3" />
-          </a>
-        </div>
-        {replayError && <p className="mt-2 text-xs text-destructive">{replayError}</p>}
-      </div>
 
       {/* Атрибуция апстрима — обязательна по AGPL-3.0 (Section 7, п. 1-2). */}
       <div className="rounded-xl border border-border/60 bg-muted/30 p-4">

@@ -79,9 +79,9 @@ describe('реестр тем', () => {
     assert.ok(themes.includes(match[1]), `тема по умолчанию ${match[1]} отсутствует в THEMES`);
   });
 
-  it('по умолчанию оранжевая, не стекло', () => {
+  it('по умолчанию графитовая, не оранжевая и не стекло', () => {
     const match = contextSource.match(/export const DEFAULT_THEME = '([^']+)'/);
-    assert.equal(match?.[1], 'ember');
+    assert.equal(match?.[1], 'codex');
   });
 
   it('тем ровно семь, в порядке выбора, с подписями из спецификации', () => {

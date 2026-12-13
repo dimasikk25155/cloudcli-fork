@@ -111,7 +111,7 @@ test('new-chat selection rejects stale providers and hidden saved models even wi
     { ...astra, hidden: true },
     sol,
   ] };
-  assert.deepEqual(resolveChatSelection('cursor', 'cursor-auto'), { provider: 'grok', model: 'grok-4.7' });
+  assert.deepEqual(resolveChatSelection('cursor', 'cursor-auto'), { provider: 'gemini', model: 'gemini-4-neon' });
   assert.deepEqual(resolveChatSelection('codex', 'gpt-6-astra', definition), { provider: 'codex', model: 'gpt-6-sol' });
   assert.deepEqual(resolveChatSelection('codex', 'gpt-5.6-terra', definition), { provider: 'codex', model: 'gpt-6-sol' });
   assert.deepEqual(resolveChatSelection('claude', 'local-qwen35-9b'), { provider: 'claude', model: 'opus[1m]' });

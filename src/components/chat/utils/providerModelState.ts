@@ -58,7 +58,7 @@ export function resolveChatSelection(
   sessionId?: string | null,
 ): { provider: LLMProvider; model: string } {
   if (sessionId) return { provider: requestedProvider, model };
-  const provider = isSelectableProvider(requestedProvider) ? requestedProvider : 'grok';
+  const provider = isSelectableProvider(requestedProvider) ? requestedProvider : 'gemini';
   const options = selectableModels(provider, provider === requestedProvider ? definition : null);
   const selected = options.find(option => option.value === model)
     ?? options.find(option => option.value === definition?.DEFAULT)

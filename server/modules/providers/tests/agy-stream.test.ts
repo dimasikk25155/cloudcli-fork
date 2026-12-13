@@ -45,6 +45,26 @@ test('agy args are the official headless flags, not the retired gemini CLI', () 
 });
 
 test('the Gemini 4 chip becomes --model plus --effort, and an old suffixed id keeps its level', () => {
+  const omitted = buildAgyArgs({
+    prompt: 'hi',
+    model: '',
+    effort: 'default',
+    permissionMode: 'plan',
+    conversationId: null,
+  });
+  assert.equal(omitted[omitted.indexOf('--model') + 1], 'gemini-4-neon');
+  assert.equal(omitted[omitted.indexOf('--effort') + 1], 'high');
+
+  const neonDefault = buildAgyArgs({
+    prompt: 'hi',
+    model: 'gemini-4-neon',
+    effort: 'default',
+    permissionMode: 'plan',
+    conversationId: null,
+  });
+  assert.equal(neonDefault[neonDefault.indexOf('--model') + 1], 'gemini-4-neon');
+  assert.equal(neonDefault[neonDefault.indexOf('--effort') + 1], 'high');
+
   const untouched = buildAgyArgs({
     prompt: 'hi',
     model: 'gemini-4-hydrogen',
