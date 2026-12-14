@@ -14,10 +14,12 @@ export function CountDot({ count }: { count: number }) {
 }
 
 export default function PlannerAttentionButton() {
-  const { items } = usePlannerAttention();
+  const { items, allItems } = usePlannerAttention();
   const [open, setOpen] = useState(false);
   const count = items.length;
+  const totalCount = allItems.length;
   const hot = count > 0;
+  const preview = allItems.slice(0, 8);
 
   function openPlanner() {
     setOpen(false);
@@ -26,7 +28,15 @@ export default function PlannerAttentionButton() {
 
   const summary = hot
     ? items.map((item) => item.label).join('\n')
-    : 'В ближайшие три дня чисто';
+    : totalCount > 0
+      ? `Дедлайнов в списке: ${totalCount}`
+      : 'В ближайшие три дня чисто';
+
+  function kindTag(kind: 'event' | 'card' | 'sub'): string {
+    if (kind === 'card') return 'Платёж';
+    if (kind === 'sub') return 'Подписка';
+    return 'Событие';
+  }
 
   return (
     <div
@@ -38,7 +48,7 @@ export default function PlannerAttentionButton() {
         type="button"
         onClick={openPlanner}
         title={summary}
-        aria-label={hot ? `Канцелярия: ${count} на глазах` : 'Канцелярия: всё чисто'}
+        aria-label={hot ? `Канцелярия: ${count} на глазах` : `Канцелярия: дедлайнов ${totalCount}`}
         className={`relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
           hot
             ? 'text-rose-600 hover:bg-rose-500/15 dark:text-rose-400'
@@ -49,27 +59,57 @@ export default function PlannerAttentionButton() {
         <CountDot count={count} />
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-30 mt-1 w-72 overflow-hidden rounded-xl border border-border bg-popover py-1.5 text-popover-foreground shadow-lg">
-          <p className="px-3 pb-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
-            {hot ? '3 дня и просроченное' : 'Чисто'}
-          </p>
-          {hot ? (
-            items.map((item) => (
+        <div className="absolute right-0 top-full z-30 mt-1 w-80 overflow-hidden rounded-xl border border-border bg-popover py-1.5 text-popover-foreground shadow-lg">
+          <div className="flex items-center justify-between px-3 pb-1.5">
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+              {hot ? 'Горящие и ближайшие' : totalCount > 0 ? 'Ближайшие дедлайны' : 'Чисто'}
+            </p>
+            {totalCount > 0 && (
+              <span className="text-[11px] text-muted-foreground">{totalCount}</span>
+            )}
+          </div>
+          {preview.length > 0 ? (
+            <>
+              <div className="max-h-80 overflow-y-auto">
+                {preview.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={openPlanner}
+                    className="flex w-full items-start justify-between gap-2 px-3 py-1.5 text-left hover:bg-accent"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm text-foreground">{item.title}</div>
+                      <div className="truncate text-[11px] text-muted-foreground">
+                        {kindTag(item.kind)}
+                        {item.detail ? ` · ${item.detail}` : ''}
+                      </div>
+                    </div>
+                    <span
+                      className={`mt-0.5 flex-shrink-0 text-[11px] ${
+                        item.urgency === 'overdue'
+                          ? 'font-medium text-rose-600 dark:text-rose-400'
+                          : item.inWindow
+                            ? 'font-medium text-amber-700 dark:text-amber-300'
+                            : 'text-muted-foreground'
+                      }`}
+                    >
+                      {item.whenBadge || ''}
+                    </span>
+                  </button>
+                ))}
+              </div>
               <button
-                key={item.key}
                 type="button"
                 onClick={openPlanner}
-                className="flex w-full flex-col items-start gap-0.5 px-3 py-1.5 text-left hover:bg-accent"
+                className="mt-1 flex w-full items-center justify-between border-t border-border/60 px-3 pt-1.5 text-xs text-muted-foreground hover:text-foreground"
               >
-                <span className="text-sm text-foreground">{item.title}</span>
-                <span className="text-[11px] text-muted-foreground">
-                  {item.kind === 'sub' ? 'Подписка' : 'Событие'}
-                  {item.detail ? ` · ${item.detail}` : ''}
-                </span>
+                <span>Открыть весь список дедлайнов</span>
+                <span>{totalCount} →</span>
               </button>
-            ))
+            </>
           ) : (
-            <p className="px-3 py-1.5 text-sm text-muted-foreground">В ближайшие три дня ничего не горит.</p>
+            <p className="px-3 py-1.5 text-sm text-muted-foreground">Дедлайнов в списке пока нет.</p>
           )}
         </div>
       )}

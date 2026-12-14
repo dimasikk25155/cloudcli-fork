@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { pickAttentionItems } from './plannerAttention.js';
+import { pickAllDeadlineItems, pickAttentionItems } from './plannerAttention.js';
 
 test('picks overdue, today and next 3 days; skips farther events, far subs and cards', () => {
   const items = pickAttentionItems({
@@ -28,7 +28,30 @@ test('picks overdue, today and next 3 days; skips farther events, far subs and c
   assert.match(items.find((item) => item.key === 'sub:3')?.label || '', /Подписка «Proxy»/);
 });
 
+test('pickAllDeadlineItems returns full chronological list of events and cards', () => {
+  const items = pickAllDeadlineItems({
+    events: [
+      { row: 8, title: 'Налог 2400 ₽', date: '2026-12-28', time: '10:00', kind: 'upcoming', when: '28.12 в 10:00' },
+      { row: 9, title: 'Соцзащита', date: '2027-01-12', time: '10:00', kind: 'upcoming', when: '12.01 в 10:00' },
+    ],
+    cards: [
+      { row: 3, name: 'Т-Банк', amount: '101139', dueDate: '2027-01-03', daysLeft: 20, nextPayDate: '', nextPayAmount: '', kind: 'upcoming' },
+      { row: 2, name: 'Альфа', amount: '40000', dueDate: '2027-02-08', daysLeft: 56, nextPayDate: '2027-01-05', nextPayAmount: '', kind: 'upcoming' },
+    ],
+    subs: [],
+  }, '2026-12-14');
+
+  assert.deepEqual(
+    items.map((item) => item.key),
+    ['event:8', 'card:3', 'event:9', 'card:2'],
+  );
+  assert.match(items[1].detail, /101[\s\u00a0]139 ₽/);
+  assert.match(items[1].detail, /до 03\.01/);
+  assert.match(items[3].detail, /мин\. платёж 05\.01/);
+});
+
 test('empty planner is a clean bell', () => {
   assert.deepEqual(pickAttentionItems(null), []);
   assert.deepEqual(pickAttentionItems({ events: [], subs: [] }), []);
+  assert.deepEqual(pickAllDeadlineItems(null), []);
 });

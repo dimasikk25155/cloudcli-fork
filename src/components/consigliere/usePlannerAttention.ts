@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { authenticatedFetch } from '../../utils/api';
 import {
   PLANNER_CHANGED_EVENT,
+  pickAllDeadlineItems,
   pickAttentionItems,
   type AttentionItem,
 } from './plannerAttention';
@@ -11,10 +12,11 @@ const POLL_MS = 60_000;
 
 type AttentionState = {
   items: AttentionItem[];
+  allItems: AttentionItem[];
   loading: boolean;
 };
 
-let state: AttentionState = { items: [], loading: true };
+let state: AttentionState = { items: [], allItems: [], loading: true };
 const listeners = new Set<() => void>();
 let timer: number | null = null;
 let inFlight = false;
@@ -33,18 +35,20 @@ async function refresh(): Promise<void> {
   try {
     const response = await authenticatedFetch('/api/sticky-push/planner');
     if (!response.ok) {
-      state = { items: [], loading: false };
+      state = { items: [], allItems: [], loading: false };
       emit();
       return;
     }
     const json = await response.json().catch(() => ({}));
+    const payload = json?.data ?? json;
     state = {
-      items: pickAttentionItems(json?.data ?? json),
+      items: pickAttentionItems(payload),
+      allItems: pickAllDeadlineItems(payload),
       loading: false,
     };
     emit();
   } catch {
-    state = { items: state.items, loading: false };
+    state = { items: state.items, allItems: state.allItems, loading: false };
     emit();
   } finally {
     inFlight = false;
