@@ -157,7 +157,7 @@ test('в аккаунте темы нет или id незнакомый: уст
   }
 });
 
-test('одноразовый переезд со старого дефолта ember переводит на codex, но бережёт явный выбор', () => {
+test('одноразовый перевод на codex переводит любые старые темы при дефолте аккаунта, но не мешает сменить обратно', () => {
   // Пользователь без сохранённой темы в аккаунте (раньше получил ember по умолчанию).
   const legacyDefault = memoryStorage({ appTheme: 'ember' });
   assert.deepEqual(migrateLegacyDefaultTheme(legacyDefault, undefined), { apply: true, theme: 'codex' });
@@ -165,13 +165,20 @@ test('одноразовый переезд со старого дефолта e
   choose(legacyDefault, 'ember');
   assert.deepEqual(migrateLegacyDefaultTheme(legacyDefault, undefined), { apply: false });
 
-  // Хозяин/пользователь с явной оранжевой темой в аккаунте остаётся на ней.
-  const owner = memoryStorage({ appTheme: 'ember' });
-  assert.deepEqual(migrateLegacyDefaultTheme(owner, 'ember'), { apply: false });
+  // Тиммейт со старой темой в браузере (bio/glass/neon), когда в аккаунте выставлен codex.
+  const teammate = memoryStorage({ appTheme: 'glass', themeDefaultCodexV1: '1' });
+  assert.deepEqual(migrateLegacyDefaultTheme(teammate, 'codex'), { apply: true, theme: 'codex' });
+  // Сменил обратно — больше не переводится.
+  choose(teammate, 'glass');
+  assert.deepEqual(migrateLegacyDefaultTheme(teammate, 'codex'), { apply: false });
 
-  // Пользователь, выбравший другую тему на устройстве, остаётся на ней.
-  const custom = memoryStorage({ appTheme: 'bio' });
-  assert.deepEqual(migrateLegacyDefaultTheme(custom, undefined), { apply: false });
+  // Если в аккаунте уже сохранена другая тема (человек сменил её сам после сброса) — не трогаем.
+  const chosenInAccount = memoryStorage({ appTheme: 'neon' });
+  assert.deepEqual(migrateLegacyDefaultTheme(chosenInAccount, 'neon'), { apply: false });
+
+  // Устройство уже на codex — применять нечего.
+  const alreadyCodex = memoryStorage({ appTheme: 'codex' });
+  assert.deepEqual(migrateLegacyDefaultTheme(alreadyCodex, 'codex'), { apply: false });
 });
 
 test('подмена убранной темы аккаунта не ведёт на claudeLight', () => {

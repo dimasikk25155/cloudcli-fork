@@ -14,8 +14,8 @@ import { LEGACY_THEME_MAP, migrateThemeId } from './themeMigration.js';
 
 /** Пометка «тему записал код, а не человек». Нет ключа — тема своя. */
 export const DEVICE_THEME_ORIGIN_KEY = 'appThemeOrigin';
-/** Одноразовый переход со старой темы по умолчанию (`ember`) на «Графит» (`codex`). */
-export const DEFAULT_THEME_MIGRATION_KEY = 'themeDefaultCodexV1';
+/** Одноразовый перевод всех устройств на «Графит» (`codex`) при дефолтной теме аккаунта. */
+export const DEFAULT_THEME_MIGRATION_KEY = 'themeDefaultCodexV2';
 const ORIGIN_DEFAULT = 'default';
 
 /** Прежний ключ `shaderVariant` читается так же, как в начальном состоянии темы. */
@@ -84,24 +84,23 @@ export const takeAccountTheme = (storage, accountTheme) => {
 };
 
 /**
- * Одноразовый переезд устройств, на которых старая тема по умолчанию (`ember`)
- * успела записаться в localStorage и закрепиться без выбора человека.
+ * Одноразовый перевод устройств на новую тему по умолчанию «Графит» (`codex`).
  *
- * Если в аккаунте уже сохранена любая тема (включая `ember`, выбранную вручную),
- * ничего не трогаем. Если темы в аккаунте нет, а на устройстве стоит `ember`,
- * переводим его на новый дефолт `codex` один раз; дальнейший выбор человека
- * (включая возврат к `ember`) уже не перезаписывается.
+ * Если в аккаунте уже сохранена другая тема (человек сам сменил её после
+ * сброса), ничего не трогаем. Если в аккаунте тема не задана или стоит `codex`,
+ * а на устройстве осталась другая тема, переводим устройство на `codex` один
+ * раз; дальнейший выбор человека уже не перезаписывается.
  */
 export const migrateLegacyDefaultTheme = (storage, accountTheme) => {
   if (storage.getItem(DEFAULT_THEME_MIGRATION_KEY) === '1') {
     return { apply: false };
   }
   storage.setItem(DEFAULT_THEME_MIGRATION_KEY, '1');
-  if (typeof accountTheme === 'string' && accountTheme) {
+  if (typeof accountTheme === 'string' && accountTheme && accountTheme !== 'codex') {
     return { apply: false };
   }
   const stored = readStoredTheme(storage);
-  if (stored === 'ember') {
+  if (stored && stored !== 'codex') {
     return { apply: true, theme: 'codex' };
   }
   return { apply: false };
