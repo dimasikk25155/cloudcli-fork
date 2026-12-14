@@ -45,6 +45,10 @@ test('pickAllDeadlineItems returns full chronological list of events and cards',
     items.map((item) => item.key),
     ['event:8', 'card:3', 'event:9', 'card:2'],
   );
+  assert.deepEqual(
+    items.filter((item) => item.within30Days).map((item) => item.key),
+    ['event:8', 'card:3', 'event:9'],
+  );
   assert.match(items[1].detail, /101[\s\u00a0]139 ₽/);
   assert.match(items[1].detail, /до 03\.01/);
   assert.match(items[3].detail, /мин\. платёж 05\.01/);

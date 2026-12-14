@@ -17,9 +17,10 @@ export default function PlannerAttentionButton() {
   const { items, allItems } = usePlannerAttention();
   const [open, setOpen] = useState(false);
   const count = items.length;
+  const near30 = allItems.filter((item) => item.within30Days);
   const totalCount = allItems.length;
   const hot = count > 0;
-  const preview = allItems.slice(0, 8);
+  const preview = (near30.length > 0 ? near30 : allItems).slice(0, 8);
 
   function openPlanner() {
     setOpen(false);
@@ -28,9 +29,9 @@ export default function PlannerAttentionButton() {
 
   const summary = hot
     ? items.map((item) => item.label).join('\n')
-    : totalCount > 0
-      ? `Дедлайнов в списке: ${totalCount}`
-      : 'В ближайшие три дня чисто';
+    : near30.length > 0
+      ? `Дедлайнов в ближайшие 30 дней: ${near30.length}`
+      : 'В ближайшие 30 дней чисто';
 
   function kindTag(kind: 'event' | 'card' | 'sub'): string {
     if (kind === 'card') return 'Платёж';
@@ -48,7 +49,7 @@ export default function PlannerAttentionButton() {
         type="button"
         onClick={openPlanner}
         title={summary}
-        aria-label={hot ? `Канцелярия: ${count} на глазах` : `Канцелярия: дедлайнов ${totalCount}`}
+        aria-label={hot ? `Канцелярия: ${count} на глазах` : `Канцелярия: дедлайнов за 30 дней ${near30.length}`}
         className={`relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
           hot
             ? 'text-rose-600 hover:bg-rose-500/15 dark:text-rose-400'
@@ -62,10 +63,10 @@ export default function PlannerAttentionButton() {
         <div className="absolute right-0 top-full z-30 mt-1 w-80 overflow-hidden rounded-xl border border-border bg-popover py-1.5 text-popover-foreground shadow-lg">
           <div className="flex items-center justify-between px-3 pb-1.5">
             <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
-              {hot ? 'Горящие и ближайшие' : totalCount > 0 ? 'Ближайшие дедлайны' : 'Чисто'}
+              {near30.length > 0 ? 'Ближайшие 30 дней' : totalCount > 0 ? 'Позже 30 дней' : 'Чисто'}
             </p>
-            {totalCount > 0 && (
-              <span className="text-[11px] text-muted-foreground">{totalCount}</span>
+            {near30.length > 0 && (
+              <span className="text-[11px] text-muted-foreground">{near30.length}</span>
             )}
           </div>
           {preview.length > 0 ? (

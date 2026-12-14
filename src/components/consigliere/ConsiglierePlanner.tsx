@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { CalendarClock, Check, CreditCard, ExternalLink, Loader2, RefreshCw, Repeat } from 'lucide-react';
+import { CalendarClock, Check, ChevronDown, ChevronRight, CreditCard, ExternalLink, Loader2, RefreshCw, Repeat } from 'lucide-react';
 
 import { useWebPush } from '../../hooks/useWebPush';
 import { authenticatedFetch } from '../../utils/api';
+import { sendTestDesktopNotification } from '../../utils/liveDesktopNotifications';
 import { notifyPlannerChanged, type PlannerKind } from './plannerAttention';
 import { refreshPlannerAttention, usePlannerAttention } from './usePlannerAttention';
 
@@ -61,6 +62,7 @@ export default function ConsiglierePlanner() {
   const [error, setError] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
+  const [showLater, setShowLater] = useState(false);
 
   useEffect(() => {
     if (!desktop) return undefined;
@@ -123,11 +125,13 @@ export default function ConsiglierePlanner() {
   }
 
   const visible = allItems.filter((item) => !hidden.has(item.key));
-  const events = visible.filter((item) => item.kind === 'event');
-  const cards = visible.filter((item) => item.kind === 'card');
-  const subs = visible.filter((item) => item.kind === 'sub');
+  const near30 = visible.filter((item) => item.within30Days);
+  const later = visible.filter((item) => !item.within30Days);
+  const events = near30.filter((item) => item.kind === 'event');
+  const cards = near30.filter((item) => item.kind === 'card');
+  const subs = near30.filter((item) => item.kind === 'sub');
   const cardsTotal = cards.reduce((sum, item) => sum + (item.amountValue ?? 0), 0);
-  const empty = !loading && visible.length === 0;
+  const empty = !loading && near30.length === 0 && later.length === 0;
 
   return (
     <div className="flex min-h-full flex-col">
@@ -151,11 +155,24 @@ export default function ConsiglierePlanner() {
         </div>
       )}
       {pushOn && (
-        <p className="flex-shrink-0 border-b border-border px-4 py-2 text-xs text-muted-foreground">
-          {isDesktopApp
-            ? 'Уведомления мака включены. Если задача всё равно не прилетает — рестарт Neo3 с панели «Сервер».'
-            : 'Пуши включены. Просроченное будет висеть, пока не отметишь.'}
-        </p>
+        <div className="flex flex-shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-2 text-xs text-muted-foreground">
+          <span>
+            {isDesktopApp
+              ? 'Уведомления мака включены.'
+              : push.mode === 'desktop-ws'
+                ? 'Системные пуши Neo3 включены — уведомления приходят прямо сюда.'
+                : 'Пуши включены. Просроченное будет висеть, пока не отметишь.'}
+          </span>
+          {!isDesktopApp && (
+            <button
+              type="button"
+              onClick={() => sendTestDesktopNotification()}
+              className="rounded-md border border-border px-2 py-0.5 text-[11px] text-foreground/80 hover:bg-accent hover:text-foreground"
+            >
+              Тест
+            </button>
+          )}
+        </div>
       )}
       {pushError && (
         <p className="flex-shrink-0 border-b border-rose-300/40 bg-rose-50 px-4 py-2 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
@@ -164,7 +181,7 @@ export default function ConsiglierePlanner() {
       )}
 
       <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2">
-        <p className="text-xs text-muted-foreground">Все дедлайны: события, платежи по картам и подписки.</p>
+        <p className="text-xs text-muted-foreground">Просроченное и ближайшие 30 дней: события, платежи по картам и подписки.</p>
         <button
           type="button"
           onClick={() => {
@@ -242,6 +259,43 @@ export default function ConsiglierePlanner() {
                 />
               ))}
             </Section>
+          )}
+
+          {later.length > 0 && (
+            <section>
+              <button
+                type="button"
+                onClick={() => setShowLater((v) => !v)}
+                className="mb-1.5 flex w-full items-center justify-between gap-2 text-left text-sm font-medium text-muted-foreground hover:text-foreground"
+              >
+                <span className="flex items-center gap-1.5">
+                  {showLater ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                  Позже (дальше 30 дней)
+                  <span className="text-xs font-normal">{later.length}</span>
+                </span>
+              </button>
+              {showLater && (
+                <div className="rounded-xl border border-border bg-card px-3">
+                  {later.map((item) => (
+                    <Row
+                      key={item.key}
+                      title={item.title}
+                      detail={item.detail}
+                      kind={item.urgency}
+                      extra={item.whenBadge}
+                      busy={busyKey === item.key}
+                      onDone={
+                        item.kind === 'event'
+                          ? () => markDone('event', item.row)
+                          : item.kind === 'sub'
+                            ? () => markDone('sub', item.row)
+                            : undefined
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
           )}
         </div>
       )}

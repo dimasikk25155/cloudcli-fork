@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { authenticatedFetch } from '../utils/api';
+import {
+  disableLiveDesktopPush,
+  enableLiveDesktopPush,
+  ensureLiveDesktopPushStarted,
+  isElectronRenderer,
+  isLiveDesktopPushEnabled,
+  isLiveDesktopPushSupported,
+} from '../utils/liveDesktopNotifications';
 
 type WebPushState = {
   permission: NotificationPermission | 'unsupported';
   isSubscribed: boolean;
   isLoading: boolean;
+  mode: 'webpush' | 'desktop-ws' | 'none';
   subscribe: () => Promise<void>;
   unsubscribe: () => Promise<void>;
 };
@@ -27,58 +36,103 @@ export function useWebPush(): WebPushState {
       typeof window === 'undefined'
       || Boolean((window as any).cloudcliDesktopNotifications)
       || !('Notification' in window)
-      || !('serviceWorker' in navigator)
     ) {
       return 'unsupported';
     }
     return Notification.permission;
   });
-  const [isSubscribed, setIsSubscribed] = useState(false);
+  const [isSubscribed, setIsSubscribed] = useState<boolean>(() => isLiveDesktopPushEnabled());
+  const [mode, setMode] = useState<'webpush' | 'desktop-ws' | 'none'>(() => (
+    isLiveDesktopPushEnabled() ? 'desktop-ws' : 'none'
+  ));
   const [isLoading, setIsLoading] = useState(false);
 
   // Check existing subscription on mount
   useEffect(() => {
     if (permission === 'unsupported') return;
 
+    if (isLiveDesktopPushEnabled()) {
+      ensureLiveDesktopPushStarted();
+      setIsSubscribed(true);
+      setMode('desktop-ws');
+      return;
+    }
+
+    if (isElectronRenderer() || !('serviceWorker' in navigator)) return;
+
     navigator.serviceWorker.ready.then((registration) => {
       registration.pushManager.getSubscription().then((sub) => {
-        setIsSubscribed(sub !== null);
-      });
+        if (sub !== null) {
+          setIsSubscribed(true);
+          setMode('webpush');
+        }
+      }).catch(() => undefined);
     }).catch(() => {
       // SW not ready yet
     });
   }, [permission]);
 
   const subscribe = useCallback(async () => {
-    if (permission === 'unsupported') return;
+    if (permission === 'unsupported') {
+      throw new Error('Уведомления не поддерживаются в этом окне.');
+    }
     setIsLoading(true);
 
     try {
       const perm = await Notification.requestPermission();
       setPermission(perm);
-      if (perm !== 'granted') return;
+      if (perm !== 'granted') {
+        throw new Error('Разрешение на уведомления отклонено — включи его в настройках системы.');
+      }
 
-      const keyRes = await authenticatedFetch('/api/settings/push/vapid-public-key');
-      const { publicKey } = await keyRes.json();
+      // Electron (Neo3 AI.exe) has no Google FCM push service: use the server's /desktop-notifications WS bridge.
+      if (isElectronRenderer() || !('serviceWorker' in navigator)) {
+        await enableLiveDesktopPush();
+        setIsSubscribed(true);
+        setMode('desktop-ws');
+        return;
+      }
 
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey).buffer as ArrayBuffer,
-      });
+      try {
+        const keyRes = await authenticatedFetch('/api/settings/push/vapid-public-key');
+        if (!keyRes.ok) {
+          throw new Error(`VAPID key HTTP ${keyRes.status}`);
+        }
+        const { publicKey } = await keyRes.json();
 
-      const subJson = subscription.toJSON();
-      await authenticatedFetch('/api/settings/push/subscribe', {
-        method: 'POST',
-        body: JSON.stringify({
-          endpoint: subJson.endpoint,
-          keys: subJson.keys,
-        }),
-      });
+        const registration = await navigator.serviceWorker.ready;
+        const subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey).buffer as ArrayBuffer,
+        });
 
-      setIsSubscribed(true);
+        const subJson = subscription.toJSON();
+        const subRes = await authenticatedFetch('/api/settings/push/subscribe', {
+          method: 'POST',
+          body: JSON.stringify({
+            endpoint: subJson.endpoint,
+            keys: subJson.keys,
+          }),
+        });
+        if (!subRes.ok) {
+          throw new Error(`Subscribe HTTP ${subRes.status}`);
+        }
+
+        setIsSubscribed(true);
+        setMode('webpush');
+      } catch (webPushErr) {
+        // Fallback for browsers / WebViews where FCM pushManager.subscribe fails (e.g. blocked or stripped Chromium).
+        if (isLiveDesktopPushSupported()) {
+          await enableLiveDesktopPush();
+          setIsSubscribed(true);
+          setMode('desktop-ws');
+          return;
+        }
+        throw webPushErr;
+      }
     } catch (err) {
       console.error('Push subscribe failed:', err);
+      throw err;
     } finally {
       setIsLoading(false);
     }
@@ -87,23 +141,28 @@ export function useWebPush(): WebPushState {
   const unsubscribe = useCallback(async () => {
     setIsLoading(true);
     try {
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.getSubscription();
-      if (subscription) {
-        const endpoint = subscription.endpoint;
-        await subscription.unsubscribe();
-        await authenticatedFetch('/api/settings/push/unsubscribe', {
-          method: 'POST',
-          body: JSON.stringify({ endpoint }),
-        });
+      await disableLiveDesktopPush();
+      if ('serviceWorker' in navigator && !isElectronRenderer()) {
+        const registration = await navigator.serviceWorker.ready;
+        const subscription = await registration.pushManager.getSubscription();
+        if (subscription) {
+          const endpoint = subscription.endpoint;
+          await subscription.unsubscribe();
+          await authenticatedFetch('/api/settings/push/unsubscribe', {
+            method: 'POST',
+            body: JSON.stringify({ endpoint }),
+          });
+        }
       }
       setIsSubscribed(false);
+      setMode('none');
     } catch (err) {
       console.error('Push unsubscribe failed:', err);
+      throw err;
     } finally {
       setIsLoading(false);
     }
   }, []);
 
-  return { permission, isSubscribed, isLoading, subscribe, unsubscribe };
+  return { permission, isSubscribed, isLoading, mode, subscribe, unsubscribe };
 }

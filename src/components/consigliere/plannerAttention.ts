@@ -1,5 +1,6 @@
 export const PLANNER_CHANGED_EVENT = 'neo3:planner-changed';
 export const ATTENTION_WINDOW_DAYS = 3;
+export const UPCOMING_WINDOW_DAYS = 30;
 
 export type PlannerKind = 'overdue' | 'due' | 'upcoming';
 
@@ -52,6 +53,7 @@ export type AttentionItem = {
   amountValue?: number;
   whenBadge?: string;
   inWindow: boolean;
+  within30Days: boolean;
 };
 
 export function moscowToday(now: Date = new Date()): string {
@@ -74,6 +76,11 @@ export function daysFromMoscowToday(isoDate: string, today: string): number | nu
 export function inAttentionWindow(kind: PlannerKind | undefined, daysLeft: number | null): boolean {
   if (kind === 'overdue' || kind === 'due') return true;
   return daysLeft != null && daysLeft >= 0 && daysLeft <= ATTENTION_WINDOW_DAYS;
+}
+
+export function inUpcoming30Days(kind: PlannerKind | undefined, daysLeft: number | null): boolean {
+  if (kind === 'overdue' || kind === 'due') return true;
+  return daysLeft != null && daysLeft >= 0 && daysLeft <= UPCOMING_WINDOW_DAYS;
 }
 
 function kindWord(kind: PlannerKind, daysLeft: number | null): string {
@@ -143,6 +150,7 @@ export function pickAllDeadlineItems(
       daysLeft,
       whenBadge: word,
       inWindow: inAttentionWindow(event.kind, daysLeft),
+      within30Days: inUpcoming30Days(event.kind, daysLeft),
     });
   }
 
@@ -183,6 +191,7 @@ export function pickAllDeadlineItems(
       amountValue,
       whenBadge: word,
       inWindow: inAttentionWindow(urgency, daysLeft),
+      within30Days: inUpcoming30Days(urgency, daysLeft),
     });
   }
 
@@ -206,6 +215,7 @@ export function pickAllDeadlineItems(
       amountValue,
       whenBadge: word,
       inWindow: inAttentionWindow(sub.kind, sub.daysLeft),
+      within30Days: inUpcoming30Days(sub.kind, sub.daysLeft),
     });
   }
 
@@ -237,6 +247,7 @@ export function pickAttentionItems(
       daysLeft,
       whenBadge: word,
       inWindow: true,
+      within30Days: true,
     });
   }
 
@@ -272,6 +283,7 @@ export function pickAttentionItems(
       amountValue,
       whenBadge: word,
       inWindow: true,
+      within30Days: true,
     });
   }
 
@@ -291,6 +303,7 @@ export function pickAttentionItems(
       daysLeft: sub.daysLeft,
       whenBadge: word,
       inWindow: true,
+      within30Days: true,
     });
   }
 

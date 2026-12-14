@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { authenticatedFetch } from '../../utils/api';
+import { ensureLiveDesktopPushStarted } from '../../utils/liveDesktopNotifications';
 import {
   PLANNER_CHANGED_EVENT,
   pickAllDeadlineItems,
@@ -56,6 +57,7 @@ async function refresh(): Promise<void> {
 }
 
 function start(): void {
+  ensureLiveDesktopPushStarted();
   if (timer != null) return;
   void refresh();
   timer = window.setInterval(() => {
