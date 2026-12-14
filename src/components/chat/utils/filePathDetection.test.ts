@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { bracketSpacedLinkTargets, looksLikeDirectory, looksLikePath, shortenPathLabel, stripLineSuffix, webAddressFor } from './filePathDetection.js';
+import { bracketSpacedLinkTargets, cleanFileReference, decodeFileHref, looksLikeDirectory, looksLikePath, shortenPathLabel, stripLineSuffix, webAddressFor } from './filePathDetection.js';
 
 test('пути с пробелами — самый частый случай — распознаются', () => {
   for (const value of [
@@ -141,4 +141,26 @@ test('web addresses become site links, not file paths', () => {
     assert.equal(webAddressFor(file), null, file);
   }
   assert.equal(looksLikePath('sharmax.com/index.html'), true);
+});
+
+test('file:// URIs (Gemini/Antigravity links for Mac and Windows) unwrap into real paths and keep #L anchors handled', () => {
+  const macEncoded = 'file:///Users/dimasik/Neo3%20%D0%A4%D0%B0%D0%B9%D0%BB%D1%8B/kazdrive-hero-kling/01_kazdrive_hero_loop_x3_preview.mp4';
+  const winEncoded = 'file:///C:/Users/%D0%90%D0%B4%D0%BC%D0%B8%D0%BD%D0%B8%D1%81%D1%82%D1%80%D0%B0%D1%82%D0%BE%D1%80/Downloads/kazdrive-hero-kling/01_kazdrive_hero_loop_x3_preview.mp4';
+
+  assert.equal(decodeFileHref(macEncoded), '/Users/dimasik/Neo3 Файлы/kazdrive-hero-kling/01_kazdrive_hero_loop_x3_preview.mp4');
+  assert.equal(decodeFileHref(winEncoded), 'C:/Users/Администратор/Downloads/kazdrive-hero-kling/01_kazdrive_hero_loop_x3_preview.mp4');
+  assert.equal(looksLikePath(decodeFileHref(macEncoded)), true);
+  assert.equal(looksLikePath(decodeFileHref(winEncoded)), true);
+  assert.equal(looksLikePath('file:///Users/dimasik/Antigravity Project/notes.md#L10-L20'), true);
+  assert.equal(cleanFileReference('file:///Users/dimasik/Antigravity Project/notes.md#L10-L20'), '/Users/dimasik/Antigravity Project/notes.md');
+  assert.equal(stripLineSuffix('src/app.tsx#L12-L34'), 'src/app.tsx');
+  assert.equal(shortenPathLabel('file:///Users/dimasik/Antigravity Project/claude agent/notes.md#L10-L20'), 'notes.md#L10-L20');
+  // Spaced file:// markdown links get bracketed before parsing.
+  assert.equal(
+    bracketSpacedLinkTargets('Видео: [01.mp4](file:///Users/dimasik/Neo3 Файлы/kazdrive/01.mp4)'),
+    'Видео: [01.mp4](<file:///Users/dimasik/Neo3 Файлы/kazdrive/01.mp4>)',
+  );
+  // Raw paths without file:// never decode %20.
+  assert.equal(cleanFileReference('/tmp/100%20ok.txt'), '/tmp/100%20ok.txt');
+  assert.equal(looksLikePath('file:///'), false);
 });

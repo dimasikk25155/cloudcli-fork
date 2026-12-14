@@ -29,10 +29,14 @@ const execSsh: WindowsExec = (file, args, { timeoutMs, maxBuffer }) => new Promi
  */
 export function createFileOpenRouter({ searchRoots }: { searchRoots: (user: { id: number; role?: string }, projectRoot: string) => Promise<string[]> | string[] }) {
   const home = os.homedir();
+  const windows = createWindowsFileSource({ exec: execSsh, cacheDir: path.join(home, '.cloudcli', 'file-open-cache') });
+  // Periodically sweep Windows preview cache (>24h) even if no new file is fetched.
+  setTimeout(() => { void windows.prune(); }, 30_000).unref();
+  setInterval(() => { void windows.prune(); }, 6 * 60 * 60_000).unref();
   const service = createFileOpenService({
     searchRoots,
     isMounted: (volume) => existsSync(path.join('/Volumes', volume)),
-    windows: createWindowsFileSource({ exec: execSsh, cacheDir: path.join(home, '.cloudcli', 'file-open-cache') }),
+    windows,
     previews: getFilePreviewService(),
     home,
   });

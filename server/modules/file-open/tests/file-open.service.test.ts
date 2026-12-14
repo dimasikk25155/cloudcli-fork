@@ -348,3 +348,39 @@ test('the search does not enter secret*/credential* folders: their paths never r
   assert.deepEqual(shown.sort(), [path.join(project, 'docs', 'notes.md'), path.join(other, 'plain', 'notes.md')].sort());
   assert.equal((await service.open(ask(path.join(project, 'secret_key.txt'), project))).status, 'forbidden');
 });
+
+test('file:// URIs and bare names find generated media in ~/Neo3 Файлы or on Windows Downloads without Mac copies', async (t) => {
+  const w = await world(t);
+  const project = path.join(w.projects, 'autoshop');
+  await fs.mkdir(project);
+  const macVideo = await w.write(path.join(w.home, 'Neo3 Файлы', 'kazdrive-hero-kling', '01_preview.mp4'), 'mp4bytes');
+
+  // 1. Bare filename finds the file in ~/Neo3 Файлы for admin (never for teammate).
+  const macService = w.make();
+  const fromShared = expectFound(await macService.open(ask('01_preview.mp4', project, true)));
+  assert.equal(fromShared.file.path, macVideo);
+  assert.equal(fromShared.view.kind, 'video');
+  assert.deepEqual(await macService.open(ask('01_preview.mp4', project, false)), { status: 'not_found', requested: '01_preview.mp4' });
+
+  // 2. Direct file:// URI with percent-encoding and line anchor opens cleanly.
+  const encodedUri = `file://${macVideo.split('/').map(encodeURIComponent).join('/')}#L1-L5`;
+  const fromUri = expectFound(await macService.open(ask(encodedUri, project, true)));
+  assert.equal(fromUri.exact, true);
+  assert.equal(fromUri.file.path, macVideo);
+
+  // 3. No copy on Mac at all (Mac kept clean): bare name or stale Mac path pulls from Windows Downloads.
+  const winOnlyPath = 'C:\\Users\\Администратор\\Downloads\\kazdrive-hero-kling\\02_win_only.mp4';
+  const cachedWin = await w.write(path.join(w.tmp, 'win-cache', '02_win_only.mp4'), 'winmp4');
+  const winService = w.make({
+    windows: {
+      search: async (name) => (name === '02_win_only.mp4' ? [{ path: winOnlyPath, size: 6, mtime: 500 }] : []),
+      fetch: async (winPath) => (winPath === winOnlyPath ? { ok: true, localPath: cachedWin, size: 6, mtime: 500 } : { ok: false, reason: 'not_found' }),
+    },
+  });
+  const fromWin = expectFound(await winService.open(ask('02_win_only.mp4', project, true)));
+  assert.equal(fromWin.exact, false);
+  assert.equal(fromWin.file.origin, 'windows');
+  assert.equal(fromWin.file.path, winOnlyPath);
+  assert.equal(fromWin.view.kind, 'video');
+  assert.ok(fromWin.view.downloadUrl.endsWith('?download=1'));
+});

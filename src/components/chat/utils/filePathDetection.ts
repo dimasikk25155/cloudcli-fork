@@ -9,6 +9,8 @@
 // Отличать путь от команды приходится по другим приметам: флаги (`-f`, `--force`),
 // кавычки, шелл-мусор и первое слово-команда. Всё, что похоже на shell, — не путь.
 
+import { stripFileLineSuffix, unwrapFileUri } from '../../../../shared/file-open';
+
 /** Первое слово этих команд означает, что дальше идут аргументы, а не путь. */
 const COMMAND_WORDS = new Set([
   'cd', 'ls', 'cat', 'cp', 'mv', 'rm', 'mkdir', 'touch', 'chmod', 'chown', 'ln',
@@ -31,7 +33,7 @@ const SHELL_NOISE = /[`|*?<>$"'{}[\]]|&&|\|\||;\s/;
 /** Флаг вида `-f` или `--force` — верный признак команды, а не пути. */
 const FLAG_TOKEN = /(^|\s)--?[A-Za-z]/;
 
-const PROTOCOL = /^(https?:|ftp:|mailto:|tel:|data:|file:|www\.)/i;
+const PROTOCOL = /^(https?:|ftp:|mailto:|tel:|data:|javascript:|file:(?!\/\/)|www\.)/i;
 
 // Домен неотличим от файла по одному только «расширению»: `shina-kz.top` и
 // `notes.md` устроены одинаково. Разводим по зоне: она должна быть из списка
@@ -91,19 +93,25 @@ export function webAddressFor(value: string | undefined | null): string | null {
   return `https://${cleaned}`;
 }
 
-/** Decode a Markdown URL once, at the href-to-filesystem boundary only.
- * Raw code/text paths must never pass through this function: %20 can be a filename.
+/** Decode a Markdown URL once, at the href-to-filesystem boundary only, and unwrap `file://`.
+ * Raw code/text paths must never pass through `decodeURIComponent`: %20 can be a filename.
  */
 export function decodeFileHref(href: string): string {
+  let decoded = href;
   try {
-    return decodeURIComponent(href);
+    decoded = decodeURIComponent(href);
   } catch {
-    return href;
+    decoded = href;
   }
+  return unwrapFileUri(decoded, { decode: false });
 }
 
-/** Убирает хвост `:строка` / `:строка:колонка` (`src/foo.ts:130`). */
-export const stripLineSuffix = (value: string): string => value.replace(/:\d+(?::\d+)?$/, '');
+/** Убирает хвост `:строка` / `:строка:колонка` или `#L10-L20` (`src/foo.ts:130`, `notes.md#L10-L20`). */
+export const stripLineSuffix = (value: string): string => stripFileLineSuffix(value);
+
+/** Приводит `file://`-ссылку или обычный путь к чистому пути без номера строки. */
+export const cleanFileReference = (value: string, options?: { decode?: boolean }): string =>
+  stripFileLineSuffix(unwrapFileUri(value.trim(), options));
 
 /**
  * Похоже ли это на путь к файлу или папке.
@@ -114,8 +122,10 @@ export const stripLineSuffix = (value: string): string => value.replace(/:\d+(?:
  */
 export function looksLikePath(value: string | undefined | null): value is string {
   if (!value) return false;
+  const rawTrimmed = value.trim();
+  if (/^file:\/\/(?:localhost)?\/?$/i.test(rawTrimmed)) return false;
 
-  const cleaned = stripLineSuffix(value.trim());
+  const cleaned = cleanFileReference(rawTrimmed);
   if (!cleaned || cleaned === '#' || cleaned.length > MAX_LENGTH) return false;
   if (/[\n\r]/.test(cleaned)) return false;
   if (PROTOCOL.test(cleaned)) return false;
@@ -152,7 +162,7 @@ export function looksLikePath(value: string | undefined | null): value is string
 
 /** Подсказка для иконки: путь выглядит папкой (кончается слэшем или без расширения). */
 export function looksLikeDirectory(value: string): boolean {
-  const cleaned = stripLineSuffix(value.trim());
+  const cleaned = cleanFileReference(value);
   if (/[\\/]$/.test(cleaned)) return true;
   return !EXTENSION.test(cleaned);
 }
@@ -207,12 +217,12 @@ export function bracketSpacedLinkTargets(markdown: string): string {
 const SHORTEN_THRESHOLD = 34;
 
 export function shortenPathLabel(value: string): string {
-  const cleaned = value.trim();
+  const cleaned = unwrapFileUri(value.trim());
   if (!cleaned || !SEPARATOR.test(cleaned)) return cleaned;
   if (cleaned.length <= SHORTEN_THRESHOLD) return cleaned;
 
-  // Хвост `:120` (номер строки) сохраняем: по нему видно, о каком месте речь.
-  const lineSuffix = cleaned.match(/:\d+(?::\d+)?$/)?.[0] ?? '';
+  // Хвост `:120` или `#L10-L20` (номер строки) сохраняем: по нему видно, о каком месте речь.
+  const lineSuffix = cleaned.match(/(?:#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?|:\d+(?::\d+)?)$/i)?.[0] ?? '';
   const withoutSuffix = cleaned.slice(0, cleaned.length - lineSuffix.length);
 
   const endsWithSlash = /[\\/]$/.test(withoutSuffix);

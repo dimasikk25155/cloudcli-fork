@@ -13,6 +13,9 @@ import { FILE_OPEN_WINDOWS_LIMIT_BYTES } from '../../../shared/file-open.js';
 /** A row of a Windows folder listing (hidden and system items are not listed). */
 export type WindowsFolderEntry = { name: string; isDir: boolean; size: number | null; mtime: number | null };
 
+/** A file found by basename in Windows user folders (`Downloads`, `Neo3 Файлы`). */
+export type WindowsSearchHit = { path: string; size: number; mtime: number };
+
 export type WindowsFetch =
   | { ok: true; localPath: string; size: number; mtime: number; folder?: undefined }
   /** The path is a folder: its listing instead of bytes. */
@@ -23,14 +26,19 @@ export type WindowsExec = (file: string, args: string[], opts: { timeoutMs: numb
 
 const CACHE_MAX_AGE_MS = 24 * 60 * 60_000;
 const STAT_TIMEOUT_MS = 20_000;
+const SEARCH_TIMEOUT_MS = 12_000;
 const BYTES_TIMEOUT_MS = 180_000;
 /** ssh exits 255 when it cannot reach or authenticate to the host. */
 const SSH_UNREACHABLE = 255;
 const BYTES_BEGIN = 'NEO3B64:';
 const BYTES_END = ':NEO3END';
 const FOLDER_BEGIN = 'NEO3DIR:';
+const SEARCH_BEGIN = 'NEO3FIND:';
 /** A folder lists at most this many items; the rest is reported as truncated. */
 export const WINDOWS_FOLDER_LIMIT = 500;
+const WINDOWS_SEARCH_LIMIT = 20;
+const WINDOWS_SEARCH_DEPTH = 4;
+const WINDOWS_SEARCH_ROOTS = ['C:\\Users\\Администратор\\Downloads', 'C:\\Neo3 Файлы'];
 
 /**
  * PowerShell single-quoted literal. PowerShell ends it on any of five single
@@ -94,6 +102,63 @@ const bytesScript = (winPath: string) => [
   `[Console]::Out.Write('${BYTES_BEGIN}' + [Convert]::ToBase64String([IO.File]::ReadAllBytes($p)) + '${BYTES_END}')`,
 ].join('\n');
 
+const searchScript = (fileName: string, roots: string[]) => [
+  `$target = ${psLiteral(fileName)}`,
+  `$roots = @(${roots.map(psLiteral).join(', ')})`,
+  '$hits = [System.Collections.Generic.List[object]]::new()',
+  'function Walk([string]$dir, [int]$depth) {',
+  `  if ($hits.Count -ge ${WINDOWS_SEARCH_LIMIT} -or -not (Test-Path -LiteralPath $dir -PathType Container)) { return }`,
+  '  foreach ($item in @(Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue)) {',
+  "    if ($item.Name.StartsWith('.') -or $item.Name -match '^(?i)(secret|credential)') { continue }",
+  '    if ($item.PSIsContainer) {',
+  `      if ($depth -lt ${WINDOWS_SEARCH_DEPTH}) { Walk $item.FullName ($depth + 1) }`,
+  '    } elseif ($item.Name -ieq $target) {',
+  '      $hits.Add(@{ p = $item.FullName; s = $item.Length; m = [DateTimeOffset]::new($item.LastWriteTimeUtc).ToUnixTimeMilliseconds() })',
+  `      if ($hits.Count -ge ${WINDOWS_SEARCH_LIMIT}) { return }`,
+  '    }',
+  '  }',
+  '}',
+  'foreach ($r in $roots) { Walk $r 0 }',
+  '$j = ConvertTo-Json -InputObject @{ hits = @($hits) } -Compress -Depth 4',
+  `[Console]::Out.Write('${SEARCH_BEGIN}' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($j)) + '${BYTES_END}')`,
+].join('\n');
+
+function parseSearchHits(stdout: string, roots: string[]): WindowsSearchHit[] {
+  const begin = stdout.indexOf(SEARCH_BEGIN);
+  if (begin < 0) return [];
+  const end = stdout.indexOf(BYTES_END, begin + SEARCH_BEGIN.length);
+  if (end < 0) return [];
+  let data: { hits?: unknown };
+  try {
+    data = JSON.parse(Buffer.from(stdout.slice(begin + SEARCH_BEGIN.length, end), 'base64').toString('utf8'));
+  } catch {
+    return [];
+  }
+  const raw = data?.hits == null ? [] : Array.isArray(data.hits) ? data.hits : [data.hits];
+  const seenKeys = new Set<string>();
+  const hits: WindowsSearchHit[] = [];
+  for (const row of raw as Array<{ p?: unknown; s?: unknown; m?: unknown }>) {
+    if (!row || typeof row.p !== 'string' || !row.p) continue;
+    const size = Number(row.s);
+    const mtime = Number(row.m);
+    if (!Number.isFinite(size) || !Number.isFinite(mtime)) continue;
+    const normalized = row.p.normalize('NFC');
+    // Deduplicate identical subpaths between `Downloads\<folder>\<file>` and `C:\Neo3 Файлы\<folder>\<file>`.
+    const lower = normalized.toLowerCase();
+    const matchedRoot = roots.find((root) => {
+      const r = root.normalize('NFC').toLowerCase();
+      return lower.startsWith(`${r}\\`) || lower.startsWith(`${r}/`);
+    });
+    const relKey = matchedRoot
+      ? `${lower.slice(matchedRoot.normalize('NFC').length + 1).replace(/\//g, '\\')}|${size}`
+      : `${lower}|${size}`;
+    if (seenKeys.has(relKey)) continue;
+    seenKeys.add(relKey);
+    hits.push({ path: normalized, size, mtime });
+  }
+  return hits;
+}
+
 /** `C:\Neo3 Файлы\a\b` → `<home>/Neo3 Файлы/a/b` (Syncthing mirror); other paths → null. */
 export function windowsMirrorOnMac(winPath: string, home: string): string | null {
   const match = /^[A-Za-z]:[\\/]+([^\\/]+)((?:[\\/]+[^\\/]*)*)$/.exec(String(winPath ?? '').normalize('NFC'));
@@ -110,10 +175,16 @@ export function createWindowsFileSource(deps: {
   cacheDir: string;
   host?: string;
   limitBytes?: number;
+  searchRoots?: string[];
   now?: () => number;
-}): { fetch(winPath: string): Promise<WindowsFetch> } {
+}): {
+  fetch(winPath: string): Promise<WindowsFetch>;
+  search(fileName: string): Promise<WindowsSearchHit[]>;
+  prune(): Promise<void>;
+} {
   const host = deps.host ?? 'windows';
   const limitBytes = deps.limitBytes ?? FILE_OPEN_WINDOWS_LIMIT_BYTES;
+  const searchRoots = deps.searchRoots ?? WINDOWS_SEARCH_ROOTS;
   const now = deps.now ?? Date.now;
 
   const run = async (script: string, timeoutMs: number, maxBuffer: number): Promise<{ ok: true; stdout: string } | { ok: false; failure: WindowsFetch }> => {
@@ -194,5 +265,15 @@ export function createWindowsFileSource(deps: {
       await fs.rename(temporary, localPath);
       return { ok: true, localPath, size, mtime };
     },
+    async search(fileName) {
+      const clean = String(fileName ?? '').trim();
+      if (!clean || /[\\/\0]/.test(clean) || clean.startsWith('.') || /^(?:secret|credential)/i.test(clean)) {
+        return [];
+      }
+      const out = await run(searchScript(clean, searchRoots), SEARCH_TIMEOUT_MS, 2 * 1024 * 1024);
+      if (!out.ok) return [];
+      return parseSearchHits(out.stdout, searchRoots);
+    },
+    prune: pruneCache,
   };
 }

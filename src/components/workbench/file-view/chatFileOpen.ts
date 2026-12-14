@@ -4,7 +4,7 @@
  * живёт внутри холста своего хозяина и зовёт тот же `openFileInEditor`, так что
  * его клик попадает на холст хозяина, а не плодит новый.
  */
-import { isWindowsPath } from '../../../../shared/file-open';
+import { isWindowsPath, stripFileLineSuffix, unwrapFileUri } from '../../../../shared/file-open';
 import type { WorkbenchTabInput } from '../workbenchTabs';
 
 import { fileTabFor } from './fileTabModel';
@@ -17,9 +17,11 @@ export type ChatFileOpenPlan =
   | { action: 'folder'; path: string }
   | { action: 'tab'; sessionId: string | null; tab: WorkbenchTabInput };
 
+const normalizeChatPath = (filePath: string): string => stripFileLineSuffix(unwrapFileUri(filePath.trim()));
+
 /** Путь Windows папкой мака не бывает — `path-info` для него не спрашиваем. */
 export function needsFolderProbe(filePath: string): boolean {
-  return !isWindowsPath(filePath);
+  return !isWindowsPath(normalizeChatPath(filePath));
 }
 
 export function planChatFileOpen(input: {
@@ -31,6 +33,7 @@ export function planChatFileOpen(input: {
   info: ChatPathInfo;
 }): ChatFileOpenPlan {
   if (!input.workbenchOn) return { action: 'legacy' };
-  if (input.info?.isDirectory) return { action: 'folder', path: input.info.path || input.filePath };
-  return { action: 'tab', sessionId: input.canvasSessionId, tab: fileTabFor(input.projectId, input.filePath) };
+  const cleaned = normalizeChatPath(input.filePath);
+  if (input.info?.isDirectory) return { action: 'folder', path: input.info.path || cleaned };
+  return { action: 'tab', sessionId: input.canvasSessionId, tab: fileTabFor(input.projectId, cleaned) };
 }

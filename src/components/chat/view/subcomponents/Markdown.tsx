@@ -7,14 +7,16 @@ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
-import { normalizeInlineCodeFences } from '../../utils/chatFormatting';
-import { bracketSpacedLinkTargets, decodeFileHref, looksLikePath, shortenPathLabel, stripLineSuffix, webAddressFor } from '../../utils/filePathDetection';
+
 import { copyTextToClipboard } from '../../../../utils/clipboard';
 import { usePaletteOps } from '../../../../contexts/PaletteOpsContext';
 import { useTheme } from '../../../../contexts/ThemeContext';
 import OpenInCanvasButton from '../../../workbench/artifacts/OpenInCanvasButton';
 import { getPreviewKind } from '../../../code-editor/utils/previewableFile';
-import { expandChatPath, rememberChatPath } from '../../utils/chatPathMemory';
+import { normalizeInlineCodeFences } from '../../utils/chatFormatting';
+import { bracketSpacedLinkTargets, cleanFileReference, decodeFileHref, looksLikePath, shortenPathLabel, webAddressFor } from '../../utils/filePathDetection';
+import { expandChatPath, rememberChatPath, rememberPathsFromMarkdown } from '../../utils/chatPathMemory';
+
 import ChatAudioPlayer from './ChatAudioPlayer';
 
 /** Вставка кода не длиннее этого не переносится: рваное «r / ight» хуже лишней строки. */
@@ -85,11 +87,11 @@ const CodeBlock = ({ node, inline, className, children, ...props }: CodeBlockPro
     }
 
     if (looksLikePath(raw)) {
-      const fileRef = stripLineSuffix(raw.trim());
+      const fileRef = cleanFileReference(raw);
       rememberChatPath(sessionId, fileRef);
       // `ru.ogg` после полного пути в этом же чате — это тот самый файл.
       const target = expandChatPath(sessionId, fileRef);
-      const open = () => openFileInEditor(target);
+      const open = () => openFileInEditor(expandChatPath(sessionId, fileRef));
       const isAudio = getPreviewKind(target) === 'audio';
 
       return (
@@ -97,7 +99,7 @@ const CodeBlock = ({ node, inline, className, children, ...props }: CodeBlockPro
         <code
           role="button"
           tabIndex={0}
-          title={fileRef}
+          title={target}
           onClick={open}
           onKeyDown={(event) => {
             if (event.key === 'Enter' || event.key === ' ') {
@@ -111,7 +113,7 @@ const CodeBlock = ({ node, inline, className, children, ...props }: CodeBlockPro
         >
           {shortenPathLabel(raw)}
         </code>
-        <OpenInCanvasButton filePath={fileRef} />
+        <OpenInCanvasButton filePath={target} />
         {isAudio && <ChatAudioPlayer filePath={target} projectId={currentProjectId()} />}
         </>
       );
@@ -238,12 +240,13 @@ export function Markdown({ children, className }: MarkdownProps) {
   // Скобки вокруг адресов с пробелами дописываются ДО разбора: иначе
   // `[отчёт](/home/agents/Antigravity Project/D5.md)` вообще не станет ссылкой.
   const content = bracketSpacedLinkTargets(normalizeInlineCodeFences(String(children ?? '')));
+  const { openFileInEditor, currentProjectId } = usePaletteOps();
+  const { sessionId } = useParams<{ sessionId?: string }>();
+  rememberPathsFromMarkdown(sessionId, content);
   // Одиночный `$` НЕ начинает формулу: иначе «на $30 ... до $100» уходит
   // в KaTeX целиком и рендерится без пробелов. Блочный `$$...$$` работает.
   const remarkPlugins = useMemo(() => [remarkGfm, [remarkMath, { singleDollarTextMath: false }] as [typeof remarkMath, object]], []);
   const rehypePlugins = useMemo(() => [rehypeKatex], []);
-  const { openFileInEditor, currentProjectId } = usePaletteOps();
-  const { sessionId } = useParams<{ sessionId?: string }>();
 
   const components = useMemo(
     () => ({
@@ -258,23 +261,23 @@ export function Markdown({ children, className }: MarkdownProps) {
         const fileRef = looksLikePath(fileHref) ? fileHref : looksLikePath(linkText) ? linkText : undefined;
 
         if (fileRef && !isExternalHref(href)) {
-          const cleanRef = stripLineSuffix(fileRef);
+          const cleanRef = cleanFileReference(fileRef, { decode: false });
           rememberChatPath(sessionId, cleanRef);
           const target = expandChatPath(sessionId, cleanRef);
           return (
             <>
             <a
-              href={href || fileRef}
-              title={fileRef}
+              href={href || cleanRef}
+              title={target}
               className="cursor-pointer text-info hover:underline"
               onClick={(event) => {
                 event.preventDefault();
-                openFileInEditor(target);
+                openFileInEditor(expandChatPath(sessionId, cleanRef));
               }}
             >
-              {linkText === fileRef ? shortenPathLabel(fileRef) : linkChildren}
+              {linkText === fileRef || linkText === href ? shortenPathLabel(fileRef) : linkChildren}
             </a>
-            <OpenInCanvasButton filePath={cleanRef} />
+            <OpenInCanvasButton filePath={target} />
             {getPreviewKind(target) === 'audio' && (
               <ChatAudioPlayer filePath={target} projectId={currentProjectId()} />
             )}

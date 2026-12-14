@@ -102,6 +102,37 @@ export function isWindowsPath(value: string): boolean {
   return typeof value === 'string' && (/^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]/.test(value));
 }
 
+const FILE_LINE_SUFFIX = /(?:#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?|:\d+(?::\d+)?)$/i;
+
+/** Strips `:line(:col)` or `#L10(-L20)` line anchors from the end of a file reference. */
+export function stripFileLineSuffix(value: string): string {
+  return String(value ?? '').replace(FILE_LINE_SUFFIX, '');
+}
+
+/**
+ * Unwraps a `file://` URI (`file:///Users/…`, `file://localhost/Users/…`,
+ * `file:///C:/Users/…`, `file://C:/…`) into an ordinary Mac or Windows path.
+ * Non-`file://` strings are returned untouched so literal `%20` in raw paths is preserved.
+ */
+export function unwrapFileUri(value: string, options?: { decode?: boolean }): string {
+  const raw = String(value ?? '');
+  const trimmed = raw.trim();
+  const match = /^file:\/\/(?:localhost(?=\/|$))?(.*)$/i.exec(trimmed);
+  if (!match) return raw;
+  let rest = match[1];
+  if (!rest || rest === '/') return raw;
+  if (options?.decode !== false) {
+    try {
+      rest = decodeURIComponent(rest);
+    } catch {
+      // Keep raw tail if the URI mixed literal `%` characters.
+    }
+  }
+  if (/^\/+[A-Za-z]:[\\/]/.test(rest)) return rest.replace(/^\/+/, '');
+  if (/^[A-Za-z]:[\\/]/.test(rest)) return rest;
+  return rest.startsWith('/') ? rest : `/${rest}`;
+}
+
 const WINDOWS_DRIVE = /^[A-Za-z]:$/;
 const windowsSeparator = (winPath: string) => (winPath.includes('\\') || !winPath.includes('/') ? '\\' : '/');
 

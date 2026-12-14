@@ -2,6 +2,7 @@ import { promises as fsPromises } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { stripFileLineSuffix, unwrapFileUri } from '../../shared/file-open.js';
 import { projectsDb, userProjectAccessDb } from '../modules/database/index.js';
 
 // Directories that never contain files a chat message would reference, but that
@@ -38,11 +39,12 @@ const isInside = (root, candidate) => candidate === root || candidate.startsWith
  * turning into a literal `<project>/~/...` path that never exists.
  */
 const expandHome = (filePath) => {
-    if (filePath === '~') return os.homedir();
-    if (filePath.startsWith('~/') || filePath.startsWith('~\\')) {
-        return path.join(os.homedir(), filePath.slice(2));
+    const unwrapped = stripFileLineSuffix(unwrapFileUri(String(filePath ?? '').trim()));
+    if (unwrapped === '~') return os.homedir();
+    if (unwrapped.startsWith('~/') || unwrapped.startsWith('~\\')) {
+        return path.join(os.homedir(), unwrapped.slice(2));
     }
-    return filePath;
+    return unwrapped;
 };
 
 /**
@@ -67,10 +69,18 @@ export function getSearchRoots(user, currentRoot) {
         projects = projects.filter((project) => accessible.has(project.project_id));
     }
 
-    return projects
+    const resolvedRoots = projects
         .map((project) => path.resolve(project.project_path))
-        .filter((root) => root !== currentRoot)
-        .sort((a, b) => b.length - a.length);
+        .filter((root) => root !== currentRoot);
+
+    if (user?.role === 'admin') {
+        const sharedFilesRoot = path.resolve(os.homedir(), 'Neo3 Файлы');
+        if (sharedFilesRoot !== currentRoot && !resolvedRoots.includes(sharedFilesRoot)) {
+            resolvedRoots.push(sharedFilesRoot);
+        }
+    }
+
+    return resolvedRoots.sort((a, b) => b.length - a.length);
 }
 
 /**

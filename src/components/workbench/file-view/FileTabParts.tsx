@@ -185,16 +185,12 @@ export function FileTabHeader({
           </button>
         )}
         {compact && alternatives.length === 0 && <span className="mr-auto" />}
-        {actions.downloadUrl && (compact ? (
-          <a href={actions.downloadUrl} download={name} className={iconAction} aria-label="Скачать" title="Скачать">
-            <Download className="h-4 w-4" aria-hidden />
-          </a>
-        ) : (
-          <a href={actions.downloadUrl} download={name} className={`${labelAction} mr-1`}>
+        {actions.downloadUrl && (
+          <a href={actions.downloadUrl} download={name} className={`${labelAction} mr-1`} aria-label="Скачать">
             <Download className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
             Скачать
           </a>
-        ))}
+        )}
         {actions.onEditor && (
           <button type="button" className={iconAction} onClick={actions.onEditor} aria-label="Редактор" title="Открыть в редакторе">
             <SquarePen className="h-4 w-4" aria-hidden />

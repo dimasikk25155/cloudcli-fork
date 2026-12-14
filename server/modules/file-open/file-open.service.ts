@@ -5,6 +5,8 @@ import {
   FILE_OPEN_WINDOWS_LIMIT_BYTES,
   fileViewKindForPath,
   isWindowsPath,
+  stripFileLineSuffix,
+  unwrapFileUri,
   windowsChildPath,
   windowsParentOf,
   type FileOpenCandidate,
@@ -15,7 +17,7 @@ import {
 import { isPreviewSafePath, PreviewError } from '../file-preview/index.js';
 
 import { rankCandidates, type RankInput } from './file-open.rank.js';
-import { windowsMirrorOnMac, type WindowsFetch } from './windows-source.js';
+import { windowsMirrorOnMac, type WindowsFetch, type WindowsSearchHit } from './windows-source.js';
 
 /**
  * «Открыть файл где угодно»: finds the file a chat named — on the Mac, on the
@@ -34,7 +36,10 @@ export type FileOpenServiceDeps = {
   searchRoots: (user: User, projectRoot: string) => Promise<string[]> | string[];
   /** `/Volumes/<name>` is mounted. */
   isMounted: (volume: string) => boolean;
-  windows: { fetch(winPath: string): Promise<WindowsFetch> } | null;
+  windows: {
+    fetch(winPath: string): Promise<WindowsFetch>;
+    search?: (fileName: string) => Promise<WindowsSearchHit[]>;
+  } | null;
   previews: Previews;
   home: string;
   limits?: { depth?: number; dirs?: number; budgetMs?: number };
@@ -256,8 +261,14 @@ export function createFileOpenService(deps: FileOpenServiceDeps): { open(args: F
     }
   };
 
-  const openWindows = async (args: FileOpenRequest, winPath: string): Promise<FileOpenResult> => {
+  const openWindows = async (
+    args: FileOpenRequest,
+    winPath: string,
+    options?: { exact?: boolean; others?: FileOpenCandidate[] },
+  ): Promise<FileOpenResult> => {
     const { requested } = args;
+    const exact = options?.exact ?? true;
+    const others = options?.others ?? [];
     if (!args.admin) return { status: 'forbidden', requested, message: NO_ACCESS_MESSAGE };
     const parts = winPath.split(/[\\/]+/).filter(Boolean);
     if (!isPreviewSafePath(parts.slice(1).join('/'))) return { status: 'forbidden', requested, message: PRIVATE_MESSAGE };
@@ -270,7 +281,7 @@ export function createFileOpenService(deps: FileOpenServiceDeps): { open(args: F
       const real = (await realpathOr(mirror)) ?? mirror;
       const located = await locate(mirror, real, mirrorStats);
       const { ranked } = rankCandidates(winPath, [located], projectReal);
-      return found(args, false, ranked[0], real, []);
+      return found(args, false, ranked[0], real, others);
     }
 
     if (!deps.windows) return { status: 'windows_offline', requested };
@@ -293,13 +304,13 @@ export function createFileOpenService(deps: FileOpenServiceDeps): { open(args: F
       if (fetched.reason === 'too_large') return { status: 'too_large', requested, file: candidate(fetched.size ?? null, null), limitBytes: FILE_OPEN_WINDOWS_LIMIT_BYTES };
       return { status: 'windows_offline', requested };
     }
-    return found(args, true, candidate(fetched.size, fetched.mtime), fetched.localPath, [], path.dirname(fetched.localPath));
+    return found(args, exact, candidate(fetched.size, fetched.mtime), fetched.localPath, others, path.dirname(fetched.localPath));
   };
 
   return {
     async open(args) {
       const { requested } = args;
-      const asked = String(requested ?? '').trim();
+      const asked = stripFileLineSuffix(unwrapFileUri(String(requested ?? '').trim())).trim();
       if (!asked) return { status: 'not_found', requested };
       if (isWindowsPath(asked)) return openWindows(args, asked);
 
@@ -327,15 +338,32 @@ export function createFileOpenService(deps: FileOpenServiceDeps): { open(args: F
       const volume = await offlineVolume(named);
       if (volume) return { status: 'archive_offline', requested, volume };
 
-      // Not where the agent said: look for the name nearby, in the project, then in the
-      // other roots — each walked whole on its own budget. A named folder that holds the
-      // project (`~/Antigravity Project`) goes after it, or it would eat the project's budget.
+      // Not where the agent said: look for the name nearby, in the project, in ~/Neo3 Файлы
+      // (admin), then in the other roots — each walked whole on its own budget.
       const nearest = await nearestFolder(named);
       const hint = nearest && withinFence(fence, nearest) && !isPrivate(nearest, anchors) ? nearest : null;
       const near = !hint ? [[projectRoot]] : isInside(hint, projectRoot) ? [[projectRoot], [hint]] : [[hint], [projectRoot]];
-      const rest = [...new Set(otherRoots)].filter((root) => root !== projectRoot && root !== hint);
-      const candidates = await searchByName(path.basename(named), [...near, rest], fence);
+      const sharedFilesDir = args.admin ? nfc(path.join(deps.home, 'Neo3 Файлы')) : null;
+      const sharedTier = sharedFilesDir && sharedFilesDir !== projectRoot && sharedFilesDir !== hint ? [[sharedFilesDir]] : [];
+      const rest = [...new Set(otherRoots)].filter((root) => root !== projectRoot && root !== hint && root !== sharedFilesDir);
+      const candidates = await searchByName(path.basename(named), [...near, ...sharedTier, rest], fence);
       if (candidates.length === 0) {
+        if (args.admin && deps.windows?.search) {
+          const winHits = await deps.windows.search(path.basename(named));
+          const winCandidates: Located[] = winHits
+            .filter((hit) => isPreviewSafePath(hit.path.split(/[\\/]+/).filter(Boolean).slice(1).join('/')))
+            .map((hit) => {
+              const parts = hit.path.split(/[\\/]+/).filter(Boolean);
+              const name = parts[parts.length - 1] ?? hit.path;
+              const dir = hit.path.slice(0, Math.max(0, hit.path.length - name.length)).replace(/[\\/]+$/, '') || hit.path;
+              return { path: hit.path, realPath: hit.path, name, dir, origin: 'windows', size: hit.size, mtime: hit.mtime };
+            });
+          if (winCandidates.length > 0) {
+            const { ranked, confident } = rankCandidates(named, winCandidates, projectReal);
+            if (!confident) return { status: 'choose', requested, candidates: ranked.slice(0, MAX_CHOICES) };
+            return openWindows(args, ranked[0].path, { exact: false, others: ranked.slice(1, 1 + MAX_OTHERS) });
+          }
+        }
         const projectVolume = await offlineVolume(projectRoot);
         return projectVolume ? { status: 'archive_offline', requested, volume: projectVolume } : { status: 'not_found', requested };
       }

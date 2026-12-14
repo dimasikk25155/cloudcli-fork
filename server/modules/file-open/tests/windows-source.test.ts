@@ -185,3 +185,35 @@ test('a folder comes back as its listing in one call: Cyrillic names, folders wi
   assert.deepEqual(await source.fetch('D:\\big'), { ok: true, folder: { entries: [{ name: 'x', isDir: true, size: null, mtime: 1 }], truncated: true } });
   assert.deepEqual(await source.fetch('D:\\broken'), { ok: false, reason: 'error', message: 'Windows ответила непонятно' });
 });
+
+test('search finds files by basename in Windows Downloads and deduplicates Neo3 Файлы mirrors', async (t) => {
+  const calls: Call[] = [];
+  const hitsPayload = JSON.stringify({
+    hits: [
+      { p: 'C:\\Users\\Администратор\\Downloads\\kazdrive-hero-kling\\01_preview.mp4', s: 15403425, m: 1700000002000 },
+      { p: 'C:\\Neo3 Файлы\\kazdrive-hero-kling\\01_preview.mp4', s: 15403425, m: 1700000001000 },
+      { p: 'C:\\Users\\Администратор\\Downloads\\older\\01_preview.mp4', s: 9000, m: 1690000000000 },
+    ],
+  });
+  const exec: WindowsExec = async (file, args) => {
+    const script = decode(args);
+    calls.push({ file, args, script });
+    return {
+      stdout: Buffer.from(`NEO3FIND:${Buffer.from(hitsPayload, 'utf8').toString('base64')}:NEO3END`),
+      stderr: '',
+      code: 0,
+    };
+  };
+  const source = createWindowsFileSource({ exec, cacheDir: await tempDir(t) });
+  const hits = await source.search('01_preview.mp4');
+  assert.deepEqual(hits, [
+    { path: 'C:\\Users\\Администратор\\Downloads\\kazdrive-hero-kling\\01_preview.mp4', size: 15403425, mtime: 1700000002000 },
+    { path: 'C:\\Users\\Администратор\\Downloads\\older\\01_preview.mp4', size: 9000, mtime: 1690000000000 },
+  ]);
+  assert.equal(calls.length, 1);
+  // Slashes, dot-files and secret names never run ssh.
+  assert.deepEqual(await source.search('a/b.mp4'), []);
+  assert.deepEqual(await source.search('.env'), []);
+  assert.deepEqual(await source.search('secrets.txt'), []);
+  assert.equal(calls.length, 1);
+});

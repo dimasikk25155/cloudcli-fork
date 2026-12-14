@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { PanelRightOpen } from 'lucide-react';
 
 import { isCanvasFile } from '../../../../shared/artifacts';
+import { isWindowsPath } from '../../../../shared/file-open';
 import { useModEnabled } from '../../../hooks/useModEnabled';
 import { openWorkbenchTab } from '../useWorkbench';
 
@@ -16,7 +17,7 @@ import { artifactTabForPath } from './artifactModel';
 export default function OpenInCanvasButton({ filePath }: { filePath: string }) {
   const enabled = useModEnabled('modWorkbench');
   const { sessionId } = useParams<{ sessionId?: string }>();
-  if (!enabled || !isCanvasFile(filePath)) return null;
+  if (!enabled || isWindowsPath(filePath) || !isCanvasFile(filePath)) return null;
   return (
     <button
       type="button"

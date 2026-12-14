@@ -10,6 +10,8 @@
 // Запоминаем при отрисовке ссылки, подставляем при клике. Область — чат
 // (id из адреса), чтобы одноимённый файл из другого чата не подменил нужный.
 
+import { cleanFileReference, decodeFileHref, looksLikePath } from './filePathDetection';
+
 const SEPARATOR = /[\\/]/;
 // Только пути «от корня»: относительный `docs/ru.ogg` сам по себе неоднозначен.
 const ANCHORED = /^(\/|~[\\/]|[A-Za-z]:[\\/])/;
@@ -25,8 +27,8 @@ const scopeKey = (scope: string | null | undefined): string => scope || 'global'
 
 /** Запомнить полный путь, упомянутый в чате `scope`. Позднее упоминание побеждает. */
 export function rememberChatPath(scope: string | null | undefined, filePath: string): void {
-  const value = filePath.trim();
-  if (!ANCHORED.test(value)) return;
+  const value = cleanFileReference(filePath);
+  if (!ANCHORED.test(value) || /[\\/]$/.test(value)) return;
   const name = baseName(value);
   if (!name) return;
   const key = scopeKey(scope);
@@ -36,6 +38,27 @@ export function rememberChatPath(scope: string | null | undefined, filePath: str
     memory.set(key, paths);
   }
   paths.set(name, value);
+}
+
+/**
+ * Предварительно собирает все полные пути из markdown-ответа ДО рендера:
+ * блок «Ссылки и файлы» обычно идёт в конце сообщения, а короткие имена
+ * (`01_preview.mp4`) — в начале.
+ */
+export function rememberPathsFromMarkdown(scope: string | null | undefined, markdown: string): void {
+  if (!markdown || typeof markdown !== 'string') return;
+  const withoutFences = markdown.replace(/```[\s\S]*?```/g, '');
+  for (const match of withoutFences.matchAll(/(!?)\[[^\]\n]*\]\((?:<([^>\n]+)>|([^()\n]+))\)/g)) {
+    if (match[1]) continue;
+    const rawHref = (match[2] ?? match[3] ?? '').trim();
+    if (!rawHref || /^(?:https?:|mailto:|tel:|data:|#)/i.test(rawHref)) continue;
+    const decoded = decodeFileHref(rawHref);
+    if (looksLikePath(decoded)) rememberChatPath(scope, decoded);
+  }
+  for (const match of withoutFences.matchAll(/`([^`\n]+)`/g)) {
+    const code = match[1]?.trim() ?? '';
+    if (code && looksLikePath(code)) rememberChatPath(scope, code);
+  }
 }
 
 /**
