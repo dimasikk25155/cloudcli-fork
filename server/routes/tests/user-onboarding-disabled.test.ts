@@ -21,11 +21,12 @@ test('onboarding is permanently disabled for new and existing users', async (t) 
   });
 
   await initializeDatabase();
-  const created = userDb.createUser('new_teammate', 'hash-placeholder', 'user');
+  const created = userDb.createUserWithRole('new_teammate', 'hash-placeholder', 'user');
+  const userId = Number(created.id);
 
-  assert.equal(userDb.hasCompletedOnboarding(created.id), true);
-  userDb.resetOnboarding(created.id);
-  assert.equal(userDb.hasCompletedOnboarding(created.id), true);
+  assert.equal(userDb.hasCompletedOnboarding(userId), true);
+  userDb.resetOnboarding(userId);
+  assert.equal(userDb.hasCompletedOnboarding(userId), true);
 
   const app = express();
   app.use(express.json());
