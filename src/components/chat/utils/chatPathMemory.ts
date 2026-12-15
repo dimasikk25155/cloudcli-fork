@@ -48,12 +48,12 @@ export function rememberChatPath(scope: string | null | undefined, filePath: str
 export function rememberPathsFromMarkdown(scope: string | null | undefined, markdown: string): void {
   if (!markdown || typeof markdown !== 'string') return;
   const withoutFences = markdown.replace(/```[\s\S]*?```/g, '');
-  for (const match of withoutFences.matchAll(/(!?)\[[^\]\n]*\]\((?:<([^>\n]+)>|([^()\n]+))\)/g)) {
+  for (const match of withoutFences.matchAll(/(!?)\[[^\]\n]*\]\((?:<([^>\n]+)>|((?:[^()\n]|\([^()\n]*\))+))\)/g)) {
     if (match[1]) continue;
     const rawHref = (match[2] ?? match[3] ?? '').trim();
     if (!rawHref || /^(?:https?:|mailto:|tel:|data:|#)/i.test(rawHref)) continue;
     const decoded = decodeFileHref(rawHref);
-    if (looksLikePath(decoded)) rememberChatPath(scope, decoded);
+    if (looksLikePath(rawHref) || looksLikePath(decoded)) rememberChatPath(scope, decoded);
   }
   for (const match of withoutFences.matchAll(/`([^`\n]+)`/g)) {
     const code = match[1]?.trim() ?? '';

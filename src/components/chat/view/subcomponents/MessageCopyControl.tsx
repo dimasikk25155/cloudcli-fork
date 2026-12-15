@@ -30,7 +30,8 @@ const convertMarkdownToPlainText = (markdown: string): string => {
   plainText = plainText.replace(/^[-*+]\s+/gm, '');
   plainText = plainText.replace(/^\d+\.\s+/gm, '');
   plainText = plainText.replace(/(\*\*|__)(.*?)\1/g, '$2');
-  plainText = plainText.replace(/(\*|_)(.*?)\1/g, '$2');
+  plainText = plainText.replace(/\*([^*\n]+)\*/g, '$1');
+  plainText = plainText.replace(/(^|[^\p{L}\p{N}_])_([^_\n]+)_(?=[^\p{L}\p{N}_]|$)/gu, '$1$2');
   plainText = plainText.replace(/~~(.*?)~~/g, '$1');
   plainText = plainText.replace(/<\/?[^>]+(>|$)/g, '');
   plainText = plainText.replace(/\n{3,}/g, '\n\n');

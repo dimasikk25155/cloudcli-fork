@@ -123,6 +123,7 @@ export const cleanFileReference = (value: string, options?: { decode?: boolean }
 export function looksLikePath(value: string | undefined | null): value is string {
   if (!value) return false;
   const rawTrimmed = value.trim();
+  const isFileUri = /^file:\/\//i.test(rawTrimmed);
   if (/^file:\/\/(?:localhost)?\/?$/i.test(rawTrimmed)) return false;
 
   const cleaned = cleanFileReference(rawTrimmed);
@@ -145,10 +146,11 @@ export function looksLikePath(value: string | undefined | null): value is string
     const firstWord = cleaned.split(/\s+/)[0].toLowerCase();
     if (COMMAND_WORDS.has(firstWord)) return false;
     // Со пробелами опора только одна — путь обязан кончаться именем файла или
-    // слэшем папки. Без этого в ссылки уезжает проза: кусок текста, начатый со
-    // слэша, формально «начинается от корня» и раньше проходил (проверено на
-    // реальной истории чатов).
-    if (!hasExtension && !endsWithSlash) return false;
+    // слэшем папки (кроме явной `file://`-ссылки на каталог вроде
+    // `file:///Volumes/Архив%20Mac/.../kazdrive`). Без этого в ссылки уезжает
+    // проза: кусок текста, начатый со слэша, формально «начинается от корня»
+    // и раньше проходил (проверено на реальной истории чатов).
+    if (!hasExtension && !endsWithSlash && !(isFileUri && anchored && hasSeparator)) return false;
   }
 
   if (!anchored && webAddressFor(cleaned)) return false;
@@ -188,7 +190,7 @@ export function bracketSpacedLinkTargets(markdown: string): string {
       if (index % 2 === 1) return segment;
 
       return segment.replace(
-        /(!?)\[([^\]\n]*)\]\(([^()\n]*)\)/g,
+        /(!?)\[([^\]\n]*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)/g,
         (match, bang: string, text: string, target: string) => {
           if (bang) return match;
           const trimmed = target.trim();

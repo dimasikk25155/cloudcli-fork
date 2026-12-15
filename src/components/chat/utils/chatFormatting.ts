@@ -1,5 +1,6 @@
-export function decodeHtmlEntities(text: string) {
-  if (!text) return text;
+const CODE_SPAN_PATTERN = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/g;
+
+function decodeHtmlEntitiesRaw(text: string): string {
   return text
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -8,10 +9,52 @@ export function decodeHtmlEntities(text: string) {
     .replace(/&amp;/g, '&');
 }
 
+export function decodeHtmlEntities(text: string) {
+  if (!text || !text.includes('&')) return text;
+  // Preserve literal HTML entities inside fenced and inline code.
+  return text
+    .split(CODE_SPAN_PATTERN)
+    .map((segment, index) => (index % 2 === 1 ? segment : decodeHtmlEntitiesRaw(segment)))
+    .join('');
+}
+
 export function normalizeInlineCodeFences(text: string) {
-  if (!text || typeof text !== 'string') return text;
+  if (!text || typeof text !== 'string' || !text.includes('```')) return text;
   try {
-    return text.replace(/```[ \t]*([^\n\r]+?)[ \t]*```/g, '`$1`');
+    const lines = text.split('\n');
+    let openFence: { char: string; length: number } | null = null;
+    const out: string[] = [];
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (openFence) {
+        out.push(line);
+        const closeMatch = /^(`{3,}|~{3,})[ \t]*$/.exec(trimmed);
+        if (closeMatch && closeMatch[1][0] === openFence.char && closeMatch[1].length >= openFence.length) {
+          openFence = null;
+        }
+        continue;
+      }
+
+      // Opening line of a multi-line fenced block (must not close on the same line).
+      const openMatch = /^(`{3,}|~{3,})([^`~]*)$/.exec(trimmed);
+      if (openMatch && !trimmed.endsWith(openMatch[1])) {
+        openFence = { char: openMatch[1][0], length: openMatch[1].length };
+        out.push(line);
+        continue;
+      }
+      // Bare fence opener like ``` or ~~~
+      const bareOpen = /^(`{3,}|~{3,})$/.exec(trimmed);
+      if (bareOpen) {
+        openFence = { char: bareOpen[1][0], length: bareOpen[1].length };
+        out.push(line);
+        continue;
+      }
+
+      out.push(line.replace(/```[ \t]*([^\n\r`]+?)[ \t]*```/g, '`$1`'));
+    }
+
+    return out.join('\n');
   } catch {
     return text;
   }
@@ -19,24 +62,34 @@ export function normalizeInlineCodeFences(text: string) {
 
 export function unescapeWithMathProtection(text: string) {
   if (!text || typeof text !== 'string') return text;
+  if (!/\\[ntr]/.test(text)) return text;
 
-  const mathBlocks: string[] = [];
-  const placeholderPrefix = '__MATH_BLOCK_';
+  // Properly JSON-decoded multiline messages already contain real newlines.
+  // Any literal `\n`, `\t`, `\r` inside them belongs to code, regexes, or
+  // Windows paths (e.g. `C:\Users\...\ruslan-bot-voices`, `\tiktok_archive.py`)
+  // and must never be turned into control characters.
+  if (/[\r\n]/.test(text)) return text;
+
+  const protectedBlocks: string[] = [];
+  const placeholderPrefix = '__PROTECTED_BLOCK_';
   const placeholderSuffix = '__';
-
-  let processedText = text.replace(/\$\$([\s\S]*?)\$\$|\$([^\$\n]+?)\$/g, (match) => {
-    const index = mathBlocks.length;
-    mathBlocks.push(match);
+  const protect = (match: string) => {
+    const index = protectedBlocks.length;
+    protectedBlocks.push(match);
     return `${placeholderPrefix}${index}${placeholderSuffix}`;
-  });
+  };
+
+  // Protect code spans, math blocks, and Windows/UNC paths even in single-line strings.
+  let processedText = text.replace(
+    /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`|\$\$[\s\S]*?\$\$|\$[^$\n]+?\$|(?:[A-Za-z]:\\|\\\\)[^\s"'`<>|]+/g,
+    protect,
+  );
 
   processedText = processedText.replace(/\\n/g, '\n').replace(/\\t/g, '\t').replace(/\\r/g, '\r');
 
   processedText = processedText.replace(
     new RegExp(`${placeholderPrefix}(\\d+)${placeholderSuffix}`, 'g'),
-    (match, index) => {
-      return mathBlocks[parseInt(index, 10)];
-    },
+    (_match, index) => protectedBlocks[parseInt(index, 10)],
   );
 
   return processedText;

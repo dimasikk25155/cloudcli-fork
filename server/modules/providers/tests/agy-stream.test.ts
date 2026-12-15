@@ -144,6 +144,49 @@ test('agy stream shows the live answer once and keeps the conversation id', () =
   assert.deepEqual(result, []);
 });
 
+test('agy stream separates back-to-back agent_response steps and falls back when text arrives only on DONE or result', () => {
+  const convId = 'conv-step-sep';
+  provider.normalizeMessage({
+    event: 'init',
+    conversation_id: convId,
+    init: { model: 'gemini-4-neon' },
+  }, null);
+
+  const first = provider.normalizeMessage({
+    event: 'step_update',
+    step_update: { conversation_id: convId, step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'Шаг 1.' },
+  }, convId);
+  assert.deepEqual(first.map((m) => m.kind), ['stream_delta']);
+
+  const second = provider.normalizeMessage({
+    event: 'step_update',
+    step_update: { conversation_id: convId, step_index: 2, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'Шаг 2.' },
+  }, convId);
+  assert.deepEqual(second.map((m) => m.kind), ['stream_end', 'stream_delta']);
+  assert.equal(second[1]?.content, 'Шаг 2.');
+
+  const doneOnly = provider.normalizeMessage({
+    event: 'step_update',
+    step_update: { conversation_id: convId, step_index: 3, state: 'DONE', step_type: 'agent_response', text: 'Итог шага 3.' },
+  }, convId);
+  assert.deepEqual(doneOnly.map((m) => m.kind), ['stream_delta', 'stream_end']);
+  assert.equal(doneOnly[0]?.content, 'Итог шага 3.');
+
+  // Fresh turn where only result.response arrives (no text_delta at all).
+  const convResultOnly = 'conv-result-only';
+  provider.normalizeMessage({
+    event: 'init',
+    conversation_id: convResultOnly,
+    init: { model: 'gemini-4-neon' },
+  }, null);
+  const resOnly = provider.normalizeMessage({
+    event: 'result',
+    result: { conversation_id: convResultOnly, status: 'SUCCESS', response: 'Финальный ответ.' },
+  }, convResultOnly);
+  assert.deepEqual(resOnly.map((m) => m.kind), ['stream_delta', 'stream_end']);
+  assert.equal(resOnly[0]?.content, 'Финальный ответ.');
+});
+
 test('a failed agy turn surfaces the error text', () => {
   const failed = provider.normalizeMessage({
     event: 'result',

@@ -458,13 +458,17 @@ async function spawnGemini(command, options = {}, ws) {
       activeGeminiProcesses.set(processKey, geminiProcess);
       geminiProcess.sessionId = resolvedSessionId;
       geminiProcess.stdin.end();
+      // Decode stdout/stderr as UTF-8 streams via Node's StringDecoder so multi-byte
+      // Cyrillic/emoji characters split across pipe chunks never turn into U+FFFD or break JSON lines.
+      geminiProcess.stdout.setEncoding('utf8');
+      geminiProcess.stderr.setEncoding('utf8');
 
       if (sessionId && ws.setSessionId && typeof ws.setSessionId === 'function') {
         ws.setSessionId(sessionId);
       }
 
       geminiProcess.stdout.on('data', (data) => {
-        stdoutLineBuffer += data.toString();
+        stdoutLineBuffer += typeof data === 'string' ? data : data.toString('utf8');
         const completeLines = stdoutLineBuffer.split(/\r?\n/);
         stdoutLineBuffer = completeLines.pop() || '';
 
@@ -474,7 +478,7 @@ async function spawnGemini(command, options = {}, ws) {
       });
 
       geminiProcess.stderr.on('data', (data) => {
-        stderrBuffer += data.toString();
+        stderrBuffer += typeof data === 'string' ? data : data.toString('utf8');
         if (stderrBuffer.length > 8192) {
           stderrBuffer = stderrBuffer.slice(-8192);
         }

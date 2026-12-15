@@ -163,4 +163,11 @@ test('file:// URIs (Gemini/Antigravity links for Mac and Windows) unwrap into re
   // Raw paths without file:// never decode %20.
   assert.equal(cleanFileReference('/tmp/100%20ok.txt'), '/tmp/100%20ok.txt');
   assert.equal(looksLikePath('file:///'), false);
+  // Explicit file:// links to directories with spaces and no trailing slash still count as paths.
+  assert.equal(looksLikePath('file:///Volumes/Архив%20Mac/Antigravity%20Project/kazdrive'), true);
+  // Spaced markdown links with balanced parentheses (e.g. dated Obsidian notes) get bracketed too.
+  assert.equal(
+    bracketSpacedLinkTargets('Заметка [разведка](/Users/dimasik/Antigravity Project/Возврат (2026-07-30).md)'),
+    'Заметка [разведка](</Users/dimasik/Antigravity Project/Возврат (2026-07-30).md>)',
+  );
 });

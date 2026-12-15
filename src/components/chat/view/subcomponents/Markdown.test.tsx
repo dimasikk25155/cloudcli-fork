@@ -85,3 +85,13 @@ test('External links retain browser navigation and URL encoding', () => {
   assert.equal(result.prevented, false);
   assert.deepEqual(result.opened, []);
 });
+
+test('file:// directory links with spaces open in workspace instead of broken browser navigation', () => {
+  const result = renderAndClick('[kazdrive](file:///Volumes/Архив%20Mac/Antigravity%20Project/kazdrive)');
+  assert.equal(result.prevented, true);
+  assert.deepEqual(result.opened, ['/Volumes/Архив Mac/Antigravity Project/kazdrive']);
+
+  const labeled = renderAndClick('[отчёт по проекту](file:///Users/dimasik/Antigravity%20Project/notes.md#L10-L20)');
+  assert.equal(labeled.prevented, true);
+  assert.deepEqual(labeled.opened, ['/Users/dimasik/Antigravity Project/notes.md']);
+});

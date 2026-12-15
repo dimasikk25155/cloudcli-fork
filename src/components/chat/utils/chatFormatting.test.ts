@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { isStopHookFeedbackText, stripAttachmentDisplayTags, normalizeAssistantSignature } from './chatFormatting.js';
+import {
+  decodeHtmlEntities,
+  isStopHookFeedbackText,
+  normalizeAssistantSignature,
+  normalizeInlineCodeFences,
+  stripAttachmentDisplayTags,
+  unescapeWithMathProtection,
+} from './chatFormatting.js';
 
 test('assistant signature is a separate final paragraph even with text after it', () => {
   const stamp = '🕐 2026-11-01 23:23 МСК · ✉️ #9';
@@ -40,4 +47,47 @@ test('isStopHookFeedbackText hides native Grok Stop-hook rows', () => {
     true,
   );
   assert.equal(isStopHookFeedbackText('все верно я для вотсап вставил?'), false);
+});
+
+test('unescapeWithMathProtection preserves Windows paths, inline code, and fenced code escapes', () => {
+  const multiline = [
+    'Файлы лежат в `C:\\Users\\Администратор\\Downloads\\ruslan-bot-voices\\`',
+    'и в `C:\\claude-workspace\\cm-tiktok\\tiktok_archive.py`.',
+    '```js',
+    'const lines = raw.split("\\r\\n");',
+    'console.log("a\\tb\\nc");',
+    '```',
+  ].join('\n');
+  assert.equal(unescapeWithMathProtection(multiline), multiline);
+
+  const singleLineWin = 'Путь: C:\\Users\\Администратор\\Downloads\\ruslan-bot-voices\\new\\test.mp4';
+  assert.equal(unescapeWithMathProtection(singleLineWin), singleLineWin);
+
+  const singleLineCode = 'Символы `\\n`, `\\t` и `\\r` остаются буквальными.';
+  assert.equal(unescapeWithMathProtection(singleLineCode), singleLineCode);
+
+  assert.equal(unescapeWithMathProtection('Строка 1\\nСтрока 2'), 'Строка 1\nСтрока 2');
+});
+
+test('decodeHtmlEntities decodes prose entities without corrupting code blocks or inline code', () => {
+  assert.equal(
+    decodeHtmlEntities('Снаружи &lt;tag&gt;, внутри `&lt;div&gt;` и ```html\n&lt;span&gt;&amp;&lt;/span&gt;\n```'),
+    'Снаружи <tag>, внутри `&lt;div&gt;` и ```html\n&lt;span&gt;&amp;&lt;/span&gt;\n```',
+  );
+});
+
+test('normalizeInlineCodeFences converts single-line triple backticks outside fences without touching fenced blocks', () => {
+  const input = [
+    'Снаружи ```npm test``` станет инлайном.',
+    '```js',
+    'const s = "```keep me```";',
+    '```',
+  ].join('\n');
+  const expected = [
+    'Снаружи `npm test` станет инлайном.',
+    '```js',
+    'const s = "```keep me```";',
+    '```',
+  ].join('\n');
+  assert.equal(normalizeInlineCodeFences(input), expected);
 });

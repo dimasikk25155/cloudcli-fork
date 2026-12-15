@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
@@ -25,6 +25,16 @@ const INLINE_CODE_NOWRAP_MAX = 28;
 type MarkdownProps = {
   children: React.ReactNode;
   className?: string;
+};
+
+// react-markdown's defaultUrlTransform strips `file://` to "" before `a` sees it,
+// killing every `[label](file:///...)` link emitted by Antigravity/Gemini. Keep
+// `file://` intact while delegating everything else (blocking `javascript:`, etc.)
+// to defaultUrlTransform.
+const markdownUrlTransform = (url: string): string => {
+  const trimmed = url.trim();
+  if (/^file:\/\//i.test(trimmed)) return trimmed;
+  return defaultUrlTransform(url);
 };
 
 // Links to the wider web (or in-page anchors) keep normal browser navigation;
@@ -65,9 +75,10 @@ const CodeBlock = ({ node, inline, className, children, ...props }: CodeBlockPro
   const [copied, setCopied] = useState(false);
   const raw = Array.isArray(children) ? children.join('') : String(children ?? '');
   const looksMultiline = /[\r\n]/.test(raw);
+  const hasLanguageClass = /\blanguage-/.test(className || '');
   const isShortInline = raw.length <= INLINE_CODE_NOWRAP_MAX;
   const inlineDetected = inline || (node && node.type === 'inlineCode');
-  const shouldInline = inlineDetected || !looksMultiline;
+  const shouldInline = inlineDetected || (!looksMultiline && !hasLanguageClass);
 
   if (shouldInline) {
     // Адрес сайта открывается сразу во вкладке, без окна «Файл не найден».
@@ -132,7 +143,8 @@ const CodeBlock = ({ node, inline, className, children, ...props }: CodeBlockPro
     );
   }
 
-  const match = /language-(\w+)/.exec(className || '');
+  const blockCode = raw.replace(/\r?\n$/, '');
+  const match = /language-([\w-]+)/.exec(className || '');
   const language = match ? match[1] : 'text';
 
   return (
@@ -144,7 +156,7 @@ const CodeBlock = ({ node, inline, className, children, ...props }: CodeBlockPro
       <button
         type="button"
         onClick={() =>
-          copyTextToClipboard(raw).then((success) => {
+          copyTextToClipboard(blockCode).then((success) => {
             if (success) {
               setCopied(true);
               setTimeout(() => setCopied(false), 2000);
@@ -204,7 +216,7 @@ const CodeBlock = ({ node, inline, className, children, ...props }: CodeBlockPro
           },
         }}
       >
-        {raw}
+        {blockCode}
       </SyntaxHighlighter>
     </div>
   );
@@ -257,8 +269,13 @@ export function Markdown({ children, className }: MarkdownProps) {
         const linkText = childrenToText(linkChildren);
         // react-markdown serializes href spaces and Unicode as URL escapes.
         // Decode only hrefs, never the raw fallback text or inline code paths.
+        const isFileScheme = typeof href === 'string' && /^file:\/\//i.test(href);
         const fileHref = href && !isExternalHref(href) ? decodeFileHref(href) : undefined;
-        const fileRef = looksLikePath(fileHref) ? fileHref : looksLikePath(linkText) ? linkText : undefined;
+        const fileRef = (isFileScheme && fileHref && looksLikePath(href)) || looksLikePath(fileHref)
+          ? fileHref
+          : looksLikePath(linkText)
+            ? linkText
+            : undefined;
 
         if (fileRef && !isExternalHref(href)) {
           const cleanRef = cleanFileReference(fileRef, { decode: false });
@@ -306,7 +323,12 @@ export function Markdown({ children, className }: MarkdownProps) {
 
   return (
     <div className={className}>
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components as any}>
+      <ReactMarkdown
+        remarkPlugins={remarkPlugins}
+        rehypePlugins={rehypePlugins}
+        urlTransform={markdownUrlTransform}
+        components={components as any}
+      >
         {content}
       </ReactMarkdown>
     </div>

@@ -30,6 +30,9 @@ const MAX_LIVE_SESSIONS = 200;
 type LiveSessionState = {
   model: string | null;
   streamingTextOpen: boolean;
+  activeTextStepIndex: number | null;
+  emittedResponseText: boolean;
+  emittedTextSteps: Set<number>;
   emittedStepBudget: boolean;
   thinkingByStep: Map<number, string>;
   emittedToolSteps: Set<number>;
@@ -223,6 +226,9 @@ export class GeminiSessionsProvider implements IProviderSessions {
       state = {
         model: null,
         streamingTextOpen: false,
+        activeTextStepIndex: null,
+        emittedResponseText: false,
+        emittedTextSteps: new Set(),
         emittedStepBudget: false,
         thinkingByStep: new Map(),
         emittedToolSteps: new Set(),
@@ -268,6 +274,7 @@ export class GeminiSessionsProvider implements IProviderSessions {
   private flushTextStream(state: LiveSessionState, out: NormalizedMessage[], sessionId: string | null): void {
     if (!state.streamingTextOpen) return;
     state.streamingTextOpen = false;
+    state.activeTextStepIndex = null;
     out.push(createNormalizedMessage({
       kind: 'stream_end',
       sessionId,
@@ -291,6 +298,9 @@ export class GeminiSessionsProvider implements IProviderSessions {
         state.model = initModel;
       }
       state.emittedStepBudget = false;
+      state.emittedResponseText = false;
+      state.activeTextStepIndex = null;
+      state.emittedTextSteps.clear();
       if (convId) {
         return [createNormalizedMessage({
           kind: 'session_created',
@@ -323,8 +333,16 @@ export class GeminiSessionsProvider implements IProviderSessions {
         }
 
         if (typeof step.text_delta === 'string' && step.text_delta) {
+          if (state.streamingTextOpen && stepIndex >= 0 && state.activeTextStepIndex !== null && state.activeTextStepIndex !== stepIndex) {
+            this.flushTextStream(state, out, convId);
+          }
           this.flushThinkingStep(state, stepIndex, out, convId, convKey);
           state.streamingTextOpen = true;
+          state.emittedResponseText = true;
+          if (stepIndex >= 0) {
+            state.activeTextStepIndex = stepIndex;
+            state.emittedTextSteps.add(stepIndex);
+          }
           out.push(createNormalizedMessage({
             kind: 'stream_delta',
             content: step.text_delta,
@@ -335,6 +353,23 @@ export class GeminiSessionsProvider implements IProviderSessions {
 
         if (stepState === 'DONE') {
           this.flushThinkingStep(state, stepIndex, out, convId, convKey);
+          const fallbackStepText = typeof step.text === 'string' && step.text.trim()
+            ? step.text
+            : (typeof step.content === 'string' && step.content.trim() ? step.content : null);
+          if (fallbackStepText && (stepIndex < 0 ? !state.streamingTextOpen : !state.emittedTextSteps.has(stepIndex))) {
+            state.streamingTextOpen = true;
+            state.emittedResponseText = true;
+            if (stepIndex >= 0) {
+              state.activeTextStepIndex = stepIndex;
+              state.emittedTextSteps.add(stepIndex);
+            }
+            out.push(createNormalizedMessage({
+              kind: 'stream_delta',
+              content: fallbackStepText,
+              sessionId: convId,
+              provider: PROVIDER,
+            }));
+          }
           this.flushTextStream(state, out, convId);
           const usage = readObjectRecord(step.usage);
           if (usage) {
@@ -442,6 +477,7 @@ export class GeminiSessionsProvider implements IProviderSessions {
       const deniedActions = Array.isArray(result?.denied_actions) ? result.denied_actions : [];
 
       if (deniedActions.length > 0 && !responseText) {
+        this.flushTextStream(state, out, convId);
         const names = deniedActions
           .map((item) => {
             const rec = readObjectRecord(item);
@@ -455,10 +491,23 @@ export class GeminiSessionsProvider implements IProviderSessions {
           provider: PROVIDER,
         }));
       } else if (status && status !== 'SUCCESS') {
+        this.flushTextStream(state, out, convId);
         const detail = responseText || status;
         out.push(createNormalizedMessage({
           kind: 'error',
           content: detail,
+          sessionId: convId,
+          provider: PROVIDER,
+        }));
+      } else if (responseText && !state.emittedResponseText) {
+        out.push(createNormalizedMessage({
+          kind: 'stream_delta',
+          content: responseText,
+          sessionId: convId,
+          provider: PROVIDER,
+        }));
+        out.push(createNormalizedMessage({
+          kind: 'stream_end',
           sessionId: convId,
           provider: PROVIDER,
         }));
