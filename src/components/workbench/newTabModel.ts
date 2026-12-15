@@ -50,6 +50,7 @@ export const LAUNCHER_GRADIENTS = {
   gray: tile('#B4B4BB', '#77777F'),
   red: tile('#FF7466', '#E3261C'),
   lime: tile('#B8E85A', '#5FA314'),
+  emerald: tile('#34D399', '#059669'),
 } as const;
 
 const GRADIENTS = LAUNCHER_GRADIENTS;

@@ -91,6 +91,7 @@ import telegramRoutes from './modules/telegram/telegram.routes.js';
 import telegramWebhookRoutes from './modules/telegram/telegram-webhook.routes.js';
 import { telegramAttention } from './modules/telegram/index.js';
 import vpsRoutes, { vpsIngestRouter } from './modules/vps/vps.routes.js';
+import farmRoutes from './routes/farm.js';
 import { startAlertLoop } from './modules/vps/vps-alerts.service.js';
 import { krabikRoutes, startKrabikWatch } from './modules/krabik/index.js';
 import { duetRoutes, startDuetWatch } from './modules/duet/index.js';
@@ -409,6 +410,7 @@ app.use('/api/admin', authenticateToken, requireAdmin, adminRoutes);
 // swallowed by the admin-only JWT check: a reporting machine has no login.
 app.use('/api/vps/ingest', vpsIngestRouter);
 app.use('/api/vps', authenticateToken, requireAdmin, vpsRoutes);
+app.use('/api/farm', authenticateToken, requireAdmin, farmRoutes);
 app.use('/api/krabik', authenticateToken, requireAdmin, krabikRoutes);
 app.use('/api/duet', authenticateToken, requireAdmin, duetRoutes);
 app.use('/api/bridge', authenticateToken, requireAdmin, bridgeRoutes);

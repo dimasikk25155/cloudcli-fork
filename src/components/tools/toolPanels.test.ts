@@ -21,6 +21,7 @@ const ALL_KEYS = [
   'pipelines',
   'governance',
   'server',
+  'farm',
   'duet',
   'agents',
   'queue',
@@ -43,6 +44,7 @@ test('двенадцать экранов бывшего «Меню», в пре
     'Сценарии',
     'Аудит и деньги',
     'Сервер',
+    'Фарм',
     'Дуэт',
     'Агенты',
     'Конвейер',
@@ -56,7 +58,7 @@ test('у каждого экрана написано, для чего он, и 
     assert.notEqual(panel.purpose.trim(), panel.label, `${panel.key}: «для чего» не повторяет название`);
     assert.ok(isMenuIconKey(panel.iconKey), `${panel.key}: значок из набора меню`);
   }
-  assert.equal(new Set(TOOL_PANELS.map((panel) => panel.purpose)).size, 12, 'фразы разные');
+  assert.equal(new Set(TOOL_PANELS.map((panel) => panel.purpose)).size, 13, 'фразы разные');
 });
 
 test('не-владелец видит семь экранов, какие бы моды ни были включены', () => {
@@ -66,7 +68,7 @@ test('не-владелец видит семь экранов, какие бы 
 
 test('владелец видит ещё «Сервер» и экраны включённых модов', () => {
   assert.deepEqual(keys(true, ALL_MODS), ALL_KEYS);
-  assert.deepEqual(keys(true, { modDuet: false, modAgents: false, modAgentQueue: false, modKrabikAgent: false }), [...EVERYONE, 'server']);
+  assert.deepEqual(keys(true, { modDuet: false, modAgents: false, modAgentQueue: false, modKrabikAgent: false }), [...EVERYONE, 'server', 'farm']);
   assert.deepEqual(keys(true, { ...ALL_MODS, modDuet: false }), ALL_KEYS.filter((key) => key !== 'duet'));
   assert.deepEqual(keys(true, { ...ALL_MODS, modKrabikAgent: false }), ALL_KEYS.filter((key) => key !== 'krabik'));
 });
@@ -90,6 +92,8 @@ test('открыть можно только то, что человек вид�
   assert.equal(canOpenToolPanel('schedules', { isOwner: false, mods: {} }), true);
   assert.equal(canOpenToolPanel('server', { isOwner: false, mods: ALL_MODS }), false);
   assert.equal(canOpenToolPanel('server', { isOwner: true, mods: {} }), true);
+  assert.equal(canOpenToolPanel('farm', { isOwner: false, mods: ALL_MODS }), false);
+  assert.equal(canOpenToolPanel('farm', { isOwner: true, mods: {} }), true);
   assert.equal(canOpenToolPanel('queue', { isOwner: true, mods: { ...ALL_MODS, modAgents: false } }), false);
   assert.equal(canOpenToolPanel('krabik', { isOwner: true, mods: ALL_MODS }), true);
 });

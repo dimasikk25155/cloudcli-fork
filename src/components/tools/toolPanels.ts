@@ -16,6 +16,7 @@ export type ToolPanelKey =
   | 'pipelines'
   | 'governance'
   | 'server'
+  | 'farm'
   | 'duet'
   | 'agents'
   | 'queue'
@@ -99,6 +100,13 @@ export const TOOL_PANELS: readonly ToolPanel[] = [
     label: 'Сервер',
     purpose: 'Живы ли службы Neo3, что упало и почему, логи',
     iconKey: 'server',
+    access: 'owner',
+  },
+  {
+    key: 'farm',
+    label: 'Фарм',
+    purpose: 'Конвейер прогрева FB-аккаунтов в Dolphin: куки, 2FA, BIN и БМ',
+    iconKey: 'farm',
     access: 'owner',
   },
   {

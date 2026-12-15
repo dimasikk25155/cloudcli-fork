@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Car,
+  Flame,
   LayoutGrid,
   ListChecks,
   Music2,
@@ -20,6 +21,7 @@ import AgentWorkspacePanel from '../agent-workspace/AgentWorkspacePanel';
 import AgentsPanel from '../agents/AgentsPanel';
 import ConsiglierePlanner from '../consigliere/ConsiglierePlanner';
 import DuetPanel from '../duet/DuetPanel';
+import FarmPanel from '../farm/FarmPanel';
 import GovernancePanel from '../governance/GovernancePanel';
 import { OPEN_HUB_PANEL_EVENT, type HubPanelKey } from '../hub/hubPanels';
 import MazdaCard from '../hub/MazdaCard';
@@ -128,6 +130,12 @@ export default function ToolPanelsHost({ onOpenSettings }: ToolPanelsHostProps) 
         <PanelModal title={title} icon={Server} onClose={close}>
           {/* Кнопка «Починить» уводит в чат — экран при этом должен уйти. */}
           <ServerPanel onRequestClose={close} />
+        </PanelModal>
+      );
+    case 'farm':
+      return (
+        <PanelModal title={title} icon={Flame} onClose={close} contentClassName="md:max-w-[96vw]">
+          <FarmPanel />
         </PanelModal>
       );
     case 'duet':
