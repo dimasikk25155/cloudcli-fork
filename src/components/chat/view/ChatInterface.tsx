@@ -83,7 +83,7 @@ function ChatInterface({
   newSessionTrigger,
   onStartNewChat,
 }: ChatInterfaceProps) {
-  const { subscribe, isConnected, getLastFrameAt, forceReconnect } = useWebSocket();
+  const { subscribe, isConnected, getLastFrameAt, forceReconnect, hasPendingSend } = useWebSocket();
   const { t } = useTranslation('chat');
   const { user } = useAuth();
 
@@ -482,6 +482,7 @@ function ChatInterface({
     onSessionProcessing,
     onSessionIdle,
     onWebSocketReconnect: handleWebSocketReconnect,
+    hasPendingSend,
     sessionStore,
   });
 

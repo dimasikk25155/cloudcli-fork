@@ -2,7 +2,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useAuth } from '../components/auth/context/AuthContext';
 import { IS_PLATFORM } from '../constants/config';
 
-import { WebSocketOutbox } from './websocket-outbox';
+import {
+  isChatSendPayload,
+  ReliableChatSendTracker,
+  SEND_ACK_TIMEOUT_MS,
+  WebSocketOutbox,
+  type ReliableChatSendFrame,
+} from './websocket-outbox';
 
 /**
  * One frame received from the chat websocket. The server guarantees every
@@ -59,6 +65,12 @@ type WebSocketContextType = {
    * Used by the chat watchdog when the socket looks dead or half-open.
    */
   forceReconnect: () => void;
+  /**
+   * True while a `chat.send` for `sessionId` is still waiting for server
+   * `chat_send_ack` (e.g. being replayed across a reconnect). Prevents idle
+   * `chat_subscribed` acks from falsely declaring the turn orphaned.
+   */
+  hasPendingSend: (sessionId: string) => boolean;
 };
 
 const WebSocketContext = createContext<WebSocketContextType | null>(null);
@@ -94,14 +106,44 @@ const useWebSocketProviderState = (): WebSocketContextType => {
   const lastFrameAtRef = useRef(0);
   /** Frames composed while the socket was down (see WebSocketOutbox). */
   const outboxRef = useRef(new WebSocketOutbox());
+  /** `chat.send` frames awaiting server ACK; survives half-open sockets. */
+  const reliableSendsRef = useRef(new ReliableChatSendTracker());
+  const ackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const forceReconnectRef = useRef<() => void>(() => {});
   const { token } = useAuth();
+
+  const clearAckTimer = useCallback(() => {
+    if (ackTimerRef.current) {
+      clearTimeout(ackTimerRef.current);
+      ackTimerRef.current = null;
+    }
+  }, []);
+
+  const armAckTimer = useCallback(() => {
+    clearAckTimer();
+    if (reliableSendsRef.current.size === 0) {
+      return;
+    }
+    ackTimerRef.current = setTimeout(() => {
+      ackTimerRef.current = null;
+      if (unmountedRef.current) return;
+      if (reliableSendsRef.current.hasTimedOutSend(Date.now())) {
+        console.warn('[WS] chat.send not acknowledged in time — socket appears half-open, reconnecting');
+        forceReconnectRef.current();
+      }
+    }, SEND_ACK_TIMEOUT_MS + 250);
+  }, [clearAckTimer]);
 
   const flushOutbox = useCallback((socket: WebSocket) => {
     if (socket.readyState !== WebSocket.OPEN) {
       return;
     }
     outboxRef.current.flush((frame) => socket.send(JSON.stringify(frame)));
-  }, []);
+    const replayed = reliableSendsRef.current.replay((frame) => socket.send(JSON.stringify(frame)));
+    if (replayed > 0) {
+      armAckTimer();
+    }
+  }, [armAckTimer]);
 
   const dispatch = useCallback((event: ServerEvent) => {
     for (const listener of listenersRef.current) {
@@ -123,6 +165,7 @@ const useWebSocketProviderState = (): WebSocketContextType => {
 
     return () => {
       unmountedRef.current = true;
+      clearAckTimer();
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
       }
@@ -130,7 +173,7 @@ const useWebSocketProviderState = (): WebSocketContextType => {
         wsRef.current.close();
       }
     };
-  }, [token]); // everytime token changes, we reconnect
+  }, [token, clearAckTimer]); // everytime token changes, we reconnect
 
   const connect = useCallback(() => {
     if (unmountedRef.current) return; // Prevent connection if unmounted
@@ -171,6 +214,19 @@ const useWebSocketProviderState = (): WebSocketContextType => {
         lastFrameAtRef.current = Date.now();
         try {
           const data = JSON.parse(event.data) as ServerEvent;
+          if (data.kind === 'chat_send_ack' && typeof data.clientMessageId === 'string') {
+            reliableSendsRef.current.ack(data.clientMessageId);
+            if (reliableSendsRef.current.size === 0) {
+              clearAckTimer();
+            }
+          } else if (
+            typeof data.sessionId === 'string'
+            && (data.kind === 'protocol_error' || typeof data.seq === 'number')
+          ) {
+            if (reliableSendsRef.current.ackSession(data.sessionId) > 0 && reliableSendsRef.current.size === 0) {
+              clearAckTimer();
+            }
+          }
           dispatch(data);
         } catch (error) {
           console.error('Error parsing WebSocket message:', error);
@@ -224,6 +280,27 @@ const useWebSocketProviderState = (): WebSocketContextType => {
 
   const sendMessage = useCallback((message: unknown) => {
     const socket = wsRef.current;
+    if (isChatSendPayload(message)) {
+      const clientMessageId = typeof message.clientMessageId === 'string' && message.clientMessageId.trim()
+        ? message.clientMessageId.trim()
+        : `cs_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      const framed: ReliableChatSendFrame = { ...message, clientMessageId };
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        try {
+          socket.send(JSON.stringify(framed));
+          reliableSendsRef.current.track(framed, true);
+          armAckTimer();
+          return true;
+        } catch (error) {
+          console.warn('WebSocket send failed — queueing chat.send until reconnect:', error);
+        }
+      }
+      reliableSendsRef.current.track(framed, false);
+      console.warn('WebSocket not connected — chat.send queued until reconnect');
+      reconnectNow();
+      return false;
+    }
+
     if (socket && socket.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify(message));
       return true;
@@ -234,7 +311,7 @@ const useWebSocketProviderState = (): WebSocketContextType => {
     console.warn('WebSocket not connected — frame queued until reconnect');
     reconnectNow();
     return false;
-  }, [reconnectNow]);
+  }, [reconnectNow, armAckTimer]);
 
   const subscribe = useCallback((listener: ServerEventListener) => {
     listenersRef.current.add(listener);
@@ -259,6 +336,11 @@ const useWebSocketProviderState = (): WebSocketContextType => {
     // the connection is suspect and a send may be seconds away.
     reconnectNow();
   }, [reconnectNow]);
+  forceReconnectRef.current = forceReconnect;
+
+  const hasPendingSend = useCallback((sessionId: string) => {
+    return reliableSendsRef.current.hasPendingForSession(sessionId);
+  }, []);
 
   const value: WebSocketContextType = useMemo(() =>
   ({
@@ -268,8 +350,9 @@ const useWebSocketProviderState = (): WebSocketContextType => {
     latestMessage,
     isConnected,
     getLastFrameAt,
-    forceReconnect
-  }), [sendMessage, subscribe, latestMessage, isConnected, getLastFrameAt, forceReconnect]);
+    forceReconnect,
+    hasPendingSend,
+  }), [sendMessage, subscribe, latestMessage, isConnected, getLastFrameAt, forceReconnect, hasPendingSend]);
 
   return value;
 };

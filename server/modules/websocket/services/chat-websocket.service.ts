@@ -379,10 +379,59 @@ function canStartLinkedRun(
   return Boolean(parent && parent.project_path && parent.project_path === link.project_path);
 }
 
+const CLIENT_MESSAGE_DEDUPE_TTL_MS = 5 * 60_000;
+const CLIENT_MESSAGE_DEDUPE_MAX = 500;
+
+type ClientMessageReceipt = {
+  acceptedAt: number;
+  started: boolean;
+  code?: string;
+};
+
+const recentClientMessages = new Map<string, ClientMessageReceipt>();
+
+function readClientMessageId(data: AnyRecord): string | null {
+  const value = typeof data.clientMessageId === 'string' ? data.clientMessageId.trim() : '';
+  return value.length > 0 && value.length <= 128 ? value : null;
+}
+
+function pruneRecentClientMessages(now: number): void {
+  for (const [key, receipt] of recentClientMessages) {
+    if (now - receipt.acceptedAt > CLIENT_MESSAGE_DEDUPE_TTL_MS) {
+      recentClientMessages.delete(key);
+    }
+  }
+  while (recentClientMessages.size > CLIENT_MESSAGE_DEDUPE_MAX) {
+    const oldestKey = recentClientMessages.keys().next().value;
+    if (oldestKey === undefined) break;
+    recentClientMessages.delete(oldestKey);
+  }
+}
+
+function sendChatSendAck(
+  ws: RealtimeClientConnection,
+  sessionId: string | null,
+  clientMessageId: string,
+  payload: { started: boolean; code?: string; duplicate?: boolean },
+): void {
+  sendJson(ws, {
+    kind: 'chat_send_ack',
+    sessionId,
+    clientMessageId,
+    started: payload.started,
+    ...(payload.code ? { code: payload.code } : {}),
+    ...(payload.duplicate ? { duplicate: true } : {}),
+    timestamp: new Date().toISOString(),
+  });
+}
+
 /**
  * Handles `chat.send`: resolves the session row (provider, project path, and
  * provider-native id all come from the database — never from the client),
  * registers the run, and dispatches to the provider runtime.
+ *
+ * When the client attaches a `clientMessageId`, the server deduplicates retries
+ * from half-open socket recoveries and immediately sends `chat_send_ack`.
  */
 async function handleChatSend(
   ws: RealtimeClientConnection,
@@ -391,7 +440,46 @@ async function handleChatSend(
   data: AnyRecord,
   dependencies: ChatWebSocketDependencies
 ): Promise<void> {
+  const sessionId = readRequiredSessionId(data);
+  const clientMessageId = readClientMessageId(data);
+  const dedupeKey = clientMessageId && sessionId
+    ? `${userId ?? 'anon'}:${sessionId}:${clientMessageId}`
+    : null;
+
+  if (dedupeKey && clientMessageId && sessionId) {
+    const now = Date.now();
+    pruneRecentClientMessages(now);
+    const existing = recentClientMessages.get(dedupeKey);
+    if (existing && now - existing.acceptedAt <= CLIENT_MESSAGE_DEDUPE_TTL_MS) {
+      // Re-attach the reconnected socket so live events continue streaming.
+      if (chatRunRegistry.isProcessing(sessionId)) {
+        chatRunRegistry.attachConnection(sessionId, ws);
+      }
+      sendChatSendAck(ws, sessionId, clientMessageId, {
+        started: existing.started,
+        code: existing.code,
+        duplicate: true,
+      });
+      return;
+    }
+  }
+
   const start = beginChatSend(ws, userId, userRole, data, dependencies, { kind: 'socket' });
+  if (clientMessageId) {
+    if (dedupeKey && (start.started || start.code === 'MESSAGE_QUEUED')) {
+      const now = Date.now();
+      pruneRecentClientMessages(now);
+      recentClientMessages.set(dedupeKey, {
+        acceptedAt: now,
+        started: start.started,
+        ...(start.started ? {} : { code: start.code }),
+      });
+    }
+    sendChatSendAck(ws, sessionId, clientMessageId, {
+      started: start.started,
+      ...(start.started ? {} : { code: start.code }),
+    });
+  }
   if (start.started) {
     await start.finished;
   }
@@ -1634,6 +1722,9 @@ export function handleChatConnection(
           return;
         case 'chat.permission-response':
           await handlePermissionResponse(ws, userId, userRole, data, dependencies);
+          return;
+        case 'chat.ping':
+          sendJson(ws, { kind: 'pong', timestamp: Date.now() });
           return;
         default:
           sendProtocolError(ws, 'UNKNOWN_MESSAGE_TYPE', `Unknown message type "${messageType}".`);

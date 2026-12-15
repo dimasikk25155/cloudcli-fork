@@ -43,7 +43,11 @@ export function createWebSocketServer(
     // whole ping cycle is dead even though readyState still says OPEN.
     // Without terminate() the writer keeps sending into the void until TCP
     // gives up, minutes later.
-    const HEARTBEAT_INTERVAL_MS = 30_000;
+    const HEARTBEAT_INTERVAL_MS = 15_000;
+    const incomingRequest = request as AuthenticatedWebSocketRequest;
+    const url = incomingRequest.url ?? '/';
+    const pathname = new URL(url, 'http://localhost').pathname;
+
     let isAlive = true;
     ws.on('pong', () => { isAlive = true; });
     const heartbeat = setInterval(() => {
@@ -56,6 +60,13 @@ export function createWebSocketServer(
       isAlive = false;
       try {
         ws.ping();
+        // Browsers answer protocol pings invisibly to JS, so long silent model
+        // thinking phases tripped the client stall watchdog and tore down
+        // healthy sockets every 30s. Emit a tiny JSON heartbeat on /ws so the
+        // client's lastFrameAt reflects real socket liveness.
+        if (pathname === '/ws') {
+          ws.send(JSON.stringify({ kind: 'heartbeat', timestamp: Date.now() }));
+        }
       } catch {
         // socket may have been closed concurrently — interval will be cleared below
       }
@@ -63,10 +74,6 @@ export function createWebSocketServer(
     const stopHeartbeat = () => clearInterval(heartbeat);
     ws.on('close', stopHeartbeat);
     ws.on('error', stopHeartbeat);
-
-    const incomingRequest = request as AuthenticatedWebSocketRequest;
-    const url = incomingRequest.url ?? '/';
-    const pathname = new URL(url, 'http://localhost').pathname;
 
     if (pathname === '/shell') {
       // DISABLE_TERMINAL locks down the raw shell for restricted instances

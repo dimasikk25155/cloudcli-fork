@@ -52,6 +52,8 @@ export const GEMINI_FALLBACK_MODELS: ProviderModelsDefinition = {
 };
 
 const AGY_MODELS_TIMEOUT_MS = 12_000;
+const AGY_MODELS_CACHE_TTL_MS = 5 * 60_000;
+const AGY_MODELS_RETRY_DELAY_MS = 1_500;
 const EFFORT_SUFFIX = /^(.*)-(low|medium|high|xhigh)$/;
 
 export type AgyModelRow = { id: string; label: string };
@@ -136,7 +138,7 @@ export function buildGeminiCatalog(rows: AgyModelRow[]): ProviderModelsDefinitio
   return { OPTIONS: options, DEFAULT: defaultId };
 }
 
-async function readAgyModelsListing(): Promise<string> {
+async function readAgyModelsListingOnce(): Promise<string> {
   const env = await resolveAgyCommandEnv(process.env);
   return new Promise((resolve, reject) => {
     execFile(
@@ -155,18 +157,44 @@ async function readAgyModelsListing(): Promise<string> {
   });
 }
 
+async function readAgyModelsListing(): Promise<string> {
+  try {
+    return await readAgyModelsListingOnce();
+  } catch {
+    await new Promise((resolve) => setTimeout(resolve, AGY_MODELS_RETRY_DELAY_MS));
+    return readAgyModelsListingOnce();
+  }
+}
+
 export type AgyModelsReader = () => Promise<string>;
 
 export class GeminiProviderModels implements IProviderModels {
-  constructor(private readonly readModels: AgyModelsReader = readAgyModelsListing) {}
+  private cached: { value: ProviderModelsDefinition; expiresAt: number } | null = null;
+  private readonly useCache: boolean;
+
+  constructor(private readonly readModels: AgyModelsReader = readAgyModelsListing) {
+    this.useCache = readModels === readAgyModelsListing;
+  }
 
   async getSupportedModels(): Promise<ProviderModelsDefinition> {
+    const now = Date.now();
+    if (this.useCache && this.cached && now < this.cached.expiresAt) {
+      return this.cached.value;
+    }
     try {
       const built = buildGeminiCatalog(parseAgyModelsListing(await this.readModels()));
-      if (built.OPTIONS.length > 0) return built;
+      if (built.OPTIONS.length > 0) {
+        if (this.useCache) {
+          this.cached = { value: built, expiresAt: now + AGY_MODELS_CACHE_TTL_MS };
+        }
+        return built;
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.warn('[Gemini] agy models failed, using the Gemini 4 fallback:', message);
+      if (this.useCache && this.cached) {
+        return this.cached.value;
+      }
     }
     return GEMINI_FALLBACK_MODELS;
   }

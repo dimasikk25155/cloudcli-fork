@@ -47,6 +47,53 @@ const activeGeminiProcesses = new Map();
 const GEMINI_INSTALL_HINT = 'Antigravity CLI is not installed. Install it: curl -fsSL https://antigravity.google/cli/install.sh | bash';
 const DEFAULT_AGY_PROXY_URL = 'http://127.0.0.1:12809';
 const DEFAULT_NO_PROXY = 'localhost,127.0.0.1,::1,100.64.0.0/10,*.ts.net,.ts.net';
+const DEFAULT_PROXY_WAIT_MS = 12_000;
+const PROXY_POLL_INTERVAL_MS = 500;
+const DEFAULT_MAX_GEMINI_ATTEMPTS = 5;
+const DEFAULT_RETRY_DELAYS_MS = [2000, 4000, 7000, 10000];
+const GEMINI_RECOVERY_PROMPT = 'Соединение оборвалось посреди выполнения задачи. Продолжи ровно с того места, где остановился: не повторяй уже сделанные шаги и доведи задачу до полного, законченного ответа.';
+
+const PERMANENT_GEMINI_ERROR_RE = /not logged in|login required|unauthenticated|invalid_grant|unauthorized|permission denied|user location is not supported|unknown flag|invalid argument|model not found|not installed|command not found|\b401\b|\b403\b|\b400\b/i;
+const TRANSIENT_GEMINI_ERROR_RE = /\bEOF\b|unexpected EOF|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|connection reset|broken pipe|tls handshake|i\/o timeout|proxyconnect|dial tcp|context deadline exceeded|eligibility check failed|stream terminated|client connection lost|server closed|http\/2|unavailable|deadline_exceeded|resource_exhausted|\b429\b|\b500\b|\b502\b|\b503\b|\b504\b|internal error|temporarily unavailable|overloaded|try again|network error|socket hang up/i;
+
+/**
+ * Decides whether a failed `agy` run was caused by a transient network, proxy,
+ * or upstream blip (safe to retry/recover automatically) versus a permanent
+ * auth, CLI, or configuration failure.
+ */
+export function isTransientGeminiFailure({ code = 1, stderr = '', resultError = '' } = {}) {
+  if (code === 127) {
+    return false;
+  }
+  const combined = `${stderr || ''}\n${resultError || ''}`.trim();
+  if (PERMANENT_GEMINI_ERROR_RE.test(combined)) {
+    return false;
+  }
+  if (TRANSIENT_GEMINI_ERROR_RE.test(combined)) {
+    return true;
+  }
+  // An abrupt non-zero exit with no diagnostic text is typically a killed/EOF stream.
+  return code !== 0 && combined.length === 0;
+}
+
+function sleepAbortable(ms, signal) {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 /**
  * Maps a CloudCLI permission mode onto Antigravity CLI flags.
@@ -144,12 +191,44 @@ function isLocalPortOpen(host, port, timeoutMs = 250) {
   });
 }
 
+function hasLocalTunnelInstalled(baseEnv = process.env) {
+  const home = baseEnv.HOME || os.homedir();
+  if (!home) return false;
+  try {
+    return fs.existsSync(path.join(home, '.local', 'share', 'neo3-agent-proxy', 'tunnel.sh'));
+  } catch {
+    return false;
+  }
+}
+
+async function waitForLocalPort(host, port, waitMs, signal) {
+  if (await isLocalPortOpen(host, port)) {
+    return true;
+  }
+  if (!waitMs || waitMs <= 0) {
+    return false;
+  }
+  const deadline = Date.now() + waitMs;
+  while (Date.now() < deadline && !signal?.aborted) {
+    await sleepAbortable(Math.min(PROXY_POLL_INTERVAL_MS, Math.max(50, deadline - Date.now())), signal);
+    if (signal?.aborted) return false;
+    if (await isLocalPortOpen(host, port)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Routes `agy` through the local AI bridge (`127.0.0.1:12809` -> NL exit) when
  * available, preventing geo-blocks (`User location is not supported`) and
  * unstable direct VPN drops while keeping localhost/Tailscale MCPs direct.
+ *
+ * When the local proxy tunnel is installed/configured and momentarily closed
+ * (e.g. during a 4h SSH reconnect), waits briefly for the port to come back
+ * instead of falling back to a geo-blocked direct connection.
  */
-export async function resolveAgyProxyEnv(baseEnv = process.env) {
+export async function resolveAgyProxyEnv(baseEnv = process.env, opts = {}) {
   const configured = (baseEnv.NEO3_AGENT_PROXY_URL || '').trim();
   if (configured.toLowerCase() === 'off') {
     return {};
@@ -162,8 +241,13 @@ export async function resolveAgyProxyEnv(baseEnv = process.env) {
     const parsed = new URL(candidate);
     const port = Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80));
     const host = parsed.hostname || '127.0.0.1';
-    if ((host === '127.0.0.1' || host === 'localhost') && !(await isLocalPortOpen(host, port))) {
-      return {};
+    if (host === '127.0.0.1' || host === 'localhost') {
+      const defaultWait = (configured || hasLocalTunnelInstalled(baseEnv)) ? DEFAULT_PROXY_WAIT_MS : 0;
+      const waitMs = typeof opts.waitMs === 'number' ? opts.waitMs : defaultWait;
+      const open = await waitForLocalPort(host, port, waitMs, opts.signal);
+      if (!open) {
+        return {};
+      }
     }
   } catch {
     return {};
@@ -254,311 +338,470 @@ function buildAgyPromptWithImages(rawPrompt, images, cwd) {
 }
 
 async function spawnGemini(command, options = {}, ws) {
-  return new Promise((resolve, reject) => {
-    const {
-      sessionId,
-      projectPath,
-      cwd,
-      model,
-      effort,
-      permissionMode,
-      sessionSummary,
-      images,
-      meter,
-    } = options;
-    const workingDir = cwd || projectPath || process.cwd();
-    let resolvedSessionId = sessionId || null;
-    let processKey = sessionId || randomUUID();
-    let stdoutLineBuffer = '';
-    let stderrBuffer = '';
-    let terminalNotificationSent = false;
-    let geminiProcess = null;
-    let completeSent = false;
-    let activeModelId = model || 'gemini-4-hydrogen';
+  const {
+    sessionId,
+    projectPath,
+    cwd,
+    model,
+    effort,
+    permissionMode,
+    sessionSummary,
+    images,
+    meter,
+    maxAttempts: configuredMaxAttempts,
+    retryDelaysMs: configuredRetryDelaysMs,
+    proxyWaitMs,
+    _spawnFn,
+  } = options;
+  const spawner = typeof _spawnFn === 'function' ? _spawnFn : spawnFunction;
+  const maxAttempts = Number.isInteger(configuredMaxAttempts) && configuredMaxAttempts >= 1
+    ? configuredMaxAttempts
+    : DEFAULT_MAX_GEMINI_ATTEMPTS;
+  const retryDelaysMs = Array.isArray(configuredRetryDelaysMs) && configuredRetryDelaysMs.length > 0
+    ? configuredRetryDelaysMs
+    : DEFAULT_RETRY_DELAYS_MS;
 
-    const notifyTerminalState = ({ code = null, error = null } = {}) => {
-      if (terminalNotificationSent) {
-        return;
+  const workingDir = cwd || projectPath || process.cwd();
+  const initialSessionId = sessionId || null;
+  let resolvedSessionId = initialSessionId;
+  let processKey = initialSessionId || randomUUID();
+  let terminalNotificationSent = false;
+  let completeSent = false;
+  let activeModelId = model || 'gemini-4-hydrogen';
+  let hadSubstantiveWork = false;
+
+  const sessionHandle = {
+    aborted: false,
+    child: null,
+    sessionId: resolvedSessionId,
+    abortController: new AbortController(),
+    kill(signal = 'SIGTERM') {
+      this.aborted = true;
+      this.abortController.abort();
+      if (this.child && !this.child.killed) {
+        try {
+          this.child.kill(signal);
+        } catch {
+          // Child may already have exited.
+        }
       }
+    },
+  };
+  activeGeminiProcesses.set(processKey, sessionHandle);
 
-      terminalNotificationSent = true;
-      if (code === 0 && !error) {
-        notifyRunStopped({
-          userId: ws?.userId || null,
-          provider: 'gemini',
-          sessionId: resolvedSessionId,
-          sessionName: sessionSummary,
-          stopReason: 'completed',
-        });
-        return;
-      }
+  const notifyTerminalState = ({ code = null, error = null } = {}) => {
+    if (terminalNotificationSent) {
+      return;
+    }
 
-      notifyRunFailed({
+    terminalNotificationSent = true;
+    if (code === 0 && !error) {
+      notifyRunStopped({
         userId: ws?.userId || null,
         provider: 'gemini',
         sessionId: resolvedSessionId,
         sessionName: sessionSummary,
-        error: error || `Gemini CLI exited with code ${code}`,
+        stopReason: 'completed',
       });
-    };
+      return;
+    }
 
-    const adoptConversation = (conversationId) => {
-      if (!conversationId || conversationId === resolvedSessionId) {
-        return;
-      }
-      activeGeminiProcesses.delete(processKey);
-      resolvedSessionId = conversationId;
-      processKey = conversationId;
-      if (geminiProcess) {
-        activeGeminiProcesses.set(processKey, geminiProcess);
-        geminiProcess.sessionId = conversationId;
-      }
-      if (ws.setSessionId && typeof ws.setSessionId === 'function') {
-        ws.setSessionId(conversationId);
-      }
-    };
+    notifyRunFailed({
+      userId: ws?.userId || null,
+      provider: 'gemini',
+      sessionId: resolvedSessionId,
+      sessionName: sessionSummary,
+      error: error || `Gemini CLI exited with code ${code}`,
+    });
+  };
 
-    const feedRunMeter = (response) => {
-      if (!meter || typeof meter.addMessage !== 'function' || !response || typeof response !== 'object') {
-        return;
-      }
-      if (response.event === 'init' && response.init && typeof response.init.model === 'string') {
-        activeModelId = response.init.model;
-      }
-      if (response.event === 'step_update' && response.step_update && typeof response.step_update === 'object') {
-        const step = response.step_update;
-        if (step.state === 'DONE' && step.usage && typeof step.usage === 'object') {
-          const stepIdx = step.step_index ?? randomUUID();
-          meter.addMessage({
-            id: `agy_${resolvedSessionId || processKey}_step_${stepIdx}`,
-            model: activeModelId,
-            usage: step.usage,
-          });
-        }
-      }
-    };
+  const adoptConversation = (conversationId) => {
+    if (!conversationId || conversationId === resolvedSessionId) {
+      return;
+    }
+    activeGeminiProcesses.delete(processKey);
+    resolvedSessionId = conversationId;
+    processKey = conversationId;
+    sessionHandle.sessionId = conversationId;
+    activeGeminiProcesses.set(processKey, sessionHandle);
+    if (ws.setSessionId && typeof ws.setSessionId === 'function') {
+      ws.setSessionId(conversationId);
+    }
+  };
 
-    const processGeminiOutputLine = (line) => {
-      if (!line || !line.trim()) {
-        return;
+  const feedRunMeter = (response) => {
+    if (!meter || typeof meter.addMessage !== 'function' || !response || typeof response !== 'object') {
+      return;
+    }
+    if (response.event === 'init' && response.init && typeof response.init.model === 'string') {
+      activeModelId = response.init.model;
+    }
+    if (response.event === 'step_update' && response.step_update && typeof response.step_update === 'object') {
+      const step = response.step_update;
+      if (step.state === 'DONE' && step.usage && typeof step.usage === 'object') {
+        const stepIdx = step.step_index ?? randomUUID();
+        meter.addMessage({
+          id: `agy_${resolvedSessionId || processKey}_step_${stepIdx}`,
+          model: activeModelId,
+          usage: step.usage,
+        });
       }
+    }
+  };
 
-      let response;
-      try {
-        response = JSON.parse(line);
-      } catch {
-        // Ignore CLI diagnostic prefixes if one ever slips onto stdout
-        if (/^jetski:/i.test(line)) {
-          stderrBuffer += `${line}\n`;
-          return;
-        }
-        ws.send(createNormalizedMessage({
-          kind: 'stream_delta',
-          content: line,
-          sessionId: resolvedSessionId,
-          provider: 'gemini',
-        }));
-        return;
-      }
-
-      try {
-        feedRunMeter(response);
-        const normalized = sessionsService.normalizeMessage('gemini', response, resolvedSessionId);
-        // «Время размышления»: Antigravity hides thinking text in stream-json and
-        // reports `usage.thinking_tokens > 0` when an agent_response step finishes.
-        if (carriesUnshownThinking(response, normalized)) {
-          ws.send(createNormalizedMessage({
-            kind: 'thinking',
-            content: '',
-            sessionId: resolvedSessionId,
-            provider: 'gemini',
-          }));
-        }
-        for (const msg of normalized) {
-          if (msg.kind === 'session_created' && msg.newSessionId) {
-            adoptConversation(msg.newSessionId);
-            if (sessionId) {
-              continue;
-            }
-          }
-          ws.send(msg.sessionId ? msg : { ...msg, sessionId: resolvedSessionId });
-        }
-      } catch (error) {
-        const errorContent = error instanceof Error ? error.message : String(error);
-        console.error('[Gemini] Failed to process JSON output:', errorContent);
-        ws.send(createNormalizedMessage({
-          kind: 'error',
-          content: errorContent,
-          sessionId: resolvedSessionId,
-          provider: 'gemini',
-        }));
-      }
-    };
-
-    void Promise.all([
+  try {
+    const [resolvedModel, resolvedEffort] = await Promise.all([
       providerModelsService.resolveResumeModel('gemini', sessionId, model),
       providerModelsService.resolveResumeEffort('gemini', sessionId, effort),
-      resolveAgyProxyEnv(process.env),
-    ]).then(async ([resolvedModel, resolvedEffort, proxyEnv]) => {
-      activeModelId = resolvedModel || activeModelId;
-      const promptWithImages = buildAgyPromptWithImages(command?.trim() || '', images, workingDir);
+    ]);
+    activeModelId = resolvedModel || activeModelId;
+    const promptWithImages = buildAgyPromptWithImages(command?.trim() || '', images, workingDir);
+
+    const effectiveJail = options.jail?.root
+      ? {
+          ...options.jail,
+          // agy reads its Google OAuth token from macOS Keychain via /usr/bin/security;
+          // direct shell calls to `security` are blocked by scripts/hooks/agy-jail-hooks.mjs.
+          keychainClosed: false,
+          readOnly: Boolean(options.jail.readOnly || permissionMode === 'plan'),
+        }
+      : null;
+
+    let geminiHomeOverride = null;
+    if (effectiveJail) {
+      const hasThreadsToken = Boolean(threadsEnvOf(options)?.NEO3_THREADS_TOKEN);
+      geminiHomeOverride = prepareGeminiHome(effectiveJail, {
+        threads: hasThreadsToken ? threadsMcpCommand() : null,
+        teamTelegram: options.teamTelegram ?? null,
+        teamKie: options.teamKie ?? null,
+      });
+    } else if (sessionId) {
+      let sessionRow = null;
+      try {
+        sessionRow = (options.appSessionId ? sessionsDb.getSessionById(options.appSessionId) : null)
+          ?? sessionsDb.getSessionByProviderSessionId(sessionId)
+          ?? sessionsDb.getSessionById(sessionId);
+      } catch {
+        sessionRow = null;
+      }
+      geminiHomeOverride = resolveGeminiJailHomeForConversation(sessionId, {
+        jsonlPath: sessionRow?.jsonl_path ?? null,
+        geminiHome: process.env.GEMINI_HOME ?? null,
+      });
+    }
+
+    const envOptions = effectiveJail ? { ...options, jail: effectiveJail } : options;
+
+    if (sessionId && ws.setSessionId && typeof ws.setSessionId === 'function') {
+      ws.setSessionId(sessionId);
+    }
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      if (sessionHandle.aborted) {
+        return;
+      }
+
+      const proxyEnv = await resolveAgyProxyEnv(process.env, {
+        waitMs: proxyWaitMs,
+        signal: sessionHandle.abortController.signal,
+      });
+      if (sessionHandle.aborted) {
+        return;
+      }
+
+      const isMidTurnRecovery = attempt > 1
+        && Boolean(resolvedSessionId)
+        && (hadSubstantiveWork || resolvedSessionId !== initialSessionId);
+      const attemptPrompt = isMidTurnRecovery ? GEMINI_RECOVERY_PROMPT : promptWithImages;
+
       const args = buildAgyArgs({
-        prompt: flattenPromptForWindowsShell(promptWithImages),
+        prompt: flattenPromptForWindowsShell(attemptPrompt),
         model: resolvedModel,
         effort: resolvedEffort,
         permissionMode,
-        conversationId: sessionId || null,
+        conversationId: resolvedSessionId || null,
       });
 
-      const effectiveJail = options.jail?.root
-        ? {
-            ...options.jail,
-            // agy reads its Google OAuth token from macOS Keychain via /usr/bin/security;
-            // direct shell calls to `security` are blocked by scripts/hooks/agy-jail-hooks.mjs.
-            keychainClosed: false,
-            readOnly: Boolean(options.jail.readOnly || permissionMode === 'plan'),
-          }
-        : null;
-
-      let geminiHomeOverride = null;
-      if (effectiveJail) {
-        const hasThreadsToken = Boolean(threadsEnvOf(options)?.NEO3_THREADS_TOKEN);
-        geminiHomeOverride = prepareGeminiHome(effectiveJail, {
-          threads: hasThreadsToken ? threadsMcpCommand() : null,
-          teamTelegram: options.teamTelegram ?? null,
-          teamKie: options.teamKie ?? null,
-        });
-      } else if (sessionId) {
-        let sessionRow = null;
-        try {
-          sessionRow = (options.appSessionId ? sessionsDb.getSessionById(options.appSessionId) : null)
-            ?? sessionsDb.getSessionByProviderSessionId(sessionId)
-            ?? sessionsDb.getSessionById(sessionId);
-        } catch {
-          sessionRow = null;
-        }
-        geminiHomeOverride = resolveGeminiJailHomeForConversation(sessionId, {
-          jsonlPath: sessionRow?.jsonl_path ?? null,
-          geminiHome: process.env.GEMINI_HOME ?? null,
-        });
-      }
-
-      const envOptions = effectiveJail ? { ...options, jail: effectiveJail } : options;
       const childEnv = buildAgyProcessEnv(process.env, envOptions, proxyEnv, geminiHomeOverride);
       const launch = effectiveJail
         ? jailCommand(effectiveJail, resolveGeminiCliPath(), args)
         : { command: resolveGeminiCliPath(), args };
 
-      geminiProcess = spawnFunction(launch.command, launch.args, {
-        cwd: effectiveJail ? effectiveJail.root : workingDir,
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env: childEnv,
-      });
+      const outcome = await new Promise((resolveAttempt) => {
+        let stdoutLineBuffer = '';
+        let stderrBuffer = '';
+        let attemptResultError = '';
+        let suppressedTransientResultError = false;
+        let emittedErrorRow = false;
 
-      activeGeminiProcesses.set(processKey, geminiProcess);
-      geminiProcess.sessionId = resolvedSessionId;
-      geminiProcess.stdin.end();
-      // Decode stdout/stderr as UTF-8 streams via Node's StringDecoder so multi-byte
-      // Cyrillic/emoji characters split across pipe chunks never turn into U+FFFD or break JSON lines.
-      geminiProcess.stdout.setEncoding('utf8');
-      geminiProcess.stderr.setEncoding('utf8');
+        const processGeminiOutputLine = (line) => {
+          if (!line || !line.trim()) {
+            return;
+          }
 
-      if (sessionId && ws.setSessionId && typeof ws.setSessionId === 'function') {
-        ws.setSessionId(sessionId);
-      }
+          let response;
+          try {
+            response = JSON.parse(line);
+          } catch {
+            // Ignore CLI diagnostic prefixes if one ever slips onto stdout
+            if (/^jetski:/i.test(line)) {
+              stderrBuffer += `${line}\n`;
+              return;
+            }
+            hadSubstantiveWork = true;
+            ws.send(createNormalizedMessage({
+              kind: 'stream_delta',
+              content: line,
+              sessionId: resolvedSessionId,
+              provider: 'gemini',
+            }));
+            return;
+          }
 
-      geminiProcess.stdout.on('data', (data) => {
-        stdoutLineBuffer += typeof data === 'string' ? data : data.toString('utf8');
-        const completeLines = stdoutLineBuffer.split(/\r?\n/);
-        stdoutLineBuffer = completeLines.pop() || '';
+          try {
+            feedRunMeter(response);
+            const normalized = sessionsService.normalizeMessage('gemini', response, resolvedSessionId);
 
-        completeLines.forEach((line) => {
-          processGeminiOutputLine(line.trim());
-        });
-      });
+            if (response.event === 'result' && response.result && typeof response.result === 'object') {
+              const resStatus = typeof response.result.status === 'string' ? response.result.status : '';
+              const resText = typeof response.result.response === 'string' ? response.result.response.trim() : '';
+              if (resStatus && resStatus !== 'SUCCESS') {
+                attemptResultError = resText || resStatus;
+                if (
+                  attempt < maxAttempts
+                  && !sessionHandle.aborted
+                  && isTransientGeminiFailure({ code: 1, stderr: stderrBuffer, resultError: attemptResultError })
+                ) {
+                  suppressedTransientResultError = true;
+                }
+              }
+            }
 
-      geminiProcess.stderr.on('data', (data) => {
-        stderrBuffer += typeof data === 'string' ? data : data.toString('utf8');
-        if (stderrBuffer.length > 8192) {
-          stderrBuffer = stderrBuffer.slice(-8192);
-        }
-      });
-
-      geminiProcess.on('close', async (code) => {
-        activeGeminiProcesses.delete(processKey);
-
-        if (stdoutLineBuffer.trim()) {
-          processGeminiOutputLine(stdoutLineBuffer.trim());
-          stdoutLineBuffer = '';
-        }
-
-        if (code !== 0 && stderrBuffer.trim()) {
-          ws.send(createNormalizedMessage({
-            kind: 'error',
-            content: stderrBuffer.trim(),
-            sessionId: resolvedSessionId,
-            provider: 'gemini',
-          }));
-        }
-
-        if (!completeSent && !geminiProcess.aborted) {
-          completeSent = true;
-          ws.send(createCompleteMessage({ provider: 'gemini', sessionId: resolvedSessionId, exitCode: code }));
-        }
-
-        if (code === 0) {
-          notifyTerminalState({ code });
-          resolve();
-          return;
-        }
-
-        if (code === 127 || code === null) {
-          const installed = await providerAuthService.isProviderInstalled('gemini');
-          if (!installed) {
+            // «Время размышления»: Antigravity hides thinking text in stream-json and
+            // reports `usage.thinking_tokens > 0` when an agent_response step finishes.
+            if (carriesUnshownThinking(response, normalized)) {
+              ws.send(createNormalizedMessage({
+                kind: 'thinking',
+                content: '',
+                sessionId: resolvedSessionId,
+                provider: 'gemini',
+              }));
+            }
+            for (const msg of normalized) {
+              if (msg.kind === 'session_created' && msg.newSessionId) {
+                adoptConversation(msg.newSessionId);
+                if (initialSessionId || attempt > 1) {
+                  continue;
+                }
+              }
+              if (msg.kind === 'error' && suppressedTransientResultError) {
+                continue;
+              }
+              if (
+                msg.kind === 'tool_use'
+                || msg.kind === 'tool_result'
+                || (msg.kind === 'stream_delta' && Boolean(msg.content?.trim()))
+                || (msg.kind === 'text' && msg.role === 'assistant' && Boolean(msg.content?.trim()))
+              ) {
+                hadSubstantiveWork = true;
+              }
+              if (msg.kind === 'error') {
+                emittedErrorRow = true;
+              }
+              ws.send(msg.sessionId ? msg : { ...msg, sessionId: resolvedSessionId });
+            }
+          } catch (error) {
+            const errorContent = error instanceof Error ? error.message : String(error);
+            console.error('[Gemini] Failed to process JSON output:', errorContent);
+            emittedErrorRow = true;
             ws.send(createNormalizedMessage({
               kind: 'error',
-              content: GEMINI_INSTALL_HINT,
+              content: errorContent,
               sessionId: resolvedSessionId,
               provider: 'gemini',
             }));
           }
-        }
+        };
 
-        notifyTerminalState({ code });
-        reject(new Error(code === null ? 'Gemini CLI process was terminated' : `Gemini CLI exited with code ${code}`));
+        const child = spawner(launch.command, launch.args, {
+          cwd: effectiveJail ? effectiveJail.root : workingDir,
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: childEnv,
+        });
+        sessionHandle.child = child;
+        child.sessionId = resolvedSessionId;
+        child.stdin?.end();
+        // Decode stdout/stderr as UTF-8 streams via Node's StringDecoder so multi-byte
+        // Cyrillic/emoji characters split across pipe chunks never turn into U+FFFD or break JSON lines.
+        child.stdout?.setEncoding('utf8');
+        child.stderr?.setEncoding('utf8');
+
+        child.stdout?.on('data', (data) => {
+          stdoutLineBuffer += typeof data === 'string' ? data : data.toString('utf8');
+          const completeLines = stdoutLineBuffer.split(/\r?\n/);
+          stdoutLineBuffer = completeLines.pop() || '';
+
+          completeLines.forEach((line) => {
+            processGeminiOutputLine(line.trim());
+          });
+        });
+
+        child.stderr?.on('data', (data) => {
+          stderrBuffer += typeof data === 'string' ? data : data.toString('utf8');
+          if (stderrBuffer.length > 8192) {
+            stderrBuffer = stderrBuffer.slice(-8192);
+          }
+        });
+
+        let settled = false;
+        const finishAttempt = (result) => {
+          if (settled) return;
+          settled = true;
+          if (sessionHandle.child === child) {
+            sessionHandle.child = null;
+          }
+          resolveAttempt(result);
+        };
+
+        child.on('close', (code) => {
+          if (stdoutLineBuffer.trim()) {
+            processGeminiOutputLine(stdoutLineBuffer.trim());
+            stdoutLineBuffer = '';
+          }
+          finishAttempt({
+            kind: 'close',
+            code,
+            stderr: stderrBuffer.trim(),
+            resultError: attemptResultError,
+            suppressedTransientResultError,
+            emittedErrorRow,
+          });
+        });
+
+        child.on('error', (error) => {
+          finishAttempt({
+            kind: 'error',
+            error,
+            stderr: stderrBuffer.trim(),
+            resultError: attemptResultError,
+            suppressedTransientResultError,
+            emittedErrorRow,
+          });
+        });
       });
 
-      geminiProcess.on('error', async (error) => {
-        activeGeminiProcesses.delete(processKey);
+      if (sessionHandle.aborted) {
+        return;
+      }
 
+      if (outcome.kind === 'error') {
         const installed = await providerAuthService.isProviderInstalled('gemini');
-        const errorContent = !installed ? GEMINI_INSTALL_HINT : error.message;
-
+        const errorContent = !installed ? GEMINI_INSTALL_HINT : outcome.error.message;
         ws.send(createNormalizedMessage({
           kind: 'error',
           content: errorContent,
           sessionId: resolvedSessionId,
           provider: 'gemini',
         }));
-        if (!completeSent && !geminiProcess.aborted) {
+        if (!completeSent && !sessionHandle.aborted) {
           completeSent = true;
           ws.send(createCompleteMessage({ provider: 'gemini', sessionId: resolvedSessionId, exitCode: 1 }));
         }
-        notifyTerminalState({ error });
-        reject(error);
-      });
-    }).catch(reject);
-  });
+        notifyTerminalState({ error: outcome.error });
+        throw outcome.error;
+      }
+
+      const effectiveCode = outcome.suppressedTransientResultError ? 1 : outcome.code;
+      if (effectiveCode === 0) {
+        if (!completeSent && !sessionHandle.aborted) {
+          completeSent = true;
+          ws.send(createCompleteMessage({ provider: 'gemini', sessionId: resolvedSessionId, exitCode: 0 }));
+        }
+        notifyTerminalState({ code: 0 });
+        return;
+      }
+
+      const shouldRetry = attempt < maxAttempts
+        && !sessionHandle.aborted
+        && isTransientGeminiFailure({
+          code: effectiveCode,
+          stderr: outcome.stderr,
+          resultError: outcome.resultError,
+        });
+
+      if (shouldRetry) {
+        const delayMs = retryDelaysMs[Math.min(attempt - 1, retryDelaysMs.length - 1)] ?? 2000;
+        const willRecoverMidTurn = Boolean(resolvedSessionId)
+          && (hadSubstantiveWork || resolvedSessionId !== initialSessionId);
+        console.warn('[Gemini] Transient failure — retrying automatically', {
+          sessionId: resolvedSessionId,
+          attempt,
+          maxAttempts,
+          delayMs,
+          midTurnRecovery: willRecoverMidTurn,
+          code: effectiveCode,
+          detail: (outcome.resultError || outcome.stderr || 'empty stderr').slice(0, 240),
+        });
+        ws.send(createNormalizedMessage({
+          kind: 'status',
+          text: willRecoverMidTurn
+            ? `Соединение с Gemini оборвалось — восстанавливаю и продолжаю задачу (${attempt + 1}/${maxAttempts})…`
+            : `Соединение с Gemini оборвалось — переподключаюсь (${attempt + 1}/${maxAttempts})…`,
+          sessionId: resolvedSessionId,
+          provider: 'gemini',
+        }));
+        await sleepAbortable(delayMs, sessionHandle.abortController.signal);
+        continue;
+      }
+
+      // Final failure (permanent error or retries exhausted).
+      const finalErrorText = outcome.stderr || outcome.resultError;
+      if (finalErrorText && !outcome.emittedErrorRow) {
+        ws.send(createNormalizedMessage({
+          kind: 'error',
+          content: finalErrorText,
+          sessionId: resolvedSessionId,
+          provider: 'gemini',
+        }));
+      }
+
+      if (effectiveCode === 127 || effectiveCode === null) {
+        const installed = await providerAuthService.isProviderInstalled('gemini');
+        if (!installed) {
+          ws.send(createNormalizedMessage({
+            kind: 'error',
+            content: GEMINI_INSTALL_HINT,
+            sessionId: resolvedSessionId,
+            provider: 'gemini',
+          }));
+        }
+      }
+
+      if (!completeSent && !sessionHandle.aborted) {
+        completeSent = true;
+        ws.send(createCompleteMessage({ provider: 'gemini', sessionId: resolvedSessionId, exitCode: effectiveCode }));
+      }
+
+      const terminalErr = effectiveCode === null
+        ? 'Gemini CLI process was terminated'
+        : `Gemini CLI exited with code ${effectiveCode}`;
+      notifyTerminalState({ code: effectiveCode, error: finalErrorText || terminalErr });
+      throw new Error(terminalErr);
+    }
+  } finally {
+    if (activeGeminiProcesses.get(processKey) === sessionHandle) {
+      activeGeminiProcesses.delete(processKey);
+    }
+  }
 }
 
 function abortGeminiSession(sessionId) {
-  const process = activeGeminiProcesses.get(sessionId);
-  if (!process) {
+  const handle = activeGeminiProcesses.get(sessionId);
+  if (!handle) {
     return false;
   }
 
-  process.aborted = true;
-  process.kill('SIGTERM');
+  handle.kill('SIGTERM');
   activeGeminiProcesses.delete(sessionId);
   return true;
 }

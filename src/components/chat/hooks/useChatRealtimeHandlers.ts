@@ -56,6 +56,7 @@ interface UseChatRealtimeHandlersArgs {
   onSessionProcessing?: MarkSessionProcessing;
   onSessionIdle?: MarkSessionIdle;
   onWebSocketReconnect?: () => void;
+  hasPendingSend?: (sessionId: string) => boolean;
   sessionStore: SessionStore;
 }
 
@@ -89,6 +90,7 @@ export function useChatRealtimeHandlers({
   onSessionProcessing: markProcessing,
   onSessionIdle: markIdle,
   onWebSocketReconnect,
+  hasPendingSend,
   sessionStore,
 }: UseChatRealtimeHandlersArgs) {
   const { t } = useTranslation('chat');
@@ -156,6 +158,11 @@ export function useChatRealtimeHandlers({
           onWebSocketReconnect?.();
           return;
 
+        case 'heartbeat':
+        case 'pong':
+        case 'chat_send_ack':
+          return;
+
         case 'chat_subscribed': {
           // Ack for chat.subscribe: authoritative processing state plus any
           // pending tool-permission prompts for the run. Every chat on the
@@ -169,6 +176,11 @@ export function useChatRealtimeHandlers({
               lastRunIdRef.current.set(sid, serverRunId);
               lastSeqRef.current.set(sid, 0);
             }
+            onSessionProcessing?.(sid);
+          } else if (hasPendingSend?.(sid)) {
+            // A `chat.send` for this session is still waiting for server ACK /
+            // being replayed on reconnect — keep processing active and do not
+            // emit a false connection-lost error before the send lands.
             onSessionProcessing?.(sid);
           } else {
             resetSessionSteps(sid);
@@ -571,6 +583,7 @@ export function useChatRealtimeHandlers({
     markProcessing,
     markIdle,
     onWebSocketReconnect,
+    hasPendingSend,
     sessionStore,
     t,
   ]);

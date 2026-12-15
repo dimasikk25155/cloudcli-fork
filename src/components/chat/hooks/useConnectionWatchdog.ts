@@ -15,7 +15,7 @@ import { useEffect, useRef } from 'react';
  *    viewed session immediately instead of waiting for the stall timer.
  */
 
-const STALL_THRESHOLD_MS = 30_000;
+const STALL_THRESHOLD_MS = 45_000;
 const STALL_CHECK_INTERVAL_MS = 5_000;
 const WAKE_THROTTLE_MS = 2_000;
 /**

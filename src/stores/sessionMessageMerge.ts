@@ -145,6 +145,40 @@ function isAbandonedLocalUser(
   return hasNewerRealClockServerUser(localMessage, serverMessages);
 }
 
+const CLIENT_SYNTHETIC_ERROR_PREFIXES = ['run_orphaned_', 'protocol_error_', 'run_killed_background_'];
+
+function hasNewerRealClockServerRow(
+  candidate: NormalizedMessage,
+  serverMessages: NormalizedMessage[],
+): boolean {
+  const candidateTime = readMessageTime(candidate);
+  if (candidateTime === null) {
+    return false;
+  }
+  return serverMessages.some((message) => {
+    if (!REAL_CLOCK_PROVIDERS.has(message.provider)) {
+      return false;
+    }
+    const serverTime = readMessageTime(message);
+    return serverTime !== null && serverTime > candidateTime + LOCAL_USER_DEDUPE_CLOCK_SKEW_MS;
+  });
+}
+
+function isSupersededClientError(
+  message: NormalizedMessage,
+  serverMessages: NormalizedMessage[],
+): boolean {
+  if (message.kind !== 'error') {
+    return false;
+  }
+  if (hasNewerRealClockServerUser(message, serverMessages)) {
+    return true;
+  }
+  return typeof message.id === 'string'
+    && CLIENT_SYNTHETIC_ERROR_PREFIXES.some((prefix) => message.id.startsWith(prefix))
+    && hasNewerRealClockServerRow(message, serverMessages);
+}
+
 function isSupersededLocalUser(
   localMessage: NormalizedMessage,
   serverMessages: NormalizedMessage[],
@@ -430,6 +464,9 @@ export function pruneRealtimeSupersededByServer(
     if (isSupersededLocalUser(message, serverMessages)) {
       return true;
     }
+    if (isSupersededClientError(message, serverMessages)) {
+      return true;
+    }
     if (message.kind === 'text' && message.role === 'user') {
       return hasServerEchoForLocalUser(message, serverMessages);
     }
@@ -599,7 +636,7 @@ export function computeMerged(server: NormalizedMessage[], realtime: NormalizedM
     if (serverIds.has(message.id)) {
       return false;
     }
-    if (message.kind === 'error' && hasNewerRealClockServerUser(message, server)) {
+    if (isSupersededClientError(message, server)) {
       return false;
     }
     // Optimistic user rows use `local_*` ids; once the same text exists on the

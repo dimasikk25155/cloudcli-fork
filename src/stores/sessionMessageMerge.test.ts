@@ -930,3 +930,12 @@ test('a fresh error in the current turn is preserved while an older-turn live as
   const pruned = pruneRealtimeSupersededByServer([user1, ans1, user2], [oldRemnant, localUser2, freshError]);
   assert.deepEqual(pruned.map((row) => row.id), ['protocol_error_now']);
 });
+
+test('stale run_orphaned banner before a completed assistant answer in the same turn is dropped', () => {
+  const user1 = msg({ id: 'srv-u1', provider: 'gemini', kind: 'text', role: 'user', content: 'Собери статистику', timestamp: '2026-12-15T11:45:07Z' });
+  const ans1 = msg({ id: 'srv-a1', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Вот статистика', timestamp: '2026-12-15T11:50:32Z' });
+  const staleOrphan = msg({ id: 'run_orphaned_1', provider: 'gemini', kind: 'error', content: 'Связь оборвалась', timestamp: '2026-12-15T11:44:58Z' });
+
+  assert.deepEqual(pruneRealtimeSupersededByServer([user1, ans1], [staleOrphan]), []);
+  assert.deepEqual(computeMerged([user1, ans1], [staleOrphan]).map((r) => r.id), ['srv-u1', 'srv-a1']);
+});

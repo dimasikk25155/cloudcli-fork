@@ -97,7 +97,7 @@ run_route() {
       fails=$((fails + 1))
       log "проверка выхода не прошла: $(route_title "$r") ($fails из 2)"
       [ "$fails" -ge 2 ] && { log "путь $(route_title "$r") завис — беру следующий"; break; }
-      sleep "${NEO3_AGENT_TUNNEL_FAIL_SLEEP:-5}"
+      sleep "${NEO3_AGENT_TUNNEL_FAIL_SLEEP:-2}"
     fi
   done
   kill "$pid" 2>/dev/null; sleep 1
@@ -121,7 +121,7 @@ while :; do
   done
   if [ "$restart" = 0 ]; then
     set_route none
-    log "ни один путь не ответил (режим $mode) — пробую снова через 10 с"
-    sleep "${NEO3_AGENT_TUNNEL_RETRY_SEC:-10}"
+    log "ни один путь не ответил (режим $mode) — пробую снова через ${NEO3_AGENT_TUNNEL_RETRY_SEC:-2} с"
+    sleep "${NEO3_AGENT_TUNNEL_RETRY_SEC:-2}"
   fi
 done

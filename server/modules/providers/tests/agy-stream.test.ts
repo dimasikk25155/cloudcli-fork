@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
@@ -6,7 +8,13 @@ import path from 'node:path';
 import test from 'node:test';
 
 // eslint-disable-next-line boundaries/no-unknown -- CLI entry wrapper sits outside server/modules boundary elements
-import { buildAgyArgs, buildAgyProcessEnv } from '../../../gemini-cli.js';
+import {
+  abortGeminiSession,
+  buildAgyArgs,
+  buildAgyProcessEnv,
+  isTransientGeminiFailure,
+  spawnGemini,
+} from '../../../gemini-cli.js';
 import { appendImagesInputTag } from '../../../shared/image-attachments.js';
 import { resolveGeminiJailHomeForConversation } from '../../../shared/user-jail.js';
 import { GeminiSessionsProvider, readGeminiSessionBudget } from '../list/gemini/gemini-sessions.provider.js';
@@ -533,4 +541,166 @@ test('agy-jail-hooks.mjs stays inside NEO3_JAIL_ROOT, loads MEMORY.md + distinct
     toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } },
   });
   assert.equal(allowed.decision, 'allow');
+});
+
+function createFakeAgyChild(run: (child: EventEmitter & { stdout: PassThrough; stderr: PassThrough; stdin: PassThrough; killed: boolean; kill: () => boolean }) => void) {
+  const emitter = new EventEmitter();
+  const child = Object.assign(emitter, {
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    stdin: new PassThrough(),
+    killed: false,
+    kill() {
+      child.killed = true;
+      setImmediate(() => emitter.emit('close', null));
+      return true;
+    },
+  });
+  setImmediate(() => run(child));
+  return child;
+}
+
+test('isTransientGeminiFailure distinguishes EOF/proxy drops from permanent auth or CLI errors', () => {
+  assert.equal(isTransientGeminiFailure({
+    code: 1,
+    stderr: 'Error: Eligibility check failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist": EOF',
+  }), true);
+  assert.equal(isTransientGeminiFailure({ code: 1, stderr: 'dial tcp 127.0.0.1:12809: connect: connection refused' }), true);
+  assert.equal(isTransientGeminiFailure({ code: 1, stderr: '' }), true);
+  assert.equal(isTransientGeminiFailure({ code: 1, stderr: 'Error: 401 Unauthorized — login required' }), false);
+  assert.equal(isTransientGeminiFailure({ code: 1, stderr: 'User location is not supported for the API use.' }), false);
+  assert.equal(isTransientGeminiFailure({ code: 127, stderr: 'command not found' }), false);
+});
+
+test('spawnGemini retries startup EOF transparently with the same prompt and finishes with exitCode 0', async () => {
+  const spawnedArgs: string[][] = [];
+  const sent: Array<Record<string, unknown>> = [];
+  let calls = 0;
+
+  await spawnGemini('Проверь рекламу', {
+    cwd: process.cwd(),
+    model: 'gemini-4-neon',
+    effort: 'high',
+    maxAttempts: 3,
+    retryDelaysMs: [10, 10],
+    proxyWaitMs: 0,
+    _spawnFn: (_cmd: string, args: string[]) => {
+      spawnedArgs.push(args);
+      calls += 1;
+      if (calls === 1) {
+        return createFakeAgyChild((child) => {
+          child.stderr.write('Error: Eligibility check failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist": EOF\n');
+          child.emit('close', 1);
+        });
+      }
+      return createFakeAgyChild((child) => {
+        child.stdout.write(`${JSON.stringify({ event: 'init', conversation_id: 'conv-retry-1', init: { model: 'gemini-4-neon' } })}\n`);
+        child.stdout.write(`${JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'conv-retry-1', step_index: 1, state: 'DONE', step_type: 'agent_response', text: 'Готово!' } })}\n`);
+        child.stdout.write(`${JSON.stringify({ event: 'result', result: { conversation_id: 'conv-retry-1', status: 'SUCCESS', response: 'Готово!' } })}\n`);
+        child.emit('close', 0);
+      });
+    },
+  }, {
+    send: (msg: Record<string, unknown>) => sent.push(msg),
+    setSessionId: () => {},
+  });
+
+  assert.equal(calls, 2);
+  // Both attempts used the original prompt without --conversation (startup failure before init).
+  assert.equal(spawnedArgs[0][spawnedArgs[0].indexOf('-p') + 1], 'Проверь рекламу');
+  assert.equal(spawnedArgs[1][spawnedArgs[1].indexOf('-p') + 1], 'Проверь рекламу');
+  assert.equal(spawnedArgs[1].includes('--conversation'), false);
+  assert.equal(sent.some((m) => m.kind === 'error'), false);
+  assert.equal(sent.some((m) => m.kind === 'status' && /переподключаюсь/i.test(String(m.text))), true);
+  assert.equal(sent.some((m) => m.kind === 'stream_delta' && m.content === 'Готово!'), true);
+  const completes = sent.filter((m) => m.kind === 'complete');
+  assert.equal(completes.length, 1);
+  assert.equal(completes[0]?.exitCode, 0);
+});
+
+test('spawnGemini recovers mid-turn EOF by resuming --conversation with a continuation prompt', async () => {
+  const spawnedArgs: string[][] = [];
+  const sent: Array<Record<string, unknown>> = [];
+  let calls = 0;
+
+  await spawnGemini('Собери статистику', {
+    cwd: process.cwd(),
+    model: 'gemini-4-neon',
+    effort: 'high',
+    maxAttempts: 3,
+    retryDelaysMs: [10, 10],
+    proxyWaitMs: 0,
+    _spawnFn: (_cmd: string, args: string[]) => {
+      spawnedArgs.push(args);
+      calls += 1;
+      if (calls === 1) {
+        return createFakeAgyChild((child) => {
+          child.stdout.write(`${JSON.stringify({ event: 'init', conversation_id: 'conv-mid-1', init: { model: 'gemini-4-neon' } })}\n`);
+          child.stdout.write(`${JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'conv-mid-1', step_index: 1, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'ls' } } } })}\n`);
+          child.stderr.write('http2: client connection lost: unexpected EOF\n');
+          child.emit('close', 1);
+        });
+      }
+      return createFakeAgyChild((child) => {
+        child.stdout.write(`${JSON.stringify({ event: 'init', conversation_id: 'conv-mid-1', init: { model: 'gemini-4-neon' } })}\n`);
+        child.stdout.write(`${JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'conv-mid-1', step_index: 3, state: 'DONE', step_type: 'agent_response', text: 'Статистика готова.' } })}\n`);
+        child.stdout.write(`${JSON.stringify({ event: 'result', result: { conversation_id: 'conv-mid-1', status: 'SUCCESS', response: 'Статистика готова.' } })}\n`);
+        child.emit('close', 0);
+      });
+    },
+  }, {
+    send: (msg: Record<string, unknown>) => sent.push(msg),
+    setSessionId: () => {},
+  });
+
+  assert.equal(calls, 2);
+  assert.equal(spawnedArgs[1].includes('--conversation'), true);
+  assert.equal(spawnedArgs[1][spawnedArgs[1].indexOf('--conversation') + 1], 'conv-mid-1');
+  assert.match(spawnedArgs[1][spawnedArgs[1].indexOf('-p') + 1], /Продолжи ровно с того места/i);
+  assert.equal(sent.some((m) => m.kind === 'error'), false);
+  const completes = sent.filter((m) => m.kind === 'complete');
+  assert.equal(completes.length, 1);
+  assert.equal(completes[0]?.exitCode, 0);
+});
+
+test('spawnGemini fails fast on permanent auth error and respects abortGeminiSession during backoff', async () => {
+  let permCalls = 0;
+  await assert.rejects(
+    () => spawnGemini('hi', {
+      cwd: process.cwd(),
+      maxAttempts: 4,
+      retryDelaysMs: [10],
+      proxyWaitMs: 0,
+      _spawnFn: () => {
+        permCalls += 1;
+        return createFakeAgyChild((child) => {
+          child.stderr.write('401 Unauthorized: login required\n');
+          child.emit('close', 1);
+        });
+      },
+    }, { send: () => {}, setSessionId: () => {} }),
+    /exited with code 1/,
+  );
+  assert.equal(permCalls, 1);
+
+  let abortCalls = 0;
+  const runPromise = spawnGemini('hi', {
+    sessionId: 'conv-abort-backoff',
+    cwd: process.cwd(),
+    maxAttempts: 4,
+    retryDelaysMs: [5_000],
+    proxyWaitMs: 0,
+    _spawnFn: () => {
+      abortCalls += 1;
+      return createFakeAgyChild((child) => {
+        child.stderr.write('EOF\n');
+        child.emit('close', 1);
+      });
+    },
+  }, { send: () => {}, setSessionId: () => {} });
+
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(abortGeminiSession('conv-abort-backoff'), true);
+  await runPromise;
+  assert.equal(abortCalls, 1);
 });
