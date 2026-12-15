@@ -185,6 +185,29 @@ test('agy stream separates back-to-back agent_response steps and falls back when
   }, convResultOnly);
   assert.deepEqual(resOnly.map((m) => m.kind), ['stream_delta', 'stream_end']);
   assert.equal(resOnly[0]?.content, 'Финальный ответ.');
+
+  // Interrupted previous run (no `result` event): next `init` must reset open stream/thinking/tool state.
+  const convInterrupted = 'conv-interrupted-reset';
+  provider.normalizeMessage({
+    event: 'init',
+    conversation_id: convInterrupted,
+    init: { model: 'gemini-4-neon' },
+  }, null);
+  provider.normalizeMessage({
+    event: 'step_update',
+    step_update: { conversation_id: convInterrupted, step_index: 1, state: 'ACTIVE', step_type: 'agent_response', thinking_delta: 'Stale thinking', text_delta: 'Обрыв' },
+  }, convInterrupted);
+  provider.normalizeMessage({
+    event: 'init',
+    conversation_id: convInterrupted,
+    init: { model: 'gemini-4-neon' },
+  }, convInterrupted);
+  const afterReset = provider.normalizeMessage({
+    event: 'step_update',
+    step_update: { conversation_id: convInterrupted, step_index: 5, state: 'DONE', step_type: 'agent_response', text: 'Новый ход.' },
+  }, convInterrupted);
+  assert.deepEqual(afterReset.map((m) => m.kind), ['stream_delta', 'stream_end']);
+  assert.equal(afterReset[0]?.content, 'Новый ход.');
 });
 
 test('a failed agy turn surfaces the error text', () => {

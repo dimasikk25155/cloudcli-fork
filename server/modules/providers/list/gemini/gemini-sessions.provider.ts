@@ -297,10 +297,13 @@ export class GeminiSessionsProvider implements IProviderSessions {
       if (initModel) {
         state.model = initModel;
       }
-      state.emittedStepBudget = false;
-      state.emittedResponseText = false;
+      state.streamingTextOpen = false;
       state.activeTextStepIndex = null;
+      state.emittedResponseText = false;
       state.emittedTextSteps.clear();
+      state.emittedStepBudget = false;
+      state.thinkingByStep.clear();
+      state.emittedToolSteps.clear();
       if (convId) {
         return [createNormalizedMessage({
           kind: 'session_created',

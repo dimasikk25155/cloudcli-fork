@@ -15,7 +15,7 @@ import { classifyIdleAck, CONNECTION_LOST_MESSAGE, hasCompletedTurnTail } from '
 import { activityPatchForPhase, killedBackgroundLine, parseRunPhaseFrame, phaseTranslate } from '../utils/runPhase';
 import { resetSessionSteps, stepsFor } from '../utils/stepTimer';
 import { backgroundTasksStore } from '../view/subcomponents/BackgroundTasksStore';
-import { routeStreamFrame, shouldHandleSubscribedAck, type StreamBuffers } from '../utils/streamBuffers';
+import { classifySequencedFrame, flushStreamBuffer, routeStreamFrame, shouldHandleSubscribedAck, type StreamBuffers } from '../utils/streamBuffers';
 
 const isActionablePermissionRequest = (request: { toolName?: unknown } | null | undefined): boolean => {
   return request?.toolName !== 'ExitPlanMode' && request?.toolName !== 'exit_plan_mode';
@@ -129,22 +129,26 @@ export function useChatRealtimeHandlers({
         ownsProcessingOf(sessionId) ? markIdle(sessionId, opts) : 'already_idle'
       ));
 
-      // Record replay progress for every sequenced live event.
+      // Record replay progress for every sequenced live event and drop
+      // duplicate replayed frames for the same run before they can double-append
+      // into streamBuffers or realtimeMessages.
       if (sid && typeof msg.seq === 'number') {
-        liveActivityGenRef.current.set(sid, (liveActivityGenRef.current.get(sid) ?? 0) + 1);
         const msgRunId = typeof msg.runId === 'string' && msg.runId ? msg.runId : null;
-        const knownRunId = lastRunIdRef.current.get(sid) ?? null;
-        if (msgRunId && msgRunId !== knownRunId) {
-          lastRunIdRef.current.set(sid, msgRunId);
-          lastSeqRef.current.set(sid, msg.seq);
-        } else if (msg.seq === 1) {
-          lastSeqRef.current.set(sid, 1);
-        } else {
-          const known = lastSeqRef.current.get(sid) ?? 0;
-          if (msg.seq > known) {
-            lastSeqRef.current.set(sid, msg.seq);
-          }
+        const seqDecision = classifySequencedFrame(
+          lastSeqRef.current,
+          lastRunIdRef.current,
+          sid,
+          msg.seq,
+          msgRunId,
+        );
+        if (seqDecision === 'duplicate') {
+          return;
         }
+        if (seqDecision === 'new_run') {
+          const streamProvider = (typeof msg.provider === 'string' && msg.provider ? msg.provider : provider) as LLMProvider;
+          flushStreamBuffer(sid, streamProvider, streamBuffers, sessionStore);
+        }
+        liveActivityGenRef.current.set(sid, (liveActivityGenRef.current.get(sid) ?? 0) + 1);
       }
 
       switch (msg.kind) {
@@ -161,6 +165,7 @@ export function useChatRealtimeHandlers({
           const serverRunId = typeof msg.runId === 'string' && msg.runId ? msg.runId : null;
           if (msg.isProcessing) {
             if (serverRunId && serverRunId !== lastRunIdRef.current.get(sid)) {
+              flushStreamBuffer(sid, provider, streamBuffers, sessionStore);
               lastRunIdRef.current.set(sid, serverRunId);
               lastSeqRef.current.set(sid, 0);
             }
@@ -320,6 +325,16 @@ export function useChatRealtimeHandlers({
 
       // --- Conversation rows: route to store (allowlist, see CHAT_ROW_KINDS) ---
       if (sid && CHAT_ROW_KINDS.has(msg.kind)) {
+        const isMainStreamBoundary = !msg.parentToolUseId && (
+          msg.kind === 'tool_use'
+          || msg.kind === 'text'
+          || msg.kind === 'error'
+          || msg.kind === 'interactive_prompt'
+        );
+        if (isMainStreamBoundary) {
+          const streamProvider = (typeof msg.provider === 'string' && msg.provider ? msg.provider : provider) as LLMProvider;
+          flushStreamBuffer(sid, streamProvider, streamBuffers, sessionStore);
+        }
         sessionStore.appendRealtime(sid, msg as unknown as NormalizedMessage);
       }
 

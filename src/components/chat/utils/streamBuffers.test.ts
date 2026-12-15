@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createStreamBuffers, routeStreamFrame, shouldHandleSubscribedAck } from './streamBuffers.js';
+import {
+  classifySequencedFrame,
+  createStreamBuffers,
+  flushStreamBuffer,
+  routeStreamFrame,
+  shouldHandleSubscribedAck,
+} from './streamBuffers.js';
 
 /** Manual timers: nothing fires until the test says so. */
 function manualTimers() {
@@ -155,4 +161,52 @@ test('stream_delta chunks for a background session coalesce into one updateStrea
   );
   assert.deepEqual(finalized, ['bg-session']);
   assert.equal(routeStreamFrame({ kind: 'text', content: 'hi' }, 'bg-session', 'claude', buffers, sink), false);
+});
+
+test('classifySequencedFrame rejects replayed duplicate frames of the same run and marks a new run', () => {
+  const lastSeq = new Map<string, number>();
+  const lastRunId = new Map<string, string>();
+
+  assert.equal(classifySequencedFrame(lastSeq, lastRunId, 's1', 1, 'run-1'), 'accept');
+  assert.equal(classifySequencedFrame(lastSeq, lastRunId, 's1', 2, 'run-1'), 'accept');
+  // Replayed frames (e.g. from a racing chat.subscribe with lastSeq=0) must be dropped,
+  // including seq=1, without rolling lastSeq back.
+  assert.equal(classifySequencedFrame(lastSeq, lastRunId, 's1', 1, 'run-1'), 'duplicate');
+  assert.equal(classifySequencedFrame(lastSeq, lastRunId, 's1', 2, 'run-1'), 'duplicate');
+  assert.equal(lastSeq.get('s1'), 2);
+  assert.equal(classifySequencedFrame(lastSeq, lastRunId, 's1', 3, 'run-1'), 'accept');
+
+  // New runId starts fresh and tells the caller to flush any stale stream buffer.
+  assert.equal(classifySequencedFrame(lastSeq, lastRunId, 's1', 1, 'run-2'), 'new_run');
+  assert.equal(lastSeq.get('s1'), 1);
+  assert.equal(lastRunId.get('s1'), 'run-2');
+
+  // Legacy frames without runId still drop duplicates and treat seq=1 as a new run.
+  const legacySeq = new Map<string, number>();
+  const legacyRun = new Map<string, string>();
+  assert.equal(classifySequencedFrame(legacySeq, legacyRun, 's2', 1, null), 'accept');
+  assert.equal(classifySequencedFrame(legacySeq, legacyRun, 's2', 2, null), 'accept');
+  assert.equal(classifySequencedFrame(legacySeq, legacyRun, 's2', 2, null), 'duplicate');
+  assert.equal(classifySequencedFrame(legacySeq, legacyRun, 's2', 1, null), 'new_run');
+});
+
+test('flushStreamBuffer commits pending deltas and finalizes before a tool boundary', () => {
+  const timers = manualTimers();
+  const buffers = createStreamBuffers({ schedule: timers.schedule, cancel: timers.cancel });
+  const events: string[] = [];
+  const sink = {
+    updateStreaming: (sessionId: string, text: string) => {
+      events.push(`update:${sessionId}:${text}`);
+    },
+    finalizeStreaming: (sessionId: string) => {
+      events.push(`finalize:${sessionId}`);
+    },
+  };
+
+  routeStreamFrame({ kind: 'stream_delta', content: 'Проверяю файлы', provider: 'gemini' }, 's1', 'gemini', buffers, sink);
+  flushStreamBuffer('s1', 'gemini', buffers, sink);
+  assert.deepEqual(events, ['update:s1:Проверяю файлы', 'finalize:s1']);
+  // Pending flush timer was cancelled so nothing fires later after the tool card.
+  timers.fireAll();
+  assert.deepEqual(events, ['update:s1:Проверяю файлы', 'finalize:s1']);
 });

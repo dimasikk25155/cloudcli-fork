@@ -283,13 +283,20 @@ function ChatInterface({
   const composerBusy = isProcessing && !isBetweenTurns(sessionActivity?.phase);
   // The server sent the queued message (maybe a run started while this tab sat
   // idle): subscribe again so the run's indicator and its first bubble appear.
+  // Keep `lastSeq`/`lastRunId`: the server automatically replays from 0 when a
+  // new `runId` started, and keeping them avoids replaying the current run twice.
   const resubscribeActiveSession = useCallback(() => {
     const id = selectedSession?.id || currentSessionId;
     if (!id) return;
-    lastSeqRef.current.set(id, 0);
-    lastRunIdRef.current.delete(id);
     statusCheckSentAtRef.current.set(id, Date.now());
-    sendMessage({ type: 'chat.subscribe', sessions: [{ sessionId: id, lastSeq: 0, runId: null }] });
+    sendMessage({
+      type: 'chat.subscribe',
+      sessions: [{
+        sessionId: id,
+        lastSeq: lastSeqRef.current.get(id) ?? 0,
+        runId: lastRunIdRef.current.get(id) ?? null,
+      }],
+    });
   }, [selectedSession?.id, currentSessionId, sendMessage]);
 
   const {

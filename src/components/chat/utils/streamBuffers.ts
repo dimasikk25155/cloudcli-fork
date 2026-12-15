@@ -98,6 +98,74 @@ export type StreamStoreSink = {
   finalizeStreaming: (sessionId: string) => void;
 };
 
+export type SequencedFrameDecision = 'accept' | 'new_run' | 'duplicate';
+
+/**
+ * Tracks per-session `(runId, seq)` progress and rejects replayed frames that
+ * this tab already processed for the same run.
+ *
+ * A `chat.subscribe` sent with `lastSeq: 0` can race with live frames from the
+ * same run already arriving on the socket; without rejecting `seq <= known` for
+ * the same `runId`, replayed `stream_delta` chunks append into `streamBuffers`
+ * twice and duplicate text inside the bubble.
+ */
+export function classifySequencedFrame(
+  lastSeqBySession: Map<string, number>,
+  lastRunIdBySession: Map<string, string>,
+  sessionId: string,
+  seq: number,
+  runId: string | null | undefined,
+): SequencedFrameDecision {
+  const msgRunId = typeof runId === 'string' && runId ? runId : null;
+  const knownRunId = lastRunIdBySession.get(sessionId) ?? null;
+  const knownSeq = lastSeqBySession.get(sessionId) ?? 0;
+
+  if (msgRunId) {
+    if (knownRunId === msgRunId) {
+      if (seq <= knownSeq) {
+        return 'duplicate';
+      }
+      lastSeqBySession.set(sessionId, seq);
+      return 'accept';
+    }
+    lastRunIdBySession.set(sessionId, msgRunId);
+    lastSeqBySession.set(sessionId, seq);
+    return knownRunId !== null || knownSeq > 0 ? 'new_run' : 'accept';
+  }
+
+  // Legacy servers without `runId`: `seq === 1` signals a fresh run.
+  if (seq === 1) {
+    const isNewRun = knownSeq > 0;
+    lastSeqBySession.set(sessionId, 1);
+    return isNewRun ? 'new_run' : 'accept';
+  }
+  if (seq <= knownSeq) {
+    return 'duplicate';
+  }
+  lastSeqBySession.set(sessionId, seq);
+  return 'accept';
+}
+
+/**
+ * Flushes any pending buffered deltas for `sessionId` and finalizes its
+ * streaming bubble in the store so subsequent non-stream rows (`tool_use`,
+ * `text`, `error`, or a new run) always land strictly after the streamed text.
+ */
+export function flushStreamBuffer(
+  sid: string | null | undefined,
+  provider: LLMProvider,
+  streamBuffers: StreamBuffers,
+  sink: StreamStoreSink,
+): void {
+  if (!sid) return;
+  const startedAt = streamBuffers.startedAt(sid);
+  const streamed = streamBuffers.take(sid);
+  if (streamed) {
+    sink.updateStreaming(sid, streamed, provider, startedAt);
+  }
+  sink.finalizeStreaming(sid);
+}
+
 /**
  * Routes `stream_delta` and `stream_end` frames into the per-session stream
  * buffer and store sink. Works identically for active and background sessions:
@@ -128,12 +196,7 @@ export function routeStreamFrame(
   if (msg.kind === 'stream_end') {
     if (sid) {
       const streamProvider = (typeof msg.provider === 'string' && msg.provider ? msg.provider : fallbackProvider) as LLMProvider;
-      const startedAt = streamBuffers.startedAt(sid);
-      const streamed = streamBuffers.take(sid);
-      if (streamed) {
-        sink.updateStreaming(sid, streamed, streamProvider, startedAt);
-      }
-      sink.finalizeStreaming(sid);
+      flushStreamBuffer(sid, streamProvider, streamBuffers, sink);
     }
     return true;
   }

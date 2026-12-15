@@ -799,3 +799,134 @@ test('Turn 2 live tools are not pruned by Turn 1 disk tools', () => {
   const leftover = pruneRealtimeSupersededByServer([diskUser1, diskTool1, diskAnswer1, diskUser2], [liveTool2]);
   assert.deepEqual(leftover.map((row) => row.id), ['live-t2']);
 });
+
+test('Gemini: truncated trailing assistant fragment in realtime collapses against full disk bubble instead of jumping below tools', () => {
+  const diskUser = msg({
+    id: 'agy_hist_s_0_user',
+    provider: 'gemini',
+    kind: 'text',
+    role: 'user',
+    content: 'Помогите найти похожий шоп с аккаунтами',
+    timestamp: '2026-12-15T13:18:51Z',
+  });
+  const diskAsst1 = msg({
+    id: 'agy_hist_s_5_assistant',
+    provider: 'gemini',
+    kind: 'text',
+    role: 'assistant',
+    content: 'Сейчас посмотрю скриншот и проверю записи в Obsidian (есть ли уже проверенные шопы аккаунтов в базе), затем подберу аналогичные площадки под запрос.',
+    timestamp: '2026-12-15T13:18:53Z',
+  });
+  const diskTool = msg({
+    id: 'agy_hist_s_5_tool_0',
+    provider: 'gemini',
+    kind: 'tool_use',
+    toolName: 'read_file',
+    toolId: 'agy_tool_s_5_0',
+    timestamp: '2026-12-15T13:18:53Z',
+  });
+  const diskAsst2 = msg({
+    id: 'agy_hist_s_8_assistant',
+    provider: 'gemini',
+    kind: 'text',
+    role: 'assistant',
+    content: 'Проверю заметки по прошлым покупкам аккаунтов и поищу в сети живые магазины расходников.',
+    timestamp: '2026-12-15T13:18:58Z',
+  });
+  const truncatedSuffix = msg({
+    id: 'text_truncated_suffix',
+    provider: 'gemini',
+    kind: 'text',
+    role: 'assistant',
+    content: 'ккаунтов в базе), затем подберу аналогичные площадки под запрос.',
+    timestamp: '2026-12-15T13:18:54Z',
+  });
+
+  const server = [diskUser, diskAsst1, diskTool, diskAsst2];
+  assert.deepEqual(pruneRealtimeSupersededByServer(server, [truncatedSuffix]), []);
+  const merged = computeMerged(server, [truncatedSuffix]);
+  assert.deepEqual(merged.map((row) => row.id), server.map((row) => row.id));
+});
+
+test('Gemini: older connection-lost error and unpersisted local prompts are pruned once a newer server turn exists', () => {
+  const prevUser = msg({
+    id: 'agy_hist_s_0_user',
+    provider: 'gemini',
+    kind: 'text',
+    role: 'user',
+    content: 'Собери статистику с TikTok',
+    timestamp: '2026-12-15T11:45:07Z',
+  });
+  const prevAnswer = msg({
+    id: 'agy_hist_s_84_assistant',
+    provider: 'gemini',
+    kind: 'text',
+    role: 'assistant',
+    content: 'Зелёная кнопка сработала сразу.',
+    timestamp: '2026-12-15T11:50:32Z',
+  });
+  const newerServerUser = msg({
+    id: 'agy_hist_s_85_user',
+    provider: 'gemini',
+    kind: 'text',
+    role: 'user',
+    content: 'что тебя прерывает',
+    timestamp: '2026-12-15T13:19:13Z',
+  });
+
+  const oldOrphanError = msg({
+    id: 'run_orphaned_old',
+    provider: 'gemini',
+    kind: 'error',
+    content: 'Связь с сервером оборвалась посреди ответа.',
+    timestamp: '2026-12-15T11:44:58Z',
+  });
+  const abandonedLocal1 = msg({
+    id: 'local_150230',
+    provider: 'claude',
+    kind: 'text',
+    role: 'user',
+    content: 'Сколько лидов было?',
+    timestamp: '2026-12-15T12:02:30Z',
+  });
+  const abandonedLocal2 = msg({
+    id: 'local_150754',
+    provider: 'gemini',
+    kind: 'text',
+    role: 'user',
+    content: '?',
+    timestamp: '2026-12-15T12:07:54Z',
+  });
+  const currentTool = msg({
+    id: 'agy_tool_current_call',
+    provider: 'gemini',
+    kind: 'tool_use',
+    toolName: 'run_command',
+    toolId: 'agy_tool_current',
+    timestamp: '2026-12-15T13:19:16Z',
+  });
+
+  const server = [prevUser, prevAnswer, newerServerUser];
+  const realtime = [oldOrphanError, abandonedLocal1, abandonedLocal2, currentTool];
+  const pruned = pruneRealtimeSupersededByServer(server, realtime);
+  assert.deepEqual(pruned.map((row) => row.id), ['agy_tool_current_call']);
+
+  const merged = computeMerged(server, realtime);
+  assert.deepEqual(
+    merged.map((row) => row.id),
+    ['agy_hist_s_0_user', 'agy_hist_s_84_assistant', 'agy_hist_s_85_user', 'agy_tool_current_call'],
+  );
+});
+
+test('a fresh error in the current turn is preserved while an older-turn live assistant remnant is dropped', () => {
+  const user1 = msg({ id: 'srv-u1', provider: 'gemini', kind: 'text', role: 'user', content: 'Первый', timestamp: '2026-12-15T11:00:00Z' });
+  const ans1 = msg({ id: 'srv-a1', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Ответ 1', timestamp: '2026-12-15T11:01:00Z' });
+  const user2 = msg({ id: 'srv-u2', provider: 'gemini', kind: 'text', role: 'user', content: 'Второй', timestamp: '2026-12-15T12:00:00Z' });
+
+  const oldRemnant = msg({ id: 'old_stream_remnant', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Несовпавший обрывок прошлого хода', timestamp: '2026-12-15T11:00:30Z' });
+  const localUser2 = msg({ id: 'local_u2', provider: 'gemini', kind: 'text', role: 'user', content: 'Второй', timestamp: '2026-12-15T12:00:00Z' });
+  const freshError = msg({ id: 'protocol_error_now', provider: 'gemini', kind: 'error', content: 'Quota exceeded', timestamp: '2026-12-15T12:00:05Z' });
+
+  const pruned = pruneRealtimeSupersededByServer([user1, ans1, user2], [oldRemnant, localUser2, freshError]);
+  assert.deepEqual(pruned.map((row) => row.id), ['protocol_error_now']);
+});

@@ -476,13 +476,35 @@ export function useSessionStore() {
     });
     const idx = slot.realtimeMessages.findIndex(m => m.id === streamId);
     if (idx >= 0) {
-      const laterUser = slot.realtimeMessages.slice(idx + 1).some(
+      const laterRows = slot.realtimeMessages.slice(idx + 1);
+      const laterUser = laterRows.some(
         (row) => row.kind === 'text' && row.role === 'user',
       );
+      const laterBoundary = laterUser || laterRows.some(
+        (row) => !row.parentToolUseId && (row.kind === 'text' || row.kind === 'tool_use' || row.kind === 'error' || row.kind === 'interactive_prompt'),
+      );
       slot.realtimeMessages = [...slot.realtimeMessages];
-      if (laterUser) {
-        slot.realtimeMessages.splice(idx, 1);
-        slot.realtimeMessages.push(msg);
+      if (laterBoundary) {
+        const prev = slot.realtimeMessages[idx];
+        const fresh = buildStreamingMessage({
+          sessionId,
+          text: accumulatedText,
+          provider: msgProvider,
+          existing: undefined,
+          serverTimestamp,
+        });
+        if (!laterUser && (prev.content || '').trim()) {
+          slot.realtimeMessages[idx] = {
+            ...prev,
+            id: `text_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+            kind: 'text',
+            role: 'assistant',
+          };
+          slot.realtimeMessages.push(fresh);
+        } else {
+          slot.realtimeMessages.splice(idx, 1);
+          slot.realtimeMessages.push(fresh);
+        }
       } else {
         slot.realtimeMessages[idx] = msg;
       }

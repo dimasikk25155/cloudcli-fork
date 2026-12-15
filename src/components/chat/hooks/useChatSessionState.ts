@@ -29,7 +29,7 @@ interface UseChatSessionStateArgs {
   newSessionTrigger?: number;
   processingSessions?: SessionActivityMap;
   onSessionIdle?: MarkSessionIdle;
-  resetStreamingState: () => void;
+  resetStreamingState: (sessionId?: string | null) => void;
   /** When each session's `chat.subscribe` was last sent; guards stale idle acks. */
   statusCheckSentAtRef: MutableRefObject<Map<string, number>>;
   /** Highest live seq observed per session; sent as `lastSeq` on subscribe. */
@@ -196,7 +196,6 @@ export function useChatSessionState({
      * - No dependence on route/tab/session-object identity changes.
      * - No coupling to unrelated external update signals.
      */
-    resetStreamingState();
     setCurrentSessionId(null);
     setPendingUserMessage(null);
     messagesOffsetRef.current = 0;
@@ -227,7 +226,7 @@ export function useChatSessionState({
       clearTimeout(loadAllFinishedTimerRef.current);
       loadAllFinishedTimerRef.current = null;
     }
-  }, [newSessionTrigger, onSessionIdle, resetStreamingState, setTokenBudget]);
+  }, [newSessionTrigger, onSessionIdle, setTokenBudget]);
 
   /* ---------------------------------------------------------------- */
   /*  Derive processing state for the viewed session                  */
@@ -275,7 +274,7 @@ export function useChatSessionState({
       return;
     }
 
-    const prov = (localStorage.getItem('selected-provider') as LLMProvider) || 'gemini';
+    const prov = selectedSession?.__provider || (localStorage.getItem('selected-provider') as LLMProvider) || 'gemini';
     const normalized = chatMessageToNormalized(pendingUserMessage, activeSessionId, prov);
     if (normalized) {
       sessionStore.appendRealtime(activeSessionId, normalized);
@@ -283,7 +282,7 @@ export function useChatSessionState({
 
     flushedPendingUserMessageRef.current = pendingUserMessage;
     setPendingUserMessage(null);
-  }, [activeSessionId, pendingUserMessage, sessionStore]);
+  }, [activeSessionId, pendingUserMessage, selectedSession?.__provider, sessionStore]);
 
   const storeMessages = activeSessionId ? sessionStore.getMessages(activeSessionId) : [];
 
@@ -314,17 +313,18 @@ export function useChatSessionState({
       setPendingUserMessage(msg);
       return;
     }
-    const prov = (localStorage.getItem('selected-provider') as LLMProvider) || 'gemini';
+    const prov = selectedSession?.__provider || (localStorage.getItem('selected-provider') as LLMProvider) || 'gemini';
     const normalized = chatMessageToNormalized(msg, activeSessionId, prov);
     if (normalized) {
       sessionStore.appendRealtime(activeSessionId, normalized);
     }
-  }, [activeSessionId, sessionStore]);
+  }, [activeSessionId, selectedSession?.__provider, sessionStore]);
 
   const clearMessages = useCallback(() => {
     if (!activeSessionId) return;
+    resetStreamingState(activeSessionId);
     sessionStore.clearRealtime(activeSessionId);
-  }, [activeSessionId, sessionStore]);
+  }, [activeSessionId, resetStreamingState, sessionStore]);
 
   const rewindMessages = useCallback((count: number) => setViewHiddenCount(count), []);
 
@@ -525,7 +525,8 @@ export function useChatSessionState({
         return;
       }
 
-      resetStreamingState();
+      // Do not clear `streamBuffers` here: buffers are per-session and other
+      // chats may still be streaming in the background.
       setCurrentSessionId(null);
       messagesOffsetRef.current = 0;
       setHasMoreMessages(false);
@@ -562,10 +563,10 @@ export function useChatSessionState({
       return;
     }
 
-    const sessionChanged = currentSessionId !== null && currentSessionId !== selectedSessionId;
-    if (sessionChanged) {
-      resetStreamingState();
-    }
+    // Never wipe `streamBuffers` on session switch: buffers are keyed per
+    // session, and clearing them mid-stream truncates background runs to their
+    // trailing delta suffix (`"ккаунтов в базе)..."`) which then fails prefix
+    // dedupe against disk history.
 
     // Reset pagination/scroll state
     messagesOffsetRef.current = 0;
@@ -617,7 +618,6 @@ export function useChatSessionState({
     });
   }, [
     setTokenBudget,
-    resetStreamingState,
     selectedProjectId,
     selectedSessionId,
     sendMessage,

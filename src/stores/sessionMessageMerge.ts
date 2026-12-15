@@ -106,30 +106,43 @@ function hasServerEchoForLocalUser(
 }
 
 /**
- * Claude пишет на диск настоящее время. Если локальный вопрос так и не попал
- * в историю, а на диске уже есть более поздний вопрос, значит этот ход был
- * прерван до записи (06.11: «realme rmx3231» → «Стоп» → полный вопрос).
- * Раньше такой пузырь висел под ответом до перезагрузки, а после неё пропадал.
- * Запас на расхождение часов браузера и сервера — как у сверки эха.
+ * Providers whose persisted transcript rows carry real per-turn timestamps
+ * (as opposed to Grok, whose history reader stamps parse time onto every row).
+ */
+const REAL_CLOCK_PROVIDERS = new Set(['claude', 'gemini', 'codex', 'opencode']);
+
+function hasNewerRealClockServerUser(
+  candidate: NormalizedMessage,
+  serverMessages: NormalizedMessage[],
+): boolean {
+  const candidateTime = readMessageTime(candidate);
+  if (candidateTime === null) {
+    return false;
+  }
+  return serverMessages.some((message) => {
+    if (!REAL_CLOCK_PROVIDERS.has(message.provider) || !userTextFingerprint(message)) {
+      return false;
+    }
+    const serverTime = readMessageTime(message);
+    return serverTime !== null && serverTime > candidateTime + LOCAL_USER_DEDUPE_CLOCK_SKEW_MS;
+  });
+}
+
+/**
+ * Providers with real disk timestamps (Claude, Gemini/Antigravity, Codex, OpenCode):
+ * if a local user bubble never reached the transcript and a newer user turn is
+ * already on disk, the earlier attempt was aborted/dropped before persistence.
+ * Leaving it in realtimeMessages appended old prompts (and old connection-lost
+ * errors) *below* the newer server turn until a full page reload.
  */
 function isAbandonedLocalUser(
   localMessage: NormalizedMessage,
   serverMessages: NormalizedMessage[],
 ): boolean {
-  if (localMessage.provider !== 'claude' || !userTextFingerprint(localMessage)) {
+  if (!userTextFingerprint(localMessage)) {
     return false;
   }
-  const localTime = readMessageTime(localMessage);
-  if (localTime === null) {
-    return false;
-  }
-  return serverMessages.some((message) => {
-    if (message.provider !== 'claude' || !userTextFingerprint(message)) {
-      return false;
-    }
-    const serverTime = readMessageTime(message);
-    return serverTime !== null && serverTime > localTime + LOCAL_USER_DEDUPE_CLOCK_SKEW_MS;
-  });
+  return hasNewerRealClockServerUser(localMessage, serverMessages);
 }
 
 function isSupersededLocalUser(
@@ -143,6 +156,7 @@ function isSupersededLocalUser(
 }
 
 const MIN_PREFIX_MATCH_CHARS = 20;
+const MIN_SUFFIX_MATCH_CHARS = 30;
 const MIN_CROSS_TURN_ECHO_CHARS = 80;
 
 /**
@@ -160,8 +174,10 @@ function assistantFingerprint(text: string): string {
 /**
  * Same chat bubble, including a growing stream vs the snapshot already on disk.
  * Short strings stay exact-match only so "Да" does not swallow the next sentence.
+ * Inside the same turn (`allowSuffix`), also recognizes a truncated trailing
+ * fragment (e.g. a stream cut mid-sentence) against the full persisted bubble.
  */
-function isSameAssistantBubble(a: string, b: string): boolean {
+function isSameAssistantBubble(a: string, b: string, options: { allowSuffix?: boolean } = {}): boolean {
   const left = assistantFingerprint(a);
   const right = assistantFingerprint(b);
   if (!left || !right) {
@@ -172,10 +188,13 @@ function isSameAssistantBubble(a: string, b: string): boolean {
   }
   const shorter = left.length <= right.length ? left : right;
   const longer = left.length <= right.length ? right : left;
-  if (shorter.length < MIN_PREFIX_MATCH_CHARS) {
-    return false;
+  if (shorter.length >= MIN_PREFIX_MATCH_CHARS && longer.startsWith(shorter)) {
+    return true;
   }
-  return longer.startsWith(shorter);
+  if (options.allowSuffix && shorter.length >= MIN_SUFFIX_MATCH_CHARS && longer.endsWith(shorter)) {
+    return true;
+  }
+  return false;
 }
 
 function isLongAssistantEcho(text: string): boolean {
@@ -201,10 +220,10 @@ function getUserTurnOrdinalBefore(
     }
 
     if (candidate.kind === 'text' && candidate.role === 'user') {
-      // Optimistic local echo is the same turn as the disk user row.
-      // Counting it as a second user made live assistant text look like the
-      // *next* turn, so prune left the duplicate pack on screen.
-      if (typeof candidate.id === 'string' && candidate.id.startsWith('local_') && hasServerEchoForLocalUser(candidate, serverMessages)) {
+      // Optimistic local echo or abandoned earlier prompt is not a separate
+      // active turn. Counting it as one shifted later realtime rows into the
+      // *next* turn so prune missed their disk matches.
+      if (isSupersededLocalUser(candidate, serverMessages)) {
         continue;
       }
       userCount++;
@@ -265,7 +284,7 @@ function isAssistantTextEchoedInSameTurnOnServer(
 
   return serverMessages
     .slice(turnRange.start + 1, turnRange.end)
-    .some((serverMessage) => isEqualOrShorterAssistantEcho(serverMessage, assistantText));
+    .some((serverMessage) => isEqualOrShorterAssistantEcho(serverMessage, assistantText, { allowSuffix: true }));
 }
 
 /**
@@ -285,11 +304,15 @@ function isAssistantTextAlreadyOnServer(
   return serverMessages.some((serverMessage) => isEqualOrShorterAssistantEcho(serverMessage, assistantText));
 }
 
-function isEqualOrShorterAssistantEcho(serverMessage: NormalizedMessage, assistantText: string): boolean {
+function isEqualOrShorterAssistantEcho(
+  serverMessage: NormalizedMessage,
+  assistantText: string,
+  options: { allowSuffix?: boolean } = {},
+): boolean {
   if (
     serverMessage.kind !== 'text'
     || serverMessage.role !== 'assistant'
-    || !isSameAssistantBubble(serverMessage.content || '', assistantText)
+    || !isSameAssistantBubble(serverMessage.content || '', assistantText, options)
   ) {
     return false;
   }
@@ -339,7 +362,7 @@ function dedupeEchoesInTurn(merged: NormalizedMessage[]): NormalizedMessage[] {
     if (isAssistantLike(message)) {
       const content = (message.content || '').trim();
       if (content) {
-        const matchIndex = seenAssistant.findIndex((seen) => isSameAssistantBubble(seen.content, content));
+        const matchIndex = seenAssistant.findIndex((seen) => isSameAssistantBubble(seen.content, content, { allowSuffix: true }));
         if (matchIndex >= 0) {
           const previous = seenAssistant[matchIndex];
           if (content.length > previous.content.length) {
@@ -523,7 +546,8 @@ export function pruneRealtimeSupersededByServer(
 
     const turn = turnOrdinals[index];
     const watermark = supersededWatermarkByTurn.get(turn);
-    const isOlderTurn = lastServerTurnOrdinal >= 0 && turn < lastServerTurnOrdinal;
+    const isOlderTurn = (lastServerTurnOrdinal >= 0 && turn < lastServerTurnOrdinal)
+      || hasNewerRealClockServerUser(message, serverMessages);
 
     if (message.kind === 'tool_use') {
       return !(isOlderTurn || (watermark !== undefined && index <= watermark));
@@ -546,6 +570,18 @@ export function pruneRealtimeSupersededByServer(
       }
     }
 
+    if (isAssistantLike(message)) {
+      if (isOlderTurn) {
+        return false;
+      }
+    }
+
+    if (message.kind === 'error') {
+      if (isOlderTurn || (watermark !== undefined && index <= watermark)) {
+        return false;
+      }
+    }
+
     return true;
   });
 }
@@ -563,10 +599,14 @@ export function computeMerged(server: NormalizedMessage[], realtime: NormalizedM
     if (serverIds.has(message.id)) {
       return false;
     }
+    if (message.kind === 'error' && hasNewerRealClockServerUser(message, server)) {
+      return false;
+    }
     // Optimistic user rows use `local_*` ids; once the same text exists on the
     // server-backed copy from the same send window, drop the realtime echo to
     // avoid duplicate bubbles without hiding repeated prompts from history.
-    // A Claude prompt interrupted before it reached disk is dropped too.
+    // A prompt interrupted before it reached disk is dropped once a newer turn
+    // exists on disk for providers with real timestamps.
     return !isSupersededLocalUser(message, server);
   });
 
