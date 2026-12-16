@@ -93,6 +93,43 @@ export function shouldHandleSubscribedAck(sentAt: ReadonlyMap<string, number>, s
   return Boolean(sessionId) && sentAt.has(sessionId as string);
 }
 
+export type SubscribeDedupeEntry = {
+  lastSeq: number;
+  runId: string | null;
+  sentAt: number;
+};
+
+const SUBSCRIBE_DEDUPE_WINDOW_MS = 1500;
+
+/**
+ * Coalesces duplicate `chat.subscribe` frames sent back-to-back on reconnect
+ * (e.g. `websocket_reconnected` immediately followed by the `ws` effect in
+ * `useChatSessionState`) with the exact same `(sessionId, lastSeq, runId)`.
+ * Callers on explicit reconnect pass `force: true` so the newly opened socket
+ * always subscribes, while the trailing effect skips the duplicate replay.
+ */
+export function shouldSkipDuplicateSubscribe(
+  history: Map<string, SubscribeDedupeEntry>,
+  sessionId: string,
+  lastSeq: number,
+  runId: string | null,
+  options: { force?: boolean; now?: number } = {},
+): boolean {
+  const now = options.now ?? Date.now();
+  const prev = history.get(sessionId);
+  if (
+    !options.force
+    && prev
+    && prev.lastSeq === lastSeq
+    && prev.runId === runId
+    && now - prev.sentAt < SUBSCRIBE_DEDUPE_WINDOW_MS
+  ) {
+    return true;
+  }
+  history.set(sessionId, { lastSeq, runId, sentAt: now });
+  return false;
+}
+
 export type StreamStoreSink = {
   updateStreaming: (sessionId: string, accumulatedText: string, provider: LLMProvider, serverTimestamp?: string) => void;
   finalizeStreaming: (sessionId: string) => void;

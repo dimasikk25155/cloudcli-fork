@@ -7,6 +7,7 @@ import {
   flushStreamBuffer,
   routeStreamFrame,
   shouldHandleSubscribedAck,
+  shouldSkipDuplicateSubscribe,
 } from './streamBuffers.js';
 
 /** Manual timers: nothing fires until the test says so. */
@@ -209,4 +210,13 @@ test('flushStreamBuffer commits pending deltas and finalizes before a tool bound
   // Pending flush timer was cancelled so nothing fires later after the tool card.
   timers.fireAll();
   assert.deepEqual(events, ['update:s1:Проверяю файлы', 'finalize:s1']);
+});
+
+test('shouldSkipDuplicateSubscribe coalesces back-to-back reconnect subscribes while allowing forced or changed ones', () => {
+  const history = new Map();
+  assert.equal(shouldSkipDuplicateSubscribe(history, 's1', 208, 'run-1', { force: true, now: 1000 }), false);
+  assert.equal(shouldSkipDuplicateSubscribe(history, 's1', 208, 'run-1', { now: 1114 }), true);
+  assert.equal(shouldSkipDuplicateSubscribe(history, 's1', 258, 'run-1', { now: 1200 }), false);
+  assert.equal(shouldSkipDuplicateSubscribe(history, 's1', 258, 'run-1', { now: 3000 }), false);
+  assert.equal(shouldSkipDuplicateSubscribe(history, 's1', 258, 'run-1', { force: true, now: 3100 }), false);
 });

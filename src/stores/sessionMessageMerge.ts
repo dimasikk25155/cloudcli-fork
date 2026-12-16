@@ -231,6 +231,23 @@ function isSameAssistantBubble(a: string, b: string, options: { allowSuffix?: bo
   return false;
 }
 
+/**
+ * True when `corrupted` is a duplicated-prefix live stream bubble whose tail
+ * is the exact persisted `clean` bubble and whose prepended prefix repeats
+ * the start of `clean` (e.g. `A + A + B` vs disk `A + B`). Checking
+ * `right.startsWith(extraPrefix)` avoids confusing a genuine full text with
+ * a truncated suffix fragment (`full = prefix + suffix`).
+ */
+function isPrefixedCorruptionOf(corrupted: string, clean: string): boolean {
+  const left = assistantFingerprint(corrupted);
+  const right = assistantFingerprint(clean);
+  if (right.length < MIN_SUFFIX_MATCH_CHARS || left.length <= right.length || !left.endsWith(right)) {
+    return false;
+  }
+  const extraPrefix = left.slice(0, left.length - right.length).trim();
+  return extraPrefix.length >= 10 && right.startsWith(extraPrefix);
+}
+
 function isLongAssistantEcho(text: string): boolean {
   return assistantFingerprint(text).length >= MIN_CROSS_TURN_ECHO_CHARS;
 }
@@ -343,17 +360,20 @@ function isEqualOrShorterAssistantEcho(
   assistantText: string,
   options: { allowSuffix?: boolean } = {},
 ): boolean {
-  if (
-    serverMessage.kind !== 'text'
-    || serverMessage.role !== 'assistant'
-    || !isSameAssistantBubble(serverMessage.content || '', assistantText, options)
-  ) {
+  if (serverMessage.kind !== 'text' || serverMessage.role !== 'assistant') {
+    return false;
+  }
+  const serverContent = serverMessage.content || '';
+  if (isPrefixedCorruptionOf(assistantText, serverContent)) {
+    return true;
+  }
+  if (!isSameAssistantBubble(serverContent, assistantText, options)) {
     return false;
   }
   // Disk often has a prefix while the live bubble is still growing.
   // Dropping the longer live row would freeze the answer on the snapshot.
   return assistantFingerprint(assistantText).length
-    <= assistantFingerprint(serverMessage.content || '').length;
+    <= assistantFingerprint(serverContent).length;
 }
 
 function isAssistantLike(message: NormalizedMessage): boolean {
@@ -396,21 +416,35 @@ function dedupeEchoesInTurn(merged: NormalizedMessage[]): NormalizedMessage[] {
     if (isAssistantLike(message)) {
       const content = (message.content || '').trim();
       if (content) {
-        const matchIndex = seenAssistant.findIndex((seen) => isSameAssistantBubble(seen.content, content, { allowSuffix: true }));
+        const matchIndex = seenAssistant.findIndex((seen) => (
+          isSameAssistantBubble(seen.content, content, { allowSuffix: true })
+          || isPrefixedCorruptionOf(content, seen.content)
+          || isPrefixedCorruptionOf(seen.content, content)
+        ));
         if (matchIndex >= 0) {
           const previous = seenAssistant[matchIndex];
-          if (content.length > previous.content.length) {
+          // Never let a duplicated-prefix stream bubble (`A + A + B`) replace
+          // the clean persisted copy (`A + B`), and prefer the clean copy if
+          // it arrives second.
+          if (isPrefixedCorruptionOf(content, previous.content)) {
+            continue;
+          }
+          if (isPrefixedCorruptionOf(previous.content, content) || content.length > previous.content.length) {
             out[previous.index] = message;
             seenAssistant[matchIndex] = { index: previous.index, content };
           }
           continue;
         }
         // Previous turn's answer replayed after the next prompt.
-        const leftover = previousTurnAssistant.find((previous) => isSameAssistantBubble(previous, content));
+        const leftover = previousTurnAssistant.find((previous) => (
+          isSameAssistantBubble(previous, content) || isPrefixedCorruptionOf(content, previous)
+        ));
         if (
           leftover
-          && isLongAssistantEcho(content)
-          && assistantFingerprint(content).length <= assistantFingerprint(leftover).length
+          && (
+            isPrefixedCorruptionOf(content, leftover)
+            || (isLongAssistantEcho(content) && assistantFingerprint(content).length <= assistantFingerprint(leftover).length)
+          )
         ) {
           continue;
         }
@@ -608,7 +642,7 @@ export function pruneRealtimeSupersededByServer(
     }
 
     if (isAssistantLike(message)) {
-      if (isOlderTurn) {
+      if (isOlderTurn || (watermark !== undefined && index <= watermark)) {
         return false;
       }
     }
@@ -644,7 +678,19 @@ export function computeMerged(server: NormalizedMessage[], realtime: NormalizedM
     // avoid duplicate bubbles without hiding repeated prompts from history.
     // A prompt interrupted before it reached disk is dropped once a newer turn
     // exists on disk for providers with real timestamps.
-    return !isSupersededLocalUser(message, server);
+    if (isSupersededLocalUser(message, server)) {
+      return false;
+    }
+    // Real-clock providers (Claude, Gemini, Codex, OpenCode): never append a
+    // stale assistant/tool/thinking row from an earlier turn below a newer
+    // persisted user turn.
+    if (
+      !(message.kind === 'text' && message.role === 'user')
+      && hasNewerRealClockServerUser(message, server)
+    ) {
+      return false;
+    }
+    return true;
   });
 
   if (extra.length === 0) {

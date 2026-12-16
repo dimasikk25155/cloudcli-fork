@@ -939,3 +939,41 @@ test('stale run_orphaned banner before a completed assistant answer in the same 
   assert.deepEqual(pruneRealtimeSupersededByServer([user1, ans1], [staleOrphan]), []);
   assert.deepEqual(computeMerged([user1, ans1], [staleOrphan]).map((r) => r.id), ['srv-u1', 'srv-a1']);
 });
+
+test('Gemini: duplicated-prefix live bubble is pruned against clean disk copy and never jumps below a newer turn', () => {
+  const cleanInterim = 'Обе стороны поднялись и уже увидели друг друга по домашней сети: на Mac работает ru.neo3.win-media-key, первый PING прошёл с OK PONG.';
+  const corruptedLive = `Обе стороны поднялись и уже увидели друг друга по домашней ${cleanInterim}`;
+
+  const user1 = msg({ id: 'agy_0_user', provider: 'gemini', kind: 'text', role: 'user', content: 'Почини Play', timestamp: '2026-12-16T08:07:07Z' });
+  const interim1 = msg({ id: 'agy_46_asst', provider: 'gemini', kind: 'text', role: 'assistant', content: cleanInterim, timestamp: '2026-12-16T08:11:41Z' });
+  const final1 = msg({ id: 'agy_58_asst', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Готово: кнопка Play работает.', timestamp: '2026-12-16T08:12:35Z' });
+  const user2 = msg({ id: 'agy_59_user', provider: 'gemini', kind: 'text', role: 'user', content: 'Добавь громкость и Mute', timestamp: '2026-12-16T08:16:45Z' });
+  const final2 = msg({ id: 'agy_92_asst', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Сделано: весь медиа-ряд работает.', timestamp: '2026-12-16T08:20:19Z' });
+
+  const zombieLive = msg({ id: 'text_zombie_1111', provider: 'gemini', kind: 'text', role: 'assistant', content: corruptedLive, timestamp: '2026-12-16T08:11:41Z' });
+
+  // Same-turn: corrupted A+A+B is pruned and clean disk A+B is kept intact.
+  const sameTurnServer = [user1, interim1, final1];
+  assert.deepEqual(pruneRealtimeSupersededByServer(sameTurnServer, [zombieLive]), []);
+  const sameTurnMerged = computeMerged(sameTurnServer, [zombieLive]);
+  assert.deepEqual(sameTurnMerged.map((r) => r.id), ['agy_0_user', 'agy_46_asst', 'agy_58_asst']);
+  assert.equal(sameTurnMerged[1].content, cleanInterim);
+
+  // Across turns: even without calling prune first, computeMerged drops the 11:11 zombie below 11:20.
+  const twoTurnServer = [user1, interim1, final1, user2, final2];
+  assert.deepEqual(pruneRealtimeSupersededByServer(twoTurnServer, [zombieLive]), []);
+  const twoTurnMerged = computeMerged(twoTurnServer, [zombieLive]);
+  assert.deepEqual(twoTurnMerged.map((r) => r.id), ['agy_0_user', 'agy_46_asst', 'agy_58_asst', 'agy_59_user', 'agy_92_asst']);
+});
+
+test('same-turn watermark drops an earlier mismatched live assistant bubble once later rows of the turn are on disk', () => {
+  const user1 = msg({ id: 'srv_u1', provider: 'gemini', kind: 'text', role: 'user', content: 'Сделай проверку', timestamp: '2026-12-16T08:10:00Z' });
+  const diskInterim = msg({ id: 'srv_a1', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Проверяю логи сервера.', timestamp: '2026-12-16T08:10:05Z' });
+  const diskFinal = msg({ id: 'srv_a2', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Проверка завершена успешно.', timestamp: '2026-12-16T08:10:20Z' });
+
+  const liveMismatchedInterim = msg({ id: 'live_a1', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Совсем другой промежуточный текст', timestamp: '2026-12-16T08:10:05Z' });
+  const liveFinal = msg({ id: 'live_a2', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Проверка завершена успешно.', timestamp: '2026-12-16T08:10:20Z' });
+
+  const pruned = pruneRealtimeSupersededByServer([user1, diskInterim, diskFinal], [liveMismatchedInterim, liveFinal]);
+  assert.deepEqual(pruned, []);
+});

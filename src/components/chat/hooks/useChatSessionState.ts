@@ -8,6 +8,7 @@ import type { SessionStore, NormalizedMessage } from '../../../stores/useSession
 import type { ChatMessage } from '../types/types';
 import { contextBudgetOnSessionChange } from '../utils/contextBudget';
 import { createCachedDiffCalculator, type DiffCalculator } from '../utils/messageTransforms';
+import { shouldSkipDuplicateSubscribe, type SubscribeDedupeEntry } from '../utils/streamBuffers';
 
 import { normalizedToChatMessages } from './useChatMessages';
 
@@ -36,6 +37,8 @@ interface UseChatSessionStateArgs {
   lastSeqRef: MutableRefObject<Map<string, number>>;
   /** Run id of the last live event observed per session; sent as `runId` on subscribe. */
   lastRunIdRef?: MutableRefObject<Map<string, string>>;
+  /** Deduplicates back-to-back identical `chat.subscribe` frames on reconnect. */
+  lastSubscribeRef?: MutableRefObject<Map<string, SubscribeDedupeEntry>>;
   sessionStore: SessionStore;
 }
 
@@ -115,6 +118,7 @@ export function useChatSessionState({
   statusCheckSentAtRef,
   lastSeqRef,
   lastRunIdRef,
+  lastSubscribeRef,
   sessionStore,
 }: UseChatSessionStateArgs) {
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(selectedSession?.id || null);
@@ -543,13 +547,19 @@ export function useChatSessionState({
         return;
       }
 
+      const seq = lastSeqRef.current.get(selectedSessionId) ?? 0;
+      const runId = lastRunIdRef?.current.get(selectedSessionId) ?? null;
+      if (lastSubscribeRef && shouldSkipDuplicateSubscribe(lastSubscribeRef.current, selectedSessionId, seq, runId)) {
+        return;
+      }
+
       statusCheckSentAtRef.current.set(selectedSessionId, Date.now());
       sendMessage({
         type: 'chat.subscribe',
         sessions: [{
           sessionId: selectedSessionId,
-          lastSeq: lastSeqRef.current.get(selectedSessionId) ?? 0,
-          runId: lastRunIdRef?.current.get(selectedSessionId) ?? null,
+          lastSeq: seq,
+          runId,
         }],
       });
     };
@@ -624,6 +634,7 @@ export function useChatSessionState({
     statusCheckSentAtRef,
     lastSeqRef,
     lastRunIdRef,
+    lastSubscribeRef,
     ws,
     sessionStore,
   ]);

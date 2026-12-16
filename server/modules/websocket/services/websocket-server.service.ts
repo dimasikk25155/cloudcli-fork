@@ -44,20 +44,22 @@ export function createWebSocketServer(
     // Without terminate() the writer keeps sending into the void until TCP
     // gives up, minutes later.
     const HEARTBEAT_INTERVAL_MS = 15_000;
+    const MAX_MISSED_PONGS = 3;
     const incomingRequest = request as AuthenticatedWebSocketRequest;
     const url = incomingRequest.url ?? '/';
     const pathname = new URL(url, 'http://localhost').pathname;
 
-    let isAlive = true;
-    ws.on('pong', () => { isAlive = true; });
+    let missedPongs = 0;
+    ws.on('pong', () => { missedPongs = 0; });
+    ws.on('message', () => { missedPongs = 0; });
     const heartbeat = setInterval(() => {
       if (ws.readyState !== ws.OPEN) return;
-      if (!isAlive) {
-        console.log('[WS] No pong within heartbeat interval — terminating dead socket');
+      if (missedPongs >= MAX_MISSED_PONGS) {
+        console.log('[WS] No pong within heartbeat window — terminating dead socket');
         ws.terminate();
         return;
       }
-      isAlive = false;
+      missedPongs += 1;
       try {
         ws.ping();
         // Browsers answer protocol pings invisibly to JS, so long silent model

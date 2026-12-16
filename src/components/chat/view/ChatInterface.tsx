@@ -33,7 +33,7 @@ import {
 } from '../../relay';
 import { attentionStore, useAttentionItem } from '../../attention/useAttention';
 import { isSeenable } from '../../attention/utils/attentionModel';
-import { createStreamBuffers } from '../utils/streamBuffers';
+import { createStreamBuffers, shouldSkipDuplicateSubscribe, type SubscribeDedupeEntry } from '../utils/streamBuffers';
 import { isBetweenTurns } from '../utils/runPhase';
 import { chatPointerOwner, isEscapeForInstance, whenPageVisible } from '../utils/chatInstance';
 import { lastModelActivityAt, latestTimestamp, promptCacheApplies } from '../../../utils/promptCache';
@@ -114,6 +114,7 @@ function ChatInterface({
   // server replays only the events this client actually missed.
   const lastSeqRef = useRef(new Map<string, number>());
   const lastRunIdRef = useRef(new Map<string, string>());
+  const lastSubscribeRef = useRef(new Map<string, SubscribeDedupeEntry>());
 
   const resetStreamingState = useCallback((sessionId?: string | null) => {
     streamBuffers.reset(sessionId);
@@ -216,6 +217,7 @@ function ChatInterface({
     statusCheckSentAtRef,
     lastSeqRef,
     lastRunIdRef,
+    lastSubscribeRef,
     sessionStore,
   });
 
@@ -288,13 +290,16 @@ function ChatInterface({
   const resubscribeActiveSession = useCallback(() => {
     const id = selectedSession?.id || currentSessionId;
     if (!id) return;
+    const seq = lastSeqRef.current.get(id) ?? 0;
+    const runId = lastRunIdRef.current.get(id) ?? null;
+    shouldSkipDuplicateSubscribe(lastSubscribeRef.current, id, seq, runId, { force: true });
     statusCheckSentAtRef.current.set(id, Date.now());
     sendMessage({
       type: 'chat.subscribe',
       sessions: [{
         sessionId: id,
-        lastSeq: lastSeqRef.current.get(id) ?? 0,
-        runId: lastRunIdRef.current.get(id) ?? null,
+        lastSeq: seq,
+        runId,
       }],
     });
   }, [selectedSession?.id, currentSessionId, sendMessage]);
@@ -441,13 +446,16 @@ function ChatInterface({
     if (!isProcessing) {
       await sessionStore.refreshFromServer(selectedSession.id);
     }
+    const seq = lastSeqRef.current.get(selectedSession.id) ?? 0;
+    const runId = lastRunIdRef.current.get(selectedSession.id) ?? null;
+    shouldSkipDuplicateSubscribe(lastSubscribeRef.current, selectedSession.id, seq, runId, { force: true });
     statusCheckSentAtRef.current.set(selectedSession.id, Date.now());
     sendMessage({
       type: 'chat.subscribe',
       sessions: [{
         sessionId: selectedSession.id,
-        lastSeq: lastSeqRef.current.get(selectedSession.id) ?? 0,
-        runId: lastRunIdRef.current.get(selectedSession.id) ?? null,
+        lastSeq: seq,
+        runId,
       }],
     });
   }, [selectedProject, selectedSession, sendMessage, sessionStore, isProcessing]);
