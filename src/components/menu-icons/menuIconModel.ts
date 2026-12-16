@@ -14,7 +14,6 @@ export type MenuIconKey =
   | 'pipelines'
   | 'governance'
   | 'server'
-  | 'farm'
   | 'duet'
   | 'agents'
   | 'queue'
@@ -30,7 +29,6 @@ const TILES: Record<MenuIconKey, keyof typeof LAUNCHER_GRADIENTS> = {
   pipelines: 'purple',
   governance: 'green',
   server: 'graphite',
-  farm: 'emerald',
   duet: 'pink',
   agents: 'cyan',
   queue: 'teal',
@@ -48,7 +46,6 @@ export const MENU_ICON_KEYS: readonly MenuIconKey[] = [
   'pipelines',
   'governance',
   'server',
-  'farm',
   'duet',
   'agents',
   'queue',
