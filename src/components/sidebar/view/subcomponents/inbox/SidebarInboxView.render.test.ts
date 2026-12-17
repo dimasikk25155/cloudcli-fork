@@ -140,10 +140,13 @@ test('десктоп: рисует две колонки с разделител
   assert.match(html, /data-inbox-sessions-pane/);
   assert.match(html, /data-inbox-status-bar/);
   assert.match(html, /data-neon-glyph=/);
+  assert.match(html, /h-7 w-7/);
+  assert.doesNotMatch(html, /Ждут везде/);
+  assert.doesNotMatch(html, /data-inbox-project-badge/);
 
-  // По умолчанию активна папка «Недавние» и компактный блок кнопок (Недавние + Ждут / Все / Архив).
+  // По умолчанию активна папка «Недавние» и нижние кнопки «Все» и «Архив» (без «Ждут»).
   const folders = [...html.matchAll(/data-inbox-folder="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(folders, ['recent', 'waiting', 'all', 'archived']);
+  assert.deepEqual(folders, ['recent', 'all', 'archived']);
   assert.match(html, /НЕДАВНИЕ/);
 
   assert.match(html, /data-inbox-project="p1"/);

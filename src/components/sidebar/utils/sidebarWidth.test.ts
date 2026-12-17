@@ -109,7 +109,8 @@ test('clampSidebarInboxWidth и клавиатура для двухколоно
   assert.equal(clampSidebarInboxWidth(700, 1000), 520);
 
   assert.equal(sidebarInboxWidthForKey('ArrowRight', 500, false), 516);
-  assert.equal(sidebarInboxWidthForKey('ArrowLeft', 500, true), 436);
+  assert.equal(sidebarInboxWidthForKey('ArrowLeft', 540, true), 476);
+  assert.equal(sidebarInboxWidthForKey('ArrowLeft', 500, true), SIDEBAR_INBOX_MIN_WIDTH);
   assert.equal(sidebarInboxWidthForKey('Home', 600, false), SIDEBAR_INBOX_MIN_WIDTH);
   assert.equal(sidebarInboxWidthForKey('End', 500, false, 1100), 620);
   assert.equal(sidebarInboxWidthForKey('Enter', 600, false), SIDEBAR_INBOX_DEFAULT_WIDTH);
@@ -136,10 +137,10 @@ test('clampInboxRailWidth и клавиатура для внутренней к
   assert.equal(inboxRailMaxWidthFor(460), 240);
   assert.equal(clampInboxRailWidth(300, 460), 240);
 
-  assert.equal(inboxRailWidthForKey('ArrowRight', 216, false), 232);
-  assert.equal(inboxRailWidthForKey('ArrowLeft', 216, true), SIDEBAR_INBOX_RAIL_MIN_WIDTH);
+  assert.equal(inboxRailWidthForKey('ArrowRight', 260, false), 276);
+  assert.equal(inboxRailWidthForKey('ArrowLeft', 240, true), SIDEBAR_INBOX_RAIL_MIN_WIDTH);
   assert.equal(inboxRailWidthForKey('Home', 250, false), SIDEBAR_INBOX_RAIL_MIN_WIDTH);
-  assert.equal(inboxRailWidthForKey('End', 200, false, 480), 260);
+  assert.equal(inboxRailWidthForKey('End', 200, false, 500), 280);
   assert.equal(inboxRailWidthForKey('Enter', 300, false), SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH);
   assert.equal(inboxRailWidthForKey('z', 200, false), null);
 });
@@ -147,9 +148,9 @@ test('clampInboxRailWidth и клавиатура для внутренней к
 test('read/writeInboxRailWidth хранит ширину рейла проектов отдельно', () => {
   withStorage((store) => {
     assert.equal(readInboxRailWidth(), SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH);
-    writeInboxRailWidth(264);
-    assert.equal(store.get(SIDEBAR_INBOX_RAIL_STORAGE_KEY), '264');
-    assert.equal(readInboxRailWidth(), 264);
+    writeInboxRailWidth(284);
+    assert.equal(store.get(SIDEBAR_INBOX_RAIL_STORAGE_KEY), '284');
+    assert.equal(readInboxRailWidth(), 284);
     writeInboxRailWidth(SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH);
     assert.equal(store.has(SIDEBAR_INBOX_RAIL_STORAGE_KEY), false);
     assert.equal(readInboxRailWidth(), SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH);

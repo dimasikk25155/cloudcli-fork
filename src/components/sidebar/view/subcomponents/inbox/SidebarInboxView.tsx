@@ -10,8 +10,11 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
+  Archive,
   ArrowUpDown,
+  ChevronDown,
   ChevronLeft,
+  ChevronRight,
   Clock,
   Columns2,
   Filter,
@@ -56,7 +59,6 @@ import type {
   SidebarSearchMode,
 } from '../../../types/types';
 import {
-  computeGlobalAttentionCount,
   computeProjectInboxStats,
   filterInboxSessions,
   formatInboxTimestamp,
@@ -79,11 +81,10 @@ import RecentChatsList from '../RecentChatsList';
 import SessionSortToggle from '../SessionSortToggle';
 import SidebarInboxSessionRow from './SidebarInboxSessionRow';
 
-const ALL_WAITING_PROJECT_ID = '__all_waiting__';
 const ARCHIVE_UNDO_MS = 6_000;
 
 const PROVIDER_FILTER_ORDER: InboxProviderFilter[] = ['all', 'claude', 'grok', 'opencode', 'codex'];
-const INBOX_FOLDERS: InboxFolder[] = ['recent', 'waiting', 'all', 'archived'];
+const INBOX_FOLDERS: InboxFolder[] = ['recent', 'all', 'archived'];
 
 const FOLDER_META: Record<InboxFolder, { label: string; uppercase: string }> = {
   recent: { label: 'Недавние', uppercase: 'НЕДАВНИЕ' },
@@ -201,7 +202,7 @@ export default function SidebarInboxView({
 }: SidebarInboxViewProps) {
   const autoHide = useSidebarAutoHideControl();
   const attentionOn = useModEnabled('modAttention');
-  const { items: attentionItems, byId: attentionBySessionId } = useAttention();
+  const { byId: attentionBySessionId } = useAttention();
   const { tree: groupsTree } = useSidebarGroups();
   const { fontScale } = useSidebarFontScale();
 
@@ -209,6 +210,7 @@ export default function SidebarInboxView({
     () => selectedProject?.projectId ?? filteredProjects[0]?.projectId ?? projects[0]?.projectId ?? '',
   );
   const [activeFolder, setActiveFolder] = useState<InboxFolder>('recent');
+  const [subMenuOpen, setSubMenuOpen] = useState(true);
   const [providerFilter, setProviderFilter] = useState<InboxProviderFilter>('all');
   const [sessionQuery, setSessionQuery] = useState('');
   const [showSessionSearch, setShowSessionSearch] = useState(false);
@@ -239,15 +241,12 @@ export default function SidebarInboxView({
   }, []);
 
   useEffect(() => {
-    if (selectedProject?.projectId && browsingProjectId !== ALL_WAITING_PROJECT_ID) {
+    if (selectedProject?.projectId) {
       setBrowsingProjectId(selectedProject.projectId);
     }
   }, [selectedProject?.projectId]);
 
   useEffect(() => {
-    if (browsingProjectId === ALL_WAITING_PROJECT_ID) {
-      return;
-    }
     const stillExists = projects.some((project) => project.projectId === browsingProjectId);
     if (!stillExists) {
       const fallback = selectedProject?.projectId ?? filteredProjects[0]?.projectId ?? projects[0]?.projectId ?? '';
@@ -320,7 +319,6 @@ export default function SidebarInboxView({
   };
 
   const isRecentTab = searchMode === 'recent';
-  const isAllWaitingMode = browsingProjectId === ALL_WAITING_PROJECT_ID;
   const activeProject = useMemo(
     () => projects.find((project) => project.projectId === browsingProjectId)
       ?? selectedProject
@@ -335,11 +333,6 @@ export default function SidebarInboxView({
       ? sortInboxProjects(filteredProjects, (id) => Boolean(isProjectStarred(id)))
       : filteredProjects),
     [filteredProjects, isProjectStarred],
-  );
-
-  const globalAttentionCount = useMemo(
-    () => computeGlobalAttentionCount(attentionItems, attentionOn),
-    [attentionItems, attentionOn],
   );
 
   const projectStatsMap = useMemo(() => {
@@ -360,28 +353,6 @@ export default function SidebarInboxView({
   );
 
   const visibleSessionEntries = useMemo(() => {
-    if (isAllWaitingMode) {
-      const combined: Array<{ project: Project; session: SessionWithProvider }> = [];
-      for (const project of projects) {
-        const filtered = filterInboxSessions(getProjectSessions(project), {
-          folder: 'waiting',
-          providerFilter,
-          sessionQuery,
-          sessionSortOrder,
-          pinnedIds: groupsTree.pins,
-          attentionBySessionId,
-          activeSessions,
-          attentionOn,
-          keepIds,
-          closedIds,
-        });
-        for (const session of filtered) {
-          combined.push({ project, session });
-        }
-      }
-      return combined;
-    }
-
     if (!activeProject || activeFolder === 'archived') {
       return [];
     }
@@ -407,9 +378,7 @@ export default function SidebarInboxView({
     closedIds,
     getProjectSessions,
     groupsTree.pins,
-    isAllWaitingMode,
     keepIds,
-    projects,
     providerFilter,
     sessionQuery,
     sessionSortOrder,
@@ -434,13 +403,9 @@ export default function SidebarInboxView({
     });
   }, [activeProject, archivedSessions, providerFilter, sessionQuery]);
 
-  const activeStats = activeProject ? projectStatsMap.get(activeProject.projectId) : undefined;
-  const activeUnreadCount = activeStats
-    ? activeStats.waitingCount + activeStats.failedCount + activeStats.unreadDoneCount
-    : 0;
-
   const selectFolder = (folder: InboxFolder) => {
     setActiveFolder(folder);
+    setSubMenuOpen(true);
     const desiredMode: SidebarSearchMode = folder === 'archived' ? 'archived' : 'projects';
     if (searchMode !== desiredMode) {
       onSearchModeChange(desiredMode);
@@ -448,21 +413,18 @@ export default function SidebarInboxView({
   };
 
   const handleSelectProject = (project: Project) => {
-    setBrowsingProjectId(project.projectId);
-    if (browsingProjectId !== project.projectId) {
-      setActiveFolder('recent');
+    if (browsingProjectId === project.projectId && !isRecentTab && !isMobile) {
+      setSubMenuOpen((prev) => !prev);
+    } else {
+      setBrowsingProjectId(project.projectId);
+      if (browsingProjectId !== project.projectId) {
+        setActiveFolder('recent');
+      }
+      setSubMenuOpen(true);
     }
     if (searchMode === 'recent' || searchMode === 'archived') {
       onSearchModeChange('projects');
     }
-    if (isMobile) {
-      setMobileStep('sessions');
-    }
-  };
-
-  const handleSelectAllWaiting = () => {
-    setBrowsingProjectId(ALL_WAITING_PROJECT_ID);
-    selectFolder('waiting');
     if (isMobile) {
       setMobileStep('sessions');
     }
@@ -577,17 +539,13 @@ export default function SidebarInboxView({
 
   const columnTitle = isRecentTab
     ? 'ВСЕ СЕССИИ'
-    : isAllWaitingMode
-      ? 'ЖДУТ ОТВЕТА'
-      : FOLDER_META[activeFolder].uppercase;
+    : FOLDER_META[activeFolder].uppercase;
 
   const sessionCountLabel = isRecentTab
     ? `${filteredRecentRows.length} чатов`
     : activeFolder === 'archived'
       ? `${projectArchivedSessions.length} в архиве`
-      : `${visibleSessionEntries.length} ${visibleSessionEntries.length === 1 ? 'чат' : 'чатов'}${
-          activeUnreadCount > 0 && !isAllWaitingMode ? ` · ${activeUnreadCount} ждут` : ''
-        }`;
+      : `${visibleSessionEntries.length} ${visibleSessionEntries.length === 1 ? 'чат' : 'чатов'}`;
 
   const statusBarCountLabel = isRecentTab
     ? `${filteredRecentRows.length} чатов`
@@ -596,8 +554,7 @@ export default function SidebarInboxView({
       : `${visibleSessionEntries.length} чатов`;
 
   const hasMoreForActiveProject = Boolean(
-    !isAllWaitingMode
-    && !isRecentTab
+    !isRecentTab
     && (activeFolder === 'all' || activeFolder === 'recent')
     && activeProject?.sessionMeta?.hasMore,
   );
@@ -648,7 +605,7 @@ export default function SidebarInboxView({
             placeholder="Поиск проектов..."
             value={searchFilter}
             onChange={(event) => onSearchFilterChange(event.target.value)}
-            className="h-8 w-full rounded-md border border-border/70 bg-input pl-8 pr-6 text-[0.88em] text-foreground placeholder:text-muted-foreground/50 focus:border-ring focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+            className="h-9 w-full rounded-md border border-border/70 bg-input pl-8 pr-6 text-[0.92em] text-foreground placeholder:text-muted-foreground/50 focus:border-ring focus:outline-none [&::-webkit-search-cancel-button]:hidden"
           />
           {searchFilter && (
             <button
@@ -663,31 +620,11 @@ export default function SidebarInboxView({
         </div>
       </div>
 
-      <div className="flex-1 space-y-0.5 overflow-y-auto px-1.5 pb-2">
-        {globalAttentionCount > 0 && (
-          <button
-            type="button"
-            onClick={handleSelectAllWaiting}
-            className={cn(
-              'mb-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[0.92em] transition-colors',
-              isAllWaitingMode
-                ? 'border border-primary/40 bg-accent font-medium text-foreground'
-                : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-            )}
-            style={isAllWaitingMode ? { backgroundColor: 'var(--inbox-active-pill, hsl(var(--accent)))' } : undefined}
-          >
-            <span className="h-2 w-2 flex-shrink-0 rounded-full bg-primary" />
-            <span className="min-w-0 flex-1 truncate">Ждут везде</span>
-            <span className="rounded-full bg-primary px-1.5 py-0.5 text-[0.78em] font-semibold leading-none tabular-nums text-primary-foreground">
-              {globalAttentionCount}
-            </span>
-          </button>
-        )}
-
+      <div className="flex-1 space-y-1 overflow-y-auto px-2 pb-2">
         {isLoading && orderedProjects.length === 0 ? (
           <div className="space-y-1.5 px-1 py-2">
             {Array.from({ length: 4 }).map((_, index) => (
-              <div key={index} className="h-8 animate-pulse rounded bg-muted/60" />
+              <div key={index} className="h-10 animate-pulse rounded bg-muted/60" />
             ))}
           </div>
         ) : orderedProjects.length === 0 ? (
@@ -696,29 +633,30 @@ export default function SidebarInboxView({
           </div>
         ) : (
           orderedProjects.map((project) => {
-            const isCurrent = !isAllWaitingMode && activeProject?.projectId === project.projectId;
+            const isCurrent = activeProject?.projectId === project.projectId;
             const stats = projectStatsMap.get(project.projectId);
-            const badge = stats?.badgeCount ?? 0;
             const starred = Boolean(isProjectStarred?.(project.projectId));
 
             return (
-              <div key={project.projectId} className="space-y-0.5">
+              <div key={project.projectId} className="space-y-1">
                 <div
                   className={cn(
-                    'group/proj flex w-full items-center gap-1 rounded-md pl-1.5 pr-1.5 transition-colors',
+                    'group/proj flex w-full items-center gap-1 rounded-md p-2 transition-colors',
                     isCurrent
-                      ? 'bg-accent/55 font-medium text-foreground'
-                      : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
+                      ? 'bg-accent text-accent-foreground'
+                      : starred
+                        ? 'bg-warning/5 text-foreground hover:bg-warning/10'
+                        : 'text-foreground hover:bg-accent/50',
                   )}
                 >
                   <button
                     type="button"
                     data-inbox-project={project.projectId}
                     onClick={() => handleSelectProject(project)}
-                    className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-[0.94em]"
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-[1em] font-normal"
                   >
                     <span className="relative flex-shrink-0">
-                      <ProjectIcon project={project} size="sm" className={mobileView ? 'h-6 w-6' : 'h-5 w-5'} />
+                      <ProjectIcon project={project} size="sm" starred={starred} />
                       {stats && stats.runningCount > 0 && (
                         <span
                           aria-hidden
@@ -729,51 +667,57 @@ export default function SidebarInboxView({
                     <span className="min-w-0 flex-1 truncate">{project.displayName}</span>
                   </button>
 
-                  {onToggleStarProject && (
+                  <div className="flex flex-shrink-0 items-center gap-1">
+                    {onToggleStarProject && (
+                      <button
+                        type="button"
+                        data-inbox-project-star={project.projectId}
+                        aria-pressed={starred}
+                        aria-label={starred ? 'Убрать проект из избранного' : 'В избранное'}
+                        title={starred ? 'Убрать из избранного' : 'В избранное'}
+                        onClick={(event) => handleStarProjectClick(event, project.projectId)}
+                        className={cn(
+                          'flex h-6 w-6 flex-shrink-0 items-center justify-center rounded transition-opacity',
+                          starred
+                            ? 'opacity-100'
+                            : 'opacity-40 group-hover/proj:opacity-100 focus:opacity-100',
+                        )}
+                      >
+                        <Star
+                          className={cn('h-3 w-3', starred ? 'fill-current text-warning' : 'text-muted-foreground')}
+                          aria-hidden
+                        />
+                      </button>
+                    )}
+
                     <button
                       type="button"
-                      data-inbox-project-star={project.projectId}
-                      aria-pressed={starred}
-                      aria-label={starred ? 'Убрать проект из избранного' : 'В избранное'}
-                      title={starred ? 'Убрать из избранного' : 'В избранное'}
-                      onClick={(event) => handleStarProjectClick(event, project.projectId)}
-                      className={cn(
-                        'flex h-5 w-5 flex-shrink-0 items-center justify-center rounded transition-opacity hover:text-warning',
-                        starred
-                          ? 'text-warning opacity-100'
-                          : 'text-muted-foreground/60 opacity-0 group-hover/proj:opacity-100 focus:opacity-100',
+                      tabIndex={-1}
+                      aria-hidden
+                      onClick={() => handleSelectProject(project)}
+                      className="flex h-6 w-5 flex-shrink-0 items-center justify-center text-muted-foreground transition-colors group-hover/proj:text-foreground"
+                    >
+                      {isCurrent && subMenuOpen && !mobileView ? (
+                        <ChevronDown className="h-4 w-4" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4" />
                       )}
-                    >
-                      <Star className={cn('h-3 w-3', starred && 'fill-current')} aria-hidden />
                     </button>
-                  )}
-
-                  {badge > 0 ? (
-                    <span
-                      data-inbox-project-badge={project.projectId}
-                      className="flex-shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[0.78em] font-semibold leading-none tabular-nums text-primary-foreground"
-                    >
-                      {badge}
-                    </span>
-                  ) : stats && stats.totalSessions > 0 ? (
-                    <span className="flex-shrink-0 text-[0.78em] tabular-nums text-muted-foreground/60">
-                      {stats.totalSessions}
-                    </span>
-                  ) : null}
+                  </div>
                 </div>
 
-                {/* Compact sub-menu under active desktop project: Недавние + 3 small buttons (Ждут / Все / Архив). */}
-                {isCurrent && !mobileView && (
-                  <div className="space-y-1 pb-1.5 pl-3 pr-1 pt-0.5">
+                {/* Dropdown sub-menu under active desktop project: Недавние + [Все | Архив]. */}
+                {isCurrent && subMenuOpen && !mobileView && (
+                  <div className="space-y-1.5 pb-1.5 pl-3 pr-1 pt-1">
                     <button
                       type="button"
                       data-inbox-folder="recent"
                       onClick={() => selectFolder('recent')}
                       className={cn(
-                        'flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[0.82em] transition-colors',
+                        'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[0.9em] transition-colors',
                         !isRecentTab && activeFolder === 'recent'
                           ? 'border border-primary/40 font-medium text-foreground'
-                          : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
+                          : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
                       )}
                       style={
                         !isRecentTab && activeFolder === 'recent'
@@ -781,47 +725,21 @@ export default function SidebarInboxView({
                           : undefined
                       }
                     >
-                      <Clock className="h-3 w-3 flex-shrink-0 text-primary" />
+                      <Clock className="h-3.5 w-3.5 flex-shrink-0 text-primary" />
                       <span className="min-w-0 flex-1 truncate">Недавние</span>
                     </button>
 
-                    <div className={cn('grid gap-1', attentionOn ? 'grid-cols-3' : 'grid-cols-2')}>
-                      {attentionOn && (
-                        <button
-                          type="button"
-                          data-inbox-folder="waiting"
-                          title="Ждут тебя"
-                          onClick={() => selectFolder('waiting')}
-                          className={cn(
-                            'flex min-w-0 items-center justify-center gap-1 rounded border px-1.5 py-1 text-[0.76em] leading-none transition-colors',
-                            !isRecentTab && activeFolder === 'waiting'
-                              ? 'border-primary/40 font-medium text-foreground'
-                              : 'border-border/60 bg-muted/25 text-muted-foreground hover:bg-accent/40 hover:text-foreground',
-                          )}
-                          style={
-                            !isRecentTab && activeFolder === 'waiting'
-                              ? { backgroundColor: 'var(--inbox-active-pill, hsl(var(--accent)))' }
-                              : undefined
-                          }
-                        >
-                          <span className="truncate">Ждут</span>
-                          {activeUnreadCount > 0 && (
-                            <span className="rounded-full bg-primary px-1 py-0.5 text-[0.85em] font-semibold leading-none tabular-nums text-primary-foreground">
-                              {activeUnreadCount}
-                            </span>
-                          )}
-                        </button>
-                      )}
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
                         data-inbox-folder="all"
                         title={stats && stats.totalSessions > 0 ? `Все сессии (${stats.totalSessions})` : 'Все сессии'}
                         onClick={() => selectFolder('all')}
                         className={cn(
-                          'flex min-w-0 items-center justify-center gap-1 rounded border px-1.5 py-1 text-[0.76em] leading-none transition-colors',
+                          'flex min-w-0 items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-[0.84em] leading-none transition-colors',
                           !isRecentTab && activeFolder === 'all'
                             ? 'border-primary/40 font-medium text-foreground'
-                            : 'border-border/60 bg-muted/25 text-muted-foreground hover:bg-accent/40 hover:text-foreground',
+                            : 'border-border/60 bg-muted/25 text-muted-foreground hover:bg-accent/50 hover:text-foreground',
                         )}
                         style={
                           !isRecentTab && activeFolder === 'all'
@@ -829,6 +747,7 @@ export default function SidebarInboxView({
                             : undefined
                         }
                       >
+                        <Inbox className="h-3.5 w-3.5 flex-shrink-0" />
                         <span className="truncate">Все</span>
                       </button>
                       <button
@@ -837,10 +756,10 @@ export default function SidebarInboxView({
                         title="Архив"
                         onClick={() => selectFolder('archived')}
                         className={cn(
-                          'flex min-w-0 items-center justify-center gap-1 rounded border px-1.5 py-1 text-[0.76em] leading-none transition-colors',
+                          'flex min-w-0 items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-[0.84em] leading-none transition-colors',
                           !isRecentTab && activeFolder === 'archived'
                             ? 'border-primary/40 font-medium text-foreground'
-                            : 'border-border/60 bg-muted/25 text-muted-foreground hover:bg-accent/40 hover:text-foreground',
+                            : 'border-border/60 bg-muted/25 text-muted-foreground hover:bg-accent/50 hover:text-foreground',
                         )}
                         style={
                           !isRecentTab && activeFolder === 'archived'
@@ -848,6 +767,7 @@ export default function SidebarInboxView({
                             : undefined
                         }
                       >
+                        <Archive className="h-3.5 w-3.5 flex-shrink-0" />
                         <span className="truncate">Архив</span>
                       </button>
                     </div>
@@ -873,7 +793,7 @@ export default function SidebarInboxView({
           >
             <ChevronLeft className="h-4 w-4 flex-shrink-0" />
             <span className="truncate">
-              Проекты · {isAllWaitingMode ? 'Ждут везде' : activeProject?.displayName ?? ''}
+              Проекты · {activeProject?.displayName ?? ''}
             </span>
           </button>
           {activeProject && (
@@ -932,9 +852,9 @@ export default function SidebarInboxView({
       </div>
 
       {/* Sub-filter pills on mobile */}
-      {mobileView && !isRecentTab && !isAllWaitingMode && (
+      {mobileView && !isRecentTab && (
         <div className="flex items-center gap-1 overflow-x-auto border-b border-border/60 px-2.5 py-1.5">
-          {INBOX_FOLDERS.filter((folder) => folder !== 'waiting' || attentionOn).map((folder) => (
+          {INBOX_FOLDERS.map((folder) => (
             <button
               key={folder}
               type="button"
@@ -968,7 +888,7 @@ export default function SidebarInboxView({
               placeholder="Поиск по сессиям..."
               value={sessionQuery}
               onChange={(event) => setSessionQuery(event.target.value)}
-              className="h-8 w-full rounded-md border border-border/70 bg-input pl-8 pr-6 text-[0.88em] text-foreground placeholder:text-muted-foreground/50 focus:border-ring focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+              className="h-9 w-full rounded-md border border-border/70 bg-input pl-8 pr-6 text-[0.92em] text-foreground placeholder:text-muted-foreground/50 focus:border-ring focus:outline-none [&::-webkit-search-cancel-button]:hidden"
             />
             <button
               type="button"
@@ -1087,9 +1007,7 @@ export default function SidebarInboxView({
             <p className="text-[0.9em] text-muted-foreground">
               {sessionQuery || providerFilter !== 'all'
                 ? 'По фильтру ничего не нашлось'
-                : activeFolder === 'waiting'
-                  ? 'Нет чатов, ждущих ответа'
-                  : 'Сессий пока нет'}
+                : 'Сессий пока нет'}
             </p>
             {activeProject && (activeFolder === 'recent' || activeFolder === 'all') && !sessionQuery && providerFilter === 'all' && (
               <button
@@ -1114,7 +1032,7 @@ export default function SidebarInboxView({
                 attention={attentionBySessionId.get(String(session.id))}
                 attentionOn={attentionOn}
                 currentTime={currentTime}
-                showProjectName={isAllWaitingMode}
+                showProjectName={false}
                 editingSession={editingSession}
                 editingSessionName={editingSessionName}
                 onEditingSessionNameChange={onEditingSessionNameChange}
@@ -1177,7 +1095,7 @@ export default function SidebarInboxView({
             </span>
             {activeProject && (
               <span className="min-w-0 truncate text-[0.88em] text-muted-foreground">
-                · {isAllWaitingMode ? 'Ждут везде' : activeProject.displayName}
+                · {activeProject.displayName}
               </span>
             )}
           </button>
@@ -1373,12 +1291,6 @@ export default function SidebarInboxView({
         )}
         <span aria-hidden>·</span>
         <span>{statusBarCountLabel}</span>
-        {globalAttentionCount > 0 && (
-          <>
-            <span aria-hidden>·</span>
-            <span className="text-primary">{globalAttentionCount} ждут</span>
-          </>
-        )}
       </div>
     </div>
   );

@@ -13,15 +13,15 @@ export const SIDEBAR_DEFAULT_WIDTH = 288;
 export const SIDEBAR_MIN_WIDTH = 220;
 export const SIDEBAR_MAX_WIDTH = 560;
 
-/** Ширина двухколоночного режима («Проекты → Сессии»): 216px рейл + 344px список. */
-export const SIDEBAR_INBOX_DEFAULT_WIDTH = 560;
-export const SIDEBAR_INBOX_MIN_WIDTH = 420;
-export const SIDEBAR_INBOX_MAX_WIDTH = 780;
+/** Ширина двухколоночного режима («Проекты → Сессии»): 260px рейл + 340px список. */
+export const SIDEBAR_INBOX_DEFAULT_WIDTH = 600;
+export const SIDEBAR_INBOX_MIN_WIDTH = 460;
+export const SIDEBAR_INBOX_MAX_WIDTH = 820;
 
-/** Ширина левой колонки проектов внутри двухколоночного режима. */
-export const SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH = 216;
-export const SIDEBAR_INBOX_RAIL_MIN_WIDTH = 156;
-export const SIDEBAR_INBOX_RAIL_MAX_WIDTH = 360;
+/** Ширина левой колонки проектов внутри двухколоночного режима (как в классике: 260px). */
+export const SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH = 260;
+export const SIDEBAR_INBOX_RAIL_MIN_WIDTH = 196;
+export const SIDEBAR_INBOX_RAIL_MAX_WIDTH = 380;
 export const SIDEBAR_INBOX_MIN_SESSIONS_WIDTH = 220;
 
 /** Сколько ширины окна оставить чату, как бы широко ни тянули панель. */
