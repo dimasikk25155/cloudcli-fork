@@ -6,16 +6,23 @@
 
 export const SIDEBAR_WIDTH_STORAGE_KEY = 'neo3-sidebar-width';
 export const SIDEBAR_INBOX_WIDTH_STORAGE_KEY = 'neo3-sidebar-inbox-width';
+export const SIDEBAR_INBOX_RAIL_STORAGE_KEY = 'neo3-sidebar-inbox-rail-width';
 
 /** Прежняя фиксированная ширина (`md:w-72`). */
 export const SIDEBAR_DEFAULT_WIDTH = 288;
 export const SIDEBAR_MIN_WIDTH = 220;
 export const SIDEBAR_MAX_WIDTH = 560;
 
-/** Ширина двухколоночного режима («Проекты → Сессии»): 200px рейл + 324px список. */
-export const SIDEBAR_INBOX_DEFAULT_WIDTH = 524;
+/** Ширина двухколоночного режима («Проекты → Сессии»): 216px рейл + 344px список. */
+export const SIDEBAR_INBOX_DEFAULT_WIDTH = 560;
 export const SIDEBAR_INBOX_MIN_WIDTH = 420;
-export const SIDEBAR_INBOX_MAX_WIDTH = 760;
+export const SIDEBAR_INBOX_MAX_WIDTH = 780;
+
+/** Ширина левой колонки проектов внутри двухколоночного режима. */
+export const SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH = 216;
+export const SIDEBAR_INBOX_RAIL_MIN_WIDTH = 156;
+export const SIDEBAR_INBOX_RAIL_MAX_WIDTH = 360;
+export const SIDEBAR_INBOX_MIN_SESSIONS_WIDTH = 220;
 
 /** Сколько ширины окна оставить чату, как бы широко ни тянули панель. */
 export const SIDEBAR_MIN_CHAT_WIDTH = 480;
@@ -45,22 +52,34 @@ export const INBOX_SIDEBAR_BOUNDS: SidebarWidthBounds = {
   maxWidth: SIDEBAR_INBOX_MAX_WIDTH,
 };
 
+export const INBOX_RAIL_BOUNDS: SidebarWidthBounds = {
+  storageKey: SIDEBAR_INBOX_RAIL_STORAGE_KEY,
+  defaultWidth: SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH,
+  minWidth: SIDEBAR_INBOX_RAIL_MIN_WIDTH,
+  maxWidth: SIDEBAR_INBOX_RAIL_MAX_WIDTH,
+};
+
 export const sidebarBoundsForMode = (inboxMode = false): SidebarWidthBounds =>
   inboxMode ? INBOX_SIDEBAR_BOUNDS : CLASSIC_SIDEBAR_BOUNDS;
 
-/** Верхняя граница с учётом окна: чату остаётся хотя бы SIDEBAR_MIN_CHAT_WIDTH. */
-export const maxWidthForBounds = (bounds: SidebarWidthBounds, viewportWidth?: number): number => {
+/** Верхняя граница с учётом окна: соседней области остаётся хотя бы reservedWidth. */
+export const maxWidthForBounds = (
+  bounds: SidebarWidthBounds,
+  viewportWidth?: number,
+  reservedWidth = SIDEBAR_MIN_CHAT_WIDTH,
+): number => {
   if (!viewportWidth || !Number.isFinite(viewportWidth)) return bounds.maxWidth;
-  return Math.max(bounds.minWidth, Math.min(bounds.maxWidth, viewportWidth - SIDEBAR_MIN_CHAT_WIDTH));
+  return Math.max(bounds.minWidth, Math.min(bounds.maxWidth, viewportWidth - reservedWidth));
 };
 
 export const clampWidthForBounds = (
   bounds: SidebarWidthBounds,
   width: number,
   viewportWidth?: number,
+  reservedWidth = SIDEBAR_MIN_CHAT_WIDTH,
 ): number => {
   if (!Number.isFinite(width)) return bounds.defaultWidth;
-  const max = maxWidthForBounds(bounds, viewportWidth);
+  const max = maxWidthForBounds(bounds, viewportWidth, reservedWidth);
   return Math.round(Math.min(max, Math.max(bounds.minWidth, width)));
 };
 
@@ -100,17 +119,18 @@ export const widthForKeyWithBounds = (
   width: number,
   shiftKey: boolean,
   viewportWidth?: number,
+  reservedWidth = SIDEBAR_MIN_CHAT_WIDTH,
 ): number | null => {
   const step = shiftKey ? SIDEBAR_KEY_STEP_LARGE : SIDEBAR_KEY_STEP;
   switch (key) {
     case 'ArrowLeft':
-      return clampWidthForBounds(bounds, width - step, viewportWidth);
+      return clampWidthForBounds(bounds, width - step, viewportWidth, reservedWidth);
     case 'ArrowRight':
-      return clampWidthForBounds(bounds, width + step, viewportWidth);
+      return clampWidthForBounds(bounds, width + step, viewportWidth, reservedWidth);
     case 'Home':
       return bounds.minWidth;
     case 'End':
-      return maxWidthForBounds(bounds, viewportWidth);
+      return maxWidthForBounds(bounds, viewportWidth, reservedWidth);
     case 'Enter':
       return bounds.defaultWidth;
     default:
@@ -159,3 +179,22 @@ export const sidebarInboxWidthForKey = (
   shiftKey: boolean,
   viewportWidth?: number,
 ): number | null => widthForKeyWithBounds(INBOX_SIDEBAR_BOUNDS, key, width, shiftKey, viewportWidth);
+
+export const inboxRailMaxWidthFor = (containerWidth?: number): number =>
+  maxWidthForBounds(INBOX_RAIL_BOUNDS, containerWidth, SIDEBAR_INBOX_MIN_SESSIONS_WIDTH);
+
+export const clampInboxRailWidth = (width: number, containerWidth?: number): number =>
+  clampWidthForBounds(INBOX_RAIL_BOUNDS, width, containerWidth, SIDEBAR_INBOX_MIN_SESSIONS_WIDTH);
+
+export const readInboxRailWidth = (): number => readWidthForBounds(INBOX_RAIL_BOUNDS);
+
+export const writeInboxRailWidth = (width: number): void =>
+  writeWidthForBounds(INBOX_RAIL_BOUNDS, width);
+
+export const inboxRailWidthForKey = (
+  key: string,
+  width: number,
+  shiftKey: boolean,
+  containerWidth?: number,
+): number | null =>
+  widthForKeyWithBounds(INBOX_RAIL_BOUNDS, key, width, shiftKey, containerWidth, SIDEBAR_INBOX_MIN_SESSIONS_WIDTH);

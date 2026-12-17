@@ -128,6 +128,7 @@ type SidebarContentProps = {
   attentionCount?: number;
   sidebarInboxLayout?: boolean;
   onToggleSidebarLayout?: () => void;
+  onQuickArchivedSession?: (sessionId: string) => void;
   projectListProps: SidebarProjectListProps;
   t: TFunction;
 };
@@ -168,6 +169,7 @@ export default function SidebarContent({
   attentionCount = 0,
   sidebarInboxLayout = false,
   onToggleSidebarLayout,
+  onQuickArchivedSession,
   projectListProps,
   t,
 }: SidebarContentProps) {
@@ -244,6 +246,9 @@ export default function SidebarContent({
           onGoHome={onGoHome}
           onOpenAttention={onOpenAttention}
           onToggleSidebarLayout={onToggleSidebarLayout}
+          isProjectStarred={projectListProps.isProjectStarred}
+          onToggleStarProject={projectListProps.onToggleStarProject}
+          onQuickArchivedSession={onQuickArchivedSession}
           t={t}
         />
       ) : (

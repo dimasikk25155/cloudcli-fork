@@ -1,6 +1,13 @@
-import { ArrowRightLeft, Columns2, Image as ImageIcon, Palette, Sparkles } from 'lucide-react';
+import { ArrowRightLeft, Columns2, Image as ImageIcon, Palette, Sparkles, Type } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUiPreferences } from '../../../hooks/useUiPreferences';
+import { useSidebarFontScale } from '../../sidebar/hooks/useSidebarFontScale';
+import {
+  SIDEBAR_FONT_SCALE_DEFAULT,
+  SIDEBAR_FONT_SCALE_MAX,
+  SIDEBAR_FONT_SCALE_MIN,
+  SIDEBAR_FONT_SCALE_STEP,
+} from '../../sidebar/utils/sidebarFontScale';
 
 import {
   useTheme,
@@ -63,6 +70,7 @@ export default function QuickSettingsContent({
     setLiveWallpaper,
   } = useTheme();
   const { preferences: uiPreferences, setPreference: setUiPreference } = useUiPreferences();
+  const { fontScale, setFontScale, resetFontScale } = useSidebarFontScale();
   // Селектор картинки показываем только там, где есть из чего выбирать.
   const backgroundVariants = shaderEnabled ? backgroundsForTheme(theme) : [];
   const liveWallpaperTheme = isVideoTheme(theme);
@@ -159,6 +167,38 @@ export default function QuickSettingsContent({
           checked={uiPreferences.sidebarInboxLayout}
           onCheckedChange={(checked) => setUiPreference('sidebarInboxLayout', checked)}
         />
+        <div className="space-y-2 rounded-lg border border-transparent bg-muted/60 p-3">
+          <div className="flex items-center justify-between gap-2 text-sm text-foreground">
+            <span className="flex items-center gap-2">
+              <Type className="h-4 w-4 text-muted-foreground" />
+              Размер текста сайдбара
+            </span>
+            <div className="flex items-center gap-2">
+              {fontScale !== SIDEBAR_FONT_SCALE_DEFAULT && (
+                <button
+                  type="button"
+                  onClick={resetFontScale}
+                  className="text-xs text-primary hover:underline"
+                >
+                  Сброс
+                </button>
+              )}
+              <span className="text-xs font-medium tabular-nums text-muted-foreground">
+                {fontScale}%
+              </span>
+            </div>
+          </div>
+          <input
+            type="range"
+            min={SIDEBAR_FONT_SCALE_MIN}
+            max={SIDEBAR_FONT_SCALE_MAX}
+            step={SIDEBAR_FONT_SCALE_STEP}
+            value={fontScale}
+            onChange={(event) => setFontScale(Number(event.target.value))}
+            aria-label="Размер текста сайдбара"
+            className="w-full cursor-pointer accent-primary"
+          />
+        </div>
       </QuickSettingsSection>
 
       <QuickSettingsSection title={t('quickSettings.sections.toolDisplay')}>

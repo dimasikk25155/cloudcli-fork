@@ -7,9 +7,9 @@ import type { SessionSortOrder, SessionWithProvider } from '../types/types';
 
 import { agentLabel } from './agentLabel';
 import { hideRelayedChats } from './sessionTree';
-import { getSessionTime, sortSessionsByPrompt, type SessionLinkLine } from './utils';
+import { getSessionDate, getSessionPromptTime, getSessionTime, sortSessionsByPrompt, type SessionLinkLine } from './utils';
 
-export type InboxFolder = 'all' | 'waiting' | 'running' | 'pinned' | 'archived';
+export type InboxFolder = 'recent' | 'waiting' | 'all' | 'archived';
 export type InboxProviderFilter = 'all' | LLMProvider;
 
 export type ProjectInboxStats = {
@@ -32,6 +32,7 @@ export type FilterInboxSessionsOptions = {
   activeSessions: SessionActivityMap;
   attentionOn: boolean;
   keepIds: ReadonlySet<string>;
+  closedIds?: ReadonlySet<string>;
 };
 
 const SHORT_MONTHS_RU = [
@@ -188,7 +189,37 @@ export function computeGlobalAttentionCount(
 }
 
 /**
+ * Sorts projects with starred ones first, keeping the underlying relative order.
+ */
+export function sortInboxProjects<P extends { projectId: string }>(
+  projects: readonly P[],
+  isStarred: (projectId: string) => boolean,
+): P[] {
+  const starred: P[] = [];
+  const rest: P[] = [];
+  for (const project of projects) {
+    if (isStarred(project.projectId)) {
+      starred.push(project);
+    } else {
+      rest.push(project);
+    }
+  }
+  return [...starred, ...rest];
+}
+
+function recentSessionActivityMs(session: SessionWithProvider): number {
+  const promptMs = getSessionPromptTime(session);
+  const activityMs = getSessionDate(session).getTime();
+  return Math.max(Number.isFinite(promptMs) ? promptMs : 0, Number.isFinite(activityMs) ? activityMs : 0);
+}
+
+/**
  * Filters and orders a project's sessions for the right inbox column.
+ *
+ * - `recent`: hides relayed/closed sessions, sorts newest activity first (starred chats stay on top).
+ * - `waiting`: only sessions needing attention (`waiting` / `failed` / `unreadDone`).
+ * - `all`: every non-archived session of the project (without dropping older chats).
+ * - `archived`: handled by archivedSessions list, returns `[]`.
  */
 export function filterInboxSessions(
   sessions: readonly SessionWithProvider[],
@@ -201,21 +232,31 @@ export function filterInboxSessions(
     sessionSortOrder,
     pinnedIds,
     attentionBySessionId,
-    activeSessions,
     attentionOn,
     keepIds,
+    closedIds,
   } = options;
 
   if (folder === 'archived') {
     return [];
   }
 
-  const pinnedSet = new Set(pinnedIds);
   const query = sessionQuery.trim().toLowerCase();
 
-  let list = hideRelayedChats([...sessions], keepIds);
+  let list = folder === 'all'
+    ? [...sessions]
+    : hideRelayedChats([...sessions], keepIds);
 
-  if (sessionSortOrder === 'prompt') {
+  if (closedIds && closedIds.size > 0) {
+    list = list.filter((session) => !closedIds.has(String(session.id)));
+  }
+
+  if (folder === 'recent') {
+    list = [...list].sort((a, b) => {
+      const diff = recentSessionActivityMs(b) - recentSessionActivityMs(a);
+      return diff !== 0 ? diff : String(a.id).localeCompare(String(b.id));
+    });
+  } else if (sessionSortOrder === 'prompt') {
     list = sortSessionsByPrompt(list);
   }
 
@@ -230,12 +271,6 @@ export function filterInboxSessions(
     }
 
     if (folder === 'waiting' && !isSessionNeedingAttention(attention, attentionOn)) {
-      return false;
-    }
-    if (folder === 'running' && !isSessionRunning(id, attention, activeSessions)) {
-      return false;
-    }
-    if (folder === 'pinned' && !pinnedSet.has(id)) {
       return false;
     }
 

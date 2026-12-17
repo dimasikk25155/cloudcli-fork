@@ -29,6 +29,7 @@ export type SidebarInboxSessionRowProps = {
   onCancelEditingSession: () => void;
   onSaveEditingSession: (projectId: string, sessionId: string, summary: string, provider: LLMProvider) => void;
   onDeleteSession: (session: SessionWithProvider, sessionName: string) => void;
+  onQuickArchive?: (session: SessionWithProvider, sessionName: string) => void;
   onSelectSession: (session: SessionWithProvider, project: Project) => void;
   t: TFunction;
 };
@@ -50,6 +51,7 @@ export default function SidebarInboxSessionRow({
   onCancelEditingSession,
   onSaveEditingSession,
   onDeleteSession,
+  onQuickArchive,
   onSelectSession,
   t,
 }: SidebarInboxSessionRowProps) {
@@ -143,7 +145,7 @@ export default function SidebarInboxSessionRow({
             event.preventDefault();
             onSelectSession(session, project);
           }}
-          className="block min-w-0 px-2.5 py-2.5 outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="block min-w-0 px-3 py-2.5 outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           {/* Line 1: Star + provider/model + project badge (optional) + timestamp */}
           <div className="flex min-w-0 items-center gap-1.5">
@@ -160,20 +162,20 @@ export default function SidebarInboxSessionRow({
                 }
               }}
               className={cn(
-                'flex h-4 w-4 flex-shrink-0 items-center justify-center rounded transition-colors hover:text-primary',
-                isPinned ? 'text-primary' : 'text-muted-foreground/60',
+                'flex h-4 w-4 flex-shrink-0 items-center justify-center rounded transition-colors hover:text-warning',
+                isPinned ? 'text-warning' : 'text-muted-foreground/60',
               )}
             >
-              <Star className={cn('h-3 w-3', isPinned && 'fill-current')} aria-hidden />
+              <Star className={cn('h-3.5 w-3.5', isPinned && 'fill-current')} aria-hidden />
             </span>
 
-            <span className="flex h-3.5 w-3.5 flex-shrink-0 items-center justify-center text-muted-foreground">
+            <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-muted-foreground">
               <SessionProviderLogo provider={session.__provider} className="h-3.5 w-3.5" />
             </span>
 
             <span
               className={cn(
-                'min-w-0 truncate text-[11px] leading-tight',
+                'min-w-0 truncate text-[0.82em] leading-tight',
                 isUnreadOrActive ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground',
               )}
             >
@@ -185,7 +187,7 @@ export default function SidebarInboxSessionRow({
             {timestamp && (
               <span
                 className={cn(
-                  'ml-auto flex-shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground transition-opacity',
+                  'ml-auto flex-shrink-0 font-mono text-[0.82em] tabular-nums text-muted-foreground transition-opacity',
                   !isEditing && 'group-hover:opacity-0',
                   isEditing && 'opacity-0',
                 )}
@@ -198,7 +200,7 @@ export default function SidebarInboxSessionRow({
           {/* Line 2: Unread/attention dot + session title (or inline rename input) */}
           <div className="mt-1 flex min-w-0 items-center gap-1.5 pl-0.5">
             {isProcessing ? (
-              <Loader2 className="h-3 w-3 flex-shrink-0 animate-spin text-primary" aria-label="Работает" />
+              <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-primary" aria-label="Работает" />
             ) : isFailed ? (
               <span className="h-2 w-2 flex-shrink-0 rounded-full bg-destructive" aria-label="Ошибка" />
             ) : (isWaiting || isUnreadDone) ? (
@@ -228,7 +230,7 @@ export default function SidebarInboxSessionRow({
                       onCancelEditingSession();
                     }
                   }}
-                  className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                  className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-0.5 text-[0.92em] text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                   autoFocus
                 />
                 <button
@@ -251,7 +253,7 @@ export default function SidebarInboxSessionRow({
             ) : (
               <span
                 className={cn(
-                  'min-w-0 flex-1 truncate text-[13px] leading-snug',
+                  'min-w-0 flex-1 truncate text-[1em] leading-snug',
                   isUnreadOrActive ? 'font-semibold text-foreground' : 'font-normal text-foreground/85',
                 )}
               >
@@ -262,7 +264,7 @@ export default function SidebarInboxSessionRow({
 
           {/* Line 3: Concise 1-line preview */}
           {previewText && (
-            <p className="mt-0.5 truncate pl-4 text-xs leading-snug text-muted-foreground">
+            <p className="mt-0.5 truncate pl-4 text-[0.88em] leading-snug text-muted-foreground">
               {previewText}
             </p>
           )}
@@ -289,9 +291,14 @@ export default function SidebarInboxSessionRow({
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              onDeleteSession(session, sessionView.sessionName);
+              if (onQuickArchive) {
+                onQuickArchive(session, sessionView.sessionName);
+              } else {
+                onDeleteSession(session, sessionView.sessionName);
+              }
             }}
-            title={t('tooltips.closeSession', 'Архивировать или удалить')}
+            aria-label={onQuickArchive ? 'Архивировать чат' : t('tooltips.closeSession', 'Архивировать или удалить')}
+            title={onQuickArchive ? 'В архив' : t('tooltips.closeSession', 'Архивировать или удалить')}
             className="flex h-6 w-6 items-center justify-center rounded bg-card text-muted-foreground shadow-sm ring-1 ring-border hover:text-destructive"
           >
             <X className="h-3 w-3" />

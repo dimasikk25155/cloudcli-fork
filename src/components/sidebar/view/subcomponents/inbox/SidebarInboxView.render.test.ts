@@ -131,12 +131,19 @@ const renderInbox = (over: Record<string, unknown> = {}) =>
     } as never),
   );
 
-test('десктоп: рисует две колонки (Проекты и Сессии), статус-бар и 3-строчные карточки', () => {
+test('десктоп: рисует две колонки с разделителем, статус-бар и 3-строчные карточки в папке Недавние', () => {
   const html = renderInbox();
   assert.match(html, /data-sidebar-inbox-view/);
+  assert.match(html, /style="font-size:14px"/);
   assert.match(html, /data-inbox-projects-rail/);
+  assert.match(html, /data-inbox-rail-resize-handle/);
   assert.match(html, /data-inbox-sessions-pane/);
   assert.match(html, /data-inbox-status-bar/);
+
+  // По умолчанию активна папка «Недавние» и ровно 4 под-папки проекта без «Избранное» и «Настройки».
+  const folders = [...html.matchAll(/data-inbox-folder="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(folders, ['recent', 'waiting', 'all', 'archived']);
+  assert.match(html, /НЕДАВНИЕ/);
 
   assert.match(html, /data-inbox-project="p1"/);
   assert.match(html, /data-inbox-project="p2"/);
@@ -147,6 +154,16 @@ test('десктоп: рисует две колонки (Проекты и Се
   assert.match(html, /агент: Штаб/);
   assert.match(html, /aria-current="true"/);
   assert.match(html, /Работает: 1/);
+});
+
+test('избранные проекты поднимаются наверх и помечаются звёздочкой', () => {
+  const html = renderInbox({
+    isProjectStarred: (id: string) => id === 'p2',
+    onToggleStarProject: noop,
+  });
+  const projectOrder = [...html.matchAll(/data-inbox-project="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(projectOrder, ['p2', 'p1']);
+  assert.match(html, /data-inbox-project-star="p2"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*data-inbox-project-star="p2"/);
 });
 
 test('мобилка: рисует выбранную колонку без сжатия в две', () => {

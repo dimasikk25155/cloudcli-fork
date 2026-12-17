@@ -1,4 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   Activity,
   Archive,
@@ -6,6 +16,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Columns2,
   Filter,
   Folder,
@@ -19,7 +30,6 @@ import {
   RotateCcw,
   Search,
   Settings,
-  SlidersHorizontal,
   Star,
   Trash2,
   X,
@@ -29,16 +39,18 @@ import type { TFunction } from 'i18next';
 import { Button } from '../../../../../shared/view/ui';
 import { CLOUDCLI_WORDMARK_FONT_FAMILY } from '../../../../../constants/branding';
 import { HIDE_PROJECTS } from '../../../../../utils/instanceConfig';
+import { api } from '../../../../../utils/api';
 import { cn } from '../../../../../lib/utils';
 import type { SessionActivityMap } from '../../../../../hooks/useSessionProtection';
 import { useModEnabled } from '../../../../../hooks/useModEnabled';
 import type { LLMProvider, Project, ProjectSession } from '../../../../../types/app';
-import { useAttention } from '../../../../attention/useAttention';
+import { attentionStore, useAttention } from '../../../../attention/useAttention';
 import AttentionHubButton from '../../../../attention/view/AttentionHubButton';
 import Neo3Logo from '../../../../branding/Neo3Logo';
 import SessionProviderLogo from '../../../../llm-logo-provider/SessionProviderLogo';
 import { useSidebarGroups } from '../../../groups/useSidebarGroups';
 import { useSidebarAutoHideControl } from '../../../hooks/useSidebarAutoHide';
+import { useSidebarFontScale } from '../../../hooks/useSidebarFontScale';
 import type {
   ArchivedSessionListItem,
   ProjectSortOrder,
@@ -51,9 +63,19 @@ import {
   computeProjectInboxStats,
   filterInboxSessions,
   formatInboxTimestamp,
+  sortInboxProjects,
   type InboxFolder,
   type InboxProviderFilter,
 } from '../../../utils/inboxModel';
+import {
+  SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH,
+  SIDEBAR_INBOX_RAIL_MIN_WIDTH,
+  clampInboxRailWidth,
+  inboxRailMaxWidthFor,
+  inboxRailWidthForKey,
+  readInboxRailWidth,
+  writeInboxRailWidth,
+} from '../../../utils/sidebarWidth';
 
 import ProjectSortToggle from '../ProjectSortToggle';
 import RecentChatsList from '../RecentChatsList';
@@ -61,14 +83,15 @@ import SessionSortToggle from '../SessionSortToggle';
 import SidebarInboxSessionRow from './SidebarInboxSessionRow';
 
 const ALL_WAITING_PROJECT_ID = '__all_waiting__';
+const ARCHIVE_UNDO_MS = 6_000;
 
 const PROVIDER_FILTER_ORDER: InboxProviderFilter[] = ['all', 'claude', 'grok', 'opencode', 'codex'];
+const INBOX_FOLDERS: InboxFolder[] = ['recent', 'waiting', 'all', 'archived'];
 
 const FOLDER_META: Record<InboxFolder, { label: string; uppercase: string }> = {
-  all: { label: 'Все сессии', uppercase: 'СЕССИИ' },
+  recent: { label: 'Недавние', uppercase: 'НЕДАВНИЕ' },
   waiting: { label: 'Ждут тебя', uppercase: 'ЖДУТ ТЕБЯ' },
-  running: { label: 'Работают', uppercase: 'РАБОТАЮТ' },
-  pinned: { label: 'Избранное', uppercase: 'ИЗБРАННОЕ' },
+  all: { label: 'Все сессии', uppercase: 'ВСЕ СЕССИИ' },
   archived: { label: 'Архив', uppercase: 'АРХИВ' },
 };
 
@@ -120,6 +143,9 @@ export type SidebarInboxViewProps = {
   onGoHome?: () => void;
   onOpenAttention?: () => void;
   onToggleSidebarLayout: () => void;
+  isProjectStarred?: (projectId: string) => boolean;
+  onToggleStarProject?: (projectId: string) => void;
+  onQuickArchivedSession?: (sessionId: string) => void;
   t: TFunction;
 };
 
@@ -171,17 +197,21 @@ export default function SidebarInboxView({
   onGoHome,
   onOpenAttention,
   onToggleSidebarLayout,
+  isProjectStarred,
+  onToggleStarProject,
+  onQuickArchivedSession,
   t,
 }: SidebarInboxViewProps) {
   const autoHide = useSidebarAutoHideControl();
   const attentionOn = useModEnabled('modAttention');
   const { items: attentionItems, byId: attentionBySessionId } = useAttention();
   const { tree: groupsTree } = useSidebarGroups();
+  const { fontScale } = useSidebarFontScale();
 
   const [browsingProjectId, setBrowsingProjectId] = useState<string>(
     () => selectedProject?.projectId ?? filteredProjects[0]?.projectId ?? projects[0]?.projectId ?? '',
   );
-  const [activeFolder, setActiveFolder] = useState<InboxFolder>('all');
+  const [activeFolder, setActiveFolder] = useState<InboxFolder>('recent');
   const [providerFilter, setProviderFilter] = useState<InboxProviderFilter>('all');
   const [sessionQuery, setSessionQuery] = useState('');
   const [showSessionSearch, setShowSessionSearch] = useState(false);
@@ -189,6 +219,27 @@ export default function SidebarInboxView({
     selectedProject ? 'sessions' : 'projects',
   );
   const sessionSearchInputRef = useRef<HTMLInputElement>(null);
+
+  // Inner Projects-rail width drag state (desktop only).
+  const [railWidth, setRailWidth] = useState<number>(readInboxRailWidth);
+  const [draggingRail, setDraggingRail] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const railDragRef = useRef<{ startX: number; startWidth: number; width: number } | null>(null);
+
+  // Optimistic 1-click archive with 6 s Undo bar.
+  const [closedIds, setClosedIds] = useState<Set<string>>(() => new Set());
+  const [undoBanner, setUndoBanner] = useState<{ sessionId: string; title: string } | null>(null);
+  const [restoringUndo, setRestoringUndo] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    delete document.documentElement.dataset.sidebarResizing;
+    document.body.style.removeProperty('cursor');
+    document.body.style.removeProperty('user-select');
+  }, []);
 
   useEffect(() => {
     if (selectedProject?.projectId && browsingProjectId !== ALL_WAITING_PROJECT_ID) {
@@ -209,6 +260,68 @@ export default function SidebarInboxView({
     }
   }, [browsingProjectId, filteredProjects, projects, selectedProject?.projectId]);
 
+  const containerWidth = () => bodyRef.current?.getBoundingClientRect().width;
+
+  const commitRailWidth = useCallback((next: number) => {
+    const clamped = clampInboxRailWidth(next, containerWidth());
+    setRailWidth(clamped);
+    writeInboxRailWidth(clamped);
+  }, []);
+
+  const finishRailDrag = useCallback((pointerId?: number, target?: Element) => {
+    const state = railDragRef.current;
+    railDragRef.current = null;
+    setDraggingRail(false);
+    delete document.documentElement.dataset.sidebarResizing;
+    document.body.style.removeProperty('cursor');
+    document.body.style.removeProperty('user-select');
+    if (target && pointerId !== undefined && target.hasPointerCapture?.(pointerId)) {
+      target.releasePointerCapture(pointerId);
+    }
+    if (state) {
+      commitRailWidth(state.width);
+    }
+  }, [commitRailWidth]);
+
+  const onRailPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const startWidth = railRef.current?.getBoundingClientRect().width ?? railWidth;
+    railDragRef.current = { startX: event.clientX, startWidth, width: startWidth };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Fallback to regular pointer events if capture was rejected.
+    }
+    event.preventDefault();
+    setDraggingRail(true);
+    document.documentElement.dataset.sidebarResizing = '1';
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  };
+
+  const onRailPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = railDragRef.current;
+    if (!state) return;
+    const next = clampInboxRailWidth(state.startWidth + event.clientX - state.startX, containerWidth());
+    if (next === state.width) return;
+    state.width = next;
+    if (railRef.current) {
+      railRef.current.style.width = `${next}px`;
+    }
+  };
+
+  const onRailPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!railDragRef.current) return;
+    finishRailDrag(event.pointerId, event.currentTarget);
+  };
+
+  const onRailKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const next = inboxRailWidthForKey(event.key, railWidth, event.shiftKey, containerWidth());
+    if (next === null) return;
+    event.preventDefault();
+    commitRailWidth(next);
+  };
+
   const isRecentTab = searchMode === 'recent';
   const isAllWaitingMode = browsingProjectId === ALL_WAITING_PROJECT_ID;
   const activeProject = useMemo(
@@ -220,6 +333,13 @@ export default function SidebarInboxView({
     [browsingProjectId, filteredProjects, projects, selectedProject],
   );
 
+  const orderedProjects = useMemo(
+    () => (isProjectStarred
+      ? sortInboxProjects(filteredProjects, (id) => Boolean(isProjectStarred(id)))
+      : filteredProjects),
+    [filteredProjects, isProjectStarred],
+  );
+
   const globalAttentionCount = useMemo(
     () => computeGlobalAttentionCount(attentionItems, attentionOn),
     [attentionItems, attentionOn],
@@ -227,7 +347,7 @@ export default function SidebarInboxView({
 
   const projectStatsMap = useMemo(() => {
     const map = new Map<string, ReturnType<typeof computeProjectInboxStats>>();
-    for (const project of filteredProjects) {
+    for (const project of orderedProjects) {
       const sessions = getProjectSessions(project);
       map.set(
         project.projectId,
@@ -235,7 +355,7 @@ export default function SidebarInboxView({
       );
     }
     return map;
-  }, [activeSessions, attentionBySessionId, attentionOn, filteredProjects, getProjectSessions]);
+  }, [activeSessions, attentionBySessionId, attentionOn, getProjectSessions, orderedProjects]);
 
   const keepIds = useMemo(
     () => sessionPreviewKeepIds ?? new Set<string>(),
@@ -256,6 +376,7 @@ export default function SidebarInboxView({
           activeSessions,
           attentionOn,
           keepIds,
+          closedIds,
         });
         for (const session of filtered) {
           combined.push({ project, session });
@@ -278,6 +399,7 @@ export default function SidebarInboxView({
       activeSessions,
       attentionOn,
       keepIds,
+      closedIds,
     }).map((session) => ({ project: activeProject, session }));
   }, [
     activeFolder,
@@ -285,6 +407,7 @@ export default function SidebarInboxView({
     activeSessions,
     attentionBySessionId,
     attentionOn,
+    closedIds,
     getProjectSessions,
     groupsTree.pins,
     isAllWaitingMode,
@@ -318,11 +441,6 @@ export default function SidebarInboxView({
   const activeUnreadCount = activeStats
     ? activeStats.waitingCount + activeStats.failedCount + activeStats.unreadDoneCount
     : 0;
-  const activePinnedCount = useMemo(() => {
-    if (!activeProject) return 0;
-    const pinSet = new Set(groupsTree.pins);
-    return getProjectSessions(activeProject).filter((s) => pinSet.has(String(s.id))).length;
-  }, [activeProject, getProjectSessions, groupsTree.pins]);
 
   const selectFolder = (folder: InboxFolder) => {
     setActiveFolder(folder);
@@ -335,7 +453,7 @@ export default function SidebarInboxView({
   const handleSelectProject = (project: Project) => {
     setBrowsingProjectId(project.projectId);
     if (browsingProjectId !== project.projectId) {
-      setActiveFolder('all');
+      setActiveFolder('recent');
     }
     if (searchMode === 'recent' || searchMode === 'archived') {
       onSearchModeChange('projects');
@@ -360,6 +478,80 @@ export default function SidebarInboxView({
     onSessionSelect(session, project.projectId);
   };
 
+  const handleQuickArchive = (session: SessionWithProvider, title: string) => {
+    const id = String(session.id);
+    setArchiveError(null);
+    setClosedIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    setUndoBanner({ sessionId: id, title });
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    undoTimerRef.current = setTimeout(() => {
+      setUndoBanner((current) => (current?.sessionId === id ? null : current));
+    }, ARCHIVE_UNDO_MS);
+
+    void (async () => {
+      try {
+        const response = await api.deleteSession(id, false);
+        if (!response.ok) {
+          throw new Error(`Archive failed: ${response.status}`);
+        }
+        onQuickArchivedSession?.(id);
+        void attentionStore.refresh();
+      } catch (error) {
+        console.error('[SidebarInbox] Failed to archive session:', error);
+        setClosedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+        setUndoBanner((current) => (current?.sessionId === id ? null : current));
+        setArchiveError('Не удалось архивировать чат');
+      }
+    })();
+  };
+
+  const handleUndoArchive = () => {
+    if (!undoBanner || restoringUndo) return;
+    const target = undoBanner;
+    setRestoringUndo(true);
+    setArchiveError(null);
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+
+    void (async () => {
+      try {
+        const response = await api.restoreSession(target.sessionId);
+        if (!response.ok) {
+          throw new Error(`Restore failed: ${response.status}`);
+        }
+        setClosedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(target.sessionId);
+          return next;
+        });
+        setUndoBanner(null);
+        onRefresh();
+        void attentionStore.refresh();
+      } catch (error) {
+        console.error('[SidebarInbox] Failed to restore session:', error);
+        setArchiveError('Не удалось вернуть чат из архива');
+      } finally {
+        setRestoringUndo(false);
+      }
+    })();
+  };
+
+  const handleStarProjectClick = (
+    event: ReactMouseEvent | ReactKeyboardEvent,
+    projectId: string,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onToggleStarProject?.(projectId);
+  };
+
   const cycleProviderFilter = () => {
     const idx = PROVIDER_FILTER_ORDER.indexOf(providerFilter);
     const next = PROVIDER_FILTER_ORDER[(idx + 1) % PROVIDER_FILTER_ORDER.length];
@@ -377,24 +569,47 @@ export default function SidebarInboxView({
       ? 'ЖДУТ ОТВЕТА'
       : FOLDER_META[activeFolder].uppercase;
 
+  const sessionCountLabel = isRecentTab
+    ? `${recentListProps.rows.length} чатов`
+    : activeFolder === 'archived'
+      ? `${projectArchivedSessions.length} в архиве`
+      : `${visibleSessionEntries.length} ${visibleSessionEntries.length === 1 ? 'чат' : 'чатов'}${
+          activeUnreadCount > 0 && !isAllWaitingMode ? ` · ${activeUnreadCount} ждут` : ''
+        }`;
+
+  const statusBarCountLabel = isRecentTab
+    ? `${recentListProps.rows.length} чатов`
+    : activeFolder === 'archived'
+      ? `${projectArchivedSessions.length} в архиве`
+      : `${visibleSessionEntries.length} чатов`;
+
   const hasMoreForActiveProject = Boolean(
     !isAllWaitingMode
     && !isRecentTab
-    && activeFolder === 'all'
+    && (activeFolder === 'all' || activeFolder === 'recent')
     && activeProject?.sessionMeta?.hasMore,
   );
   const isLoadingMore = Boolean(activeProject && loadingMoreProjects.has(activeProject.projectId));
 
+  const renderFolderIcon = (folder: InboxFolder) => {
+    if (folder === 'recent') return <Clock className="h-3.5 w-3.5 flex-shrink-0 text-primary" />;
+    if (folder === 'waiting') return <Activity className="h-3.5 w-3.5 flex-shrink-0" />;
+    if (folder === 'all') return <Inbox className="h-3.5 w-3.5 flex-shrink-0" />;
+    return <Archive className="h-3.5 w-3.5 flex-shrink-0" />;
+  };
+
   const renderProjectsRail = (mobileView: boolean) => (
     <div
+      ref={mobileView ? undefined : railRef}
       data-inbox-projects-rail=""
+      style={mobileView ? undefined : { width: `${railWidth}px` }}
       className={cn(
         'flex min-h-0 flex-col',
-        mobileView ? 'flex-1' : 'w-[196px] flex-shrink-0 border-r border-border',
+        mobileView ? 'flex-1' : 'flex-shrink-0',
       )}
     >
       <div className="flex items-center justify-between gap-1 px-2.5 pb-1.5 pt-2.5">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+        <span className="text-[0.75em] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
           Проекты
         </span>
         <div className="flex items-center gap-0.5">
@@ -417,7 +632,7 @@ export default function SidebarInboxView({
       {/* Compact project filter */}
       <div className="px-2 pb-2">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground/60" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60" />
           <input
             type="search"
             name="neo3-inbox-project-filter"
@@ -428,7 +643,7 @@ export default function SidebarInboxView({
             placeholder="Поиск проектов..."
             value={searchFilter}
             onChange={(event) => onSearchFilterChange(event.target.value)}
-            className="h-7 w-full rounded-md border border-border/70 bg-input pl-7 pr-6 text-xs text-foreground placeholder:text-muted-foreground/50 focus:border-ring focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+            className="h-8 w-full rounded-md border border-border/70 bg-input pl-8 pr-6 text-[0.88em] text-foreground placeholder:text-muted-foreground/50 focus:border-ring focus:outline-none [&::-webkit-search-cancel-button]:hidden"
           />
           {searchFilter && (
             <button
@@ -437,7 +652,7 @@ export default function SidebarInboxView({
               aria-label={t('tooltips.clearSearch')}
               className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
             >
-              <X className="h-3 w-3" />
+              <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
@@ -449,7 +664,7 @@ export default function SidebarInboxView({
             type="button"
             onClick={handleSelectAllWaiting}
             className={cn(
-              'mb-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+              'mb-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[0.92em] transition-colors',
               isAllWaitingMode
                 ? 'border border-primary/40 bg-accent font-medium text-foreground'
                 : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
@@ -458,191 +673,130 @@ export default function SidebarInboxView({
           >
             <span className="h-2 w-2 flex-shrink-0 rounded-full bg-primary" />
             <span className="min-w-0 flex-1 truncate">Ждут везде</span>
-            <span className="rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground">
+            <span className="rounded-full bg-primary px-1.5 py-0.5 text-[0.78em] font-semibold leading-none tabular-nums text-primary-foreground">
               {globalAttentionCount}
             </span>
           </button>
         )}
 
-        {isLoading && filteredProjects.length === 0 ? (
+        {isLoading && orderedProjects.length === 0 ? (
           <div className="space-y-1.5 px-1 py-2">
             {Array.from({ length: 4 }).map((_, index) => (
-              <div key={index} className="h-7 animate-pulse rounded bg-muted/60" />
+              <div key={index} className="h-8 animate-pulse rounded bg-muted/60" />
             ))}
           </div>
-        ) : filteredProjects.length === 0 ? (
-          <div className="px-2 py-6 text-center text-xs text-muted-foreground">
+        ) : orderedProjects.length === 0 ? (
+          <div className="px-2 py-6 text-center text-[0.9em] text-muted-foreground">
             {searchFilter ? 'Проекты не найдены' : 'Нет проектов'}
           </div>
         ) : (
-          filteredProjects.map((project) => {
+          orderedProjects.map((project) => {
             const isCurrent = !isAllWaitingMode && activeProject?.projectId === project.projectId;
             const stats = projectStatsMap.get(project.projectId);
             const badge = stats?.badgeCount ?? 0;
+            const starred = Boolean(isProjectStarred?.(project.projectId));
 
             return (
               <div key={project.projectId} className="space-y-0.5">
-                <button
-                  type="button"
-                  data-inbox-project={project.projectId}
-                  onClick={() => handleSelectProject(project)}
+                <div
                   className={cn(
-                    'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+                    'group/proj flex w-full items-center gap-1 rounded-md pr-1.5 transition-colors',
                     isCurrent
                       ? 'font-medium text-foreground'
                       : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
                   )}
                 >
-                  {isCurrent && !mobileView ? (
-                    <ChevronDown className="h-3 w-3 flex-shrink-0 text-primary" />
-                  ) : (
-                    <ChevronRight className="h-3 w-3 flex-shrink-0 opacity-60" />
-                  )}
-                  <span
-                    className={cn(
-                      'h-1.5 w-1.5 flex-shrink-0 rounded-full',
-                      stats?.hasActivity ? 'bg-primary' : 'bg-muted-foreground/30',
+                  <button
+                    type="button"
+                    data-inbox-project={project.projectId}
+                    onClick={() => handleSelectProject(project)}
+                    className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pl-2 text-left text-[0.94em]"
+                  >
+                    {isCurrent && !mobileView ? (
+                      <ChevronDown className="h-3.5 w-3.5 flex-shrink-0 text-primary" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 flex-shrink-0 opacity-60" />
                     )}
-                  />
-                  <span className="min-w-0 flex-1 truncate">{project.displayName}</span>
+                    <span
+                      className={cn(
+                        'h-1.5 w-1.5 flex-shrink-0 rounded-full',
+                        stats?.hasActivity ? 'bg-primary' : 'bg-muted-foreground/30',
+                      )}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{project.displayName}</span>
+                  </button>
+
+                  {onToggleStarProject && (
+                    <button
+                      type="button"
+                      data-inbox-project-star={project.projectId}
+                      aria-pressed={starred}
+                      aria-label={starred ? 'Убрать проект из избранного' : 'В избранное'}
+                      title={starred ? 'Убрать из избранного' : 'В избранное'}
+                      onClick={(event) => handleStarProjectClick(event, project.projectId)}
+                      className={cn(
+                        'flex h-5 w-5 flex-shrink-0 items-center justify-center rounded transition-opacity hover:text-warning',
+                        starred
+                          ? 'text-warning opacity-100'
+                          : 'text-muted-foreground/60 opacity-0 group-hover/proj:opacity-100 focus:opacity-100',
+                      )}
+                    >
+                      <Star className={cn('h-3 w-3', starred && 'fill-current')} aria-hidden />
+                    </button>
+                  )}
+
                   {badge > 0 ? (
                     <span
                       data-inbox-project-badge={project.projectId}
-                      className="flex-shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground"
+                      className="flex-shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[0.78em] font-semibold leading-none tabular-nums text-primary-foreground"
                     >
                       {badge}
                     </span>
                   ) : stats && stats.totalSessions > 0 ? (
-                    <span className="flex-shrink-0 text-[10px] tabular-nums text-muted-foreground/60">
+                    <span className="flex-shrink-0 text-[0.78em] tabular-nums text-muted-foreground/60">
                       {stats.totalSessions}
                     </span>
                   ) : null}
-                </button>
+                </div>
 
-                {/* Sub-slices under the active desktop project (Inbox / Waiting / Running / Pinned / Archive / Settings). */}
+                {/* Exact 4 folders under the active desktop project: Недавние / Ждут тебя / Все сессии / Архив. */}
                 {isCurrent && !mobileView && (
                   <div className="space-y-0.5 pb-1 pl-2">
-                    <button
-                      type="button"
-                      onClick={() => selectFolder('all')}
-                      className={cn(
-                        'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
-                        !isRecentTab && activeFolder === 'all'
-                          ? 'border border-primary/40 font-medium text-foreground'
-                          : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
-                      )}
-                      style={
-                        !isRecentTab && activeFolder === 'all'
-                          ? { backgroundColor: 'var(--inbox-active-pill, hsl(var(--accent)))' }
-                          : undefined
-                      }
-                    >
-                      <Inbox className="h-3.5 w-3.5 flex-shrink-0 text-primary" />
-                      <span className="min-w-0 flex-1 truncate">Все сессии</span>
-                      {stats && stats.totalSessions > 0 && (
-                        <span className="text-[11px] tabular-nums text-muted-foreground">
-                          {stats.totalSessions}
-                        </span>
-                      )}
-                    </button>
-
-                    {attentionOn && (
-                      <button
-                        type="button"
-                        onClick={() => selectFolder('waiting')}
-                        className={cn(
-                          'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
-                          !isRecentTab && activeFolder === 'waiting'
-                            ? 'border border-primary/40 font-medium text-foreground'
-                            : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
-                        )}
-                        style={
-                          !isRecentTab && activeFolder === 'waiting'
-                            ? { backgroundColor: 'var(--inbox-active-pill, hsl(var(--accent)))' }
-                            : undefined
-                        }
-                      >
-                        <Activity className="h-3.5 w-3.5 flex-shrink-0" />
-                        <span className="min-w-0 flex-1 truncate">Ждут тебя</span>
-                        {activeUnreadCount > 0 && (
-                          <span className="rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground">
-                            {activeUnreadCount}
-                          </span>
-                        )}
-                      </button>
-                    )}
-
-                    {stats && stats.runningCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => selectFolder('running')}
-                        className={cn(
-                          'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
-                          !isRecentTab && activeFolder === 'running'
-                            ? 'border border-primary/40 font-medium text-foreground'
-                            : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
-                        )}
-                        style={
-                          !isRecentTab && activeFolder === 'running'
-                            ? { backgroundColor: 'var(--inbox-active-pill, hsl(var(--accent)))' }
-                            : undefined
-                        }
-                      >
-                        <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-primary" />
-                        <span className="min-w-0 flex-1 truncate">Работают</span>
-                        <span className="text-[11px] tabular-nums text-primary">{stats.runningCount}</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => selectFolder('pinned')}
-                      className={cn(
-                        'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
-                        !isRecentTab && activeFolder === 'pinned'
-                          ? 'border border-primary/40 font-medium text-foreground'
-                          : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
-                      )}
-                      style={
-                        !isRecentTab && activeFolder === 'pinned'
-                          ? { backgroundColor: 'var(--inbox-active-pill, hsl(var(--accent)))' }
-                          : undefined
-                      }
-                    >
-                      <Star className="h-3.5 w-3.5 flex-shrink-0" />
-                      <span className="min-w-0 flex-1 truncate">Избранное</span>
-                      {activePinnedCount > 0 && (
-                        <span className="text-[11px] tabular-nums text-muted-foreground">{activePinnedCount}</span>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => selectFolder('archived')}
-                      className={cn(
-                        'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
-                        !isRecentTab && activeFolder === 'archived'
-                          ? 'border border-primary/40 font-medium text-foreground'
-                          : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
-                      )}
-                      style={
-                        !isRecentTab && activeFolder === 'archived'
-                          ? { backgroundColor: 'var(--inbox-active-pill, hsl(var(--accent)))' }
-                          : undefined
-                      }
-                    >
-                      <Archive className="h-3.5 w-3.5 flex-shrink-0" />
-                      <span className="min-w-0 flex-1 truncate">Архив</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={onShowSettings}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground"
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5 flex-shrink-0" />
-                      <span className="min-w-0 flex-1 truncate">Настройки</span>
-                    </button>
+                    {INBOX_FOLDERS.filter((folder) => folder !== 'waiting' || attentionOn).map((folder) => {
+                      const isActive = !isRecentTab && activeFolder === folder;
+                      return (
+                        <button
+                          key={folder}
+                          type="button"
+                          data-inbox-folder={folder}
+                          onClick={() => selectFolder(folder)}
+                          className={cn(
+                            'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[0.9em] transition-colors',
+                            isActive
+                              ? 'border border-primary/40 font-medium text-foreground'
+                              : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
+                          )}
+                          style={
+                            isActive
+                              ? { backgroundColor: 'var(--inbox-active-pill, hsl(var(--accent)))' }
+                              : undefined
+                          }
+                        >
+                          {renderFolderIcon(folder)}
+                          <span className="min-w-0 flex-1 truncate">{FOLDER_META[folder].label}</span>
+                          {folder === 'waiting' && activeUnreadCount > 0 && (
+                            <span className="rounded-full bg-primary px-1.5 py-0.5 text-[0.76em] font-semibold leading-none tabular-nums text-primary-foreground">
+                              {activeUnreadCount}
+                            </span>
+                          )}
+                          {folder === 'all' && stats && stats.totalSessions > 0 && (
+                            <span className="text-[0.82em] tabular-nums text-muted-foreground">
+                              {stats.totalSessions}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -661,7 +815,7 @@ export default function SidebarInboxView({
           <button
             type="button"
             onClick={() => setMobileStep('projects')}
-            className="flex min-w-0 items-center gap-1 text-xs font-medium text-primary"
+            className="flex min-w-0 items-center gap-1 text-[0.92em] font-medium text-primary"
           >
             <ChevronLeft className="h-4 w-4 flex-shrink-0" />
             <span className="truncate">
@@ -672,7 +826,7 @@ export default function SidebarInboxView({
             <button
               type="button"
               onClick={() => onNewSession(activeProject)}
-              className="flex flex-shrink-0 items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground"
+              className="flex flex-shrink-0 items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-[0.88em] font-semibold text-primary-foreground"
             >
               <Plus className="h-3.5 w-3.5" />
               Новый чат
@@ -684,17 +838,11 @@ export default function SidebarInboxView({
       {/* Sessions pane header */}
       <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 items-baseline gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+          <span className="text-[0.8em] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
             {columnTitle}
           </span>
-          <span className="truncate text-[11px] tabular-nums text-muted-foreground">
-            {isRecentTab
-              ? `${recentListProps.rows.length} чатов`
-              : activeFolder === 'archived'
-                ? `${projectArchivedSessions.length} в архиве`
-                : `${visibleSessionEntries.length} ${visibleSessionEntries.length === 1 ? 'чат' : 'чатов'}${
-                    activeUnreadCount > 0 && !isAllWaitingMode ? ` · ${activeUnreadCount} ждут` : ''
-                  }`}
+          <span className="truncate text-[0.82em] tabular-nums text-muted-foreground">
+            {sessionCountLabel}
           </span>
         </div>
 
@@ -705,7 +853,7 @@ export default function SidebarInboxView({
               onClick={cycleProviderFilter}
               title={providerFilter === 'all' ? 'Фильтр по движку: все' : `Движок: ${providerFilter}`}
               className={cn(
-                'flex h-6 items-center gap-1 rounded px-1.5 text-[11px] transition-colors hover:bg-accent',
+                'flex h-6 items-center gap-1 rounded px-1.5 text-[0.82em] transition-colors hover:bg-accent',
                 providerFilter === 'all' ? 'text-muted-foreground' : 'bg-accent text-primary',
               )}
             >
@@ -723,22 +871,22 @@ export default function SidebarInboxView({
               title={t('tooltips.newSession', 'Новый чат')}
               className="flex h-6 w-6 items-center justify-center rounded text-primary transition-colors hover:bg-accent"
             >
-              <MessageSquarePlus className="h-3.5 w-3.5" />
+              <MessageSquarePlus className="h-4 w-4" />
             </button>
           )}
         </div>
       </div>
 
-      {/* Sub-filter pills on mobile or when browsing inside a project */}
+      {/* Sub-filter pills on mobile */}
       {mobileView && !isRecentTab && !isAllWaitingMode && (
         <div className="flex items-center gap-1 overflow-x-auto border-b border-border/60 px-2.5 py-1.5">
-          {(['all', 'waiting', 'pinned', 'archived'] as InboxFolder[]).map((folder) => (
+          {INBOX_FOLDERS.filter((folder) => folder !== 'waiting' || attentionOn).map((folder) => (
             <button
               key={folder}
               type="button"
               onClick={() => selectFolder(folder)}
               className={cn(
-                'flex-shrink-0 rounded-full px-2.5 py-1 text-[11px] transition-colors',
+                'flex-shrink-0 rounded-full px-2.5 py-1 text-[0.82em] transition-colors',
                 activeFolder === folder
                   ? 'bg-primary font-semibold text-primary-foreground'
                   : 'bg-muted/60 text-muted-foreground',
@@ -754,7 +902,7 @@ export default function SidebarInboxView({
       {(showSessionSearch || sessionQuery.length > 0) && (
         <div className="border-b border-border/60 px-2.5 py-1.5">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground/60" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60" />
             <input
               ref={sessionSearchInputRef}
               type="search"
@@ -766,7 +914,7 @@ export default function SidebarInboxView({
               placeholder="Поиск по сессиям..."
               value={sessionQuery}
               onChange={(event) => setSessionQuery(event.target.value)}
-              className="h-7 w-full rounded-md border border-border/70 bg-input pl-7 pr-6 text-xs text-foreground placeholder:text-muted-foreground/50 focus:border-ring focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+              className="h-8 w-full rounded-md border border-border/70 bg-input pl-8 pr-6 text-[0.88em] text-foreground placeholder:text-muted-foreground/50 focus:border-ring focus:outline-none [&::-webkit-search-cancel-button]:hidden"
             />
             <button
               type="button"
@@ -777,9 +925,35 @@ export default function SidebarInboxView({
               aria-label="Закрыть поиск"
               className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
             >
-              <X className="h-3 w-3" />
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
+        </div>
+      )}
+
+      {/* 1-click archive Undo bar & error alert */}
+      {(undoBanner || archiveError) && !isRecentTab && (
+        <div className="border-b border-border/60 px-3 py-1.5">
+          {archiveError && (
+            <p role="alert" className="text-[0.85em] text-destructive">
+              {archiveError}
+            </p>
+          )}
+          {undoBanner && (
+            <div className="flex items-center justify-between gap-2 text-[0.85em] text-muted-foreground">
+              <span className="min-w-0 truncate">
+                Чат в архиве{undoBanner.title ? `: «${undoBanner.title}»` : ''}
+              </span>
+              <button
+                type="button"
+                disabled={restoringUndo}
+                onClick={handleUndoArchive}
+                className="flex-shrink-0 font-semibold text-primary hover:underline disabled:opacity-50"
+              >
+                {restoringUndo ? 'Возвращаю…' : 'Вернуть'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -797,12 +971,12 @@ export default function SidebarInboxView({
           </div>
         ) : activeFolder === 'archived' ? (
           isArchivedSessionsLoading ? (
-            <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-xs text-muted-foreground">
+            <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-[0.9em] text-muted-foreground">
               <Loader2 className="h-5 w-5 animate-spin text-primary" />
               <span>Загружаю архив…</span>
             </div>
           ) : projectArchivedSessions.length === 0 ? (
-            <div className="px-4 py-10 text-center text-xs text-muted-foreground">
+            <div className="px-4 py-10 text-center text-[0.9em] text-muted-foreground">
               В архиве этого проекта пока пусто
             </div>
           ) : (
@@ -820,16 +994,16 @@ export default function SidebarInboxView({
                     <SessionProviderLogo provider={archived.provider} className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="truncate text-xs font-medium text-foreground">
+                        <span className="truncate text-[0.95em] font-medium text-foreground">
                           {archived.sessionTitle}
                         </span>
                         {archived.lastActivity && (
-                          <span className="ml-auto flex-shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                          <span className="ml-auto flex-shrink-0 font-mono text-[0.82em] tabular-nums text-muted-foreground">
                             {formatInboxTimestamp(archived.lastActivity, currentTime)}
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">{archived.provider}</p>
+                      <p className="mt-0.5 text-[0.82em] text-muted-foreground">{archived.provider}</p>
                     </div>
                   </button>
                   <button
@@ -838,7 +1012,7 @@ export default function SidebarInboxView({
                     title={t('archived.restore', 'Восстановить')}
                     className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded bg-success/10 text-success hover:bg-success/20"
                   >
-                    <RotateCcw className="h-3 w-3" />
+                    <RotateCcw className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
@@ -846,7 +1020,7 @@ export default function SidebarInboxView({
                     title={t('archived.deletePermanently', 'Удалить навсегда')}
                     className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded bg-destructive/10 text-destructive hover:bg-destructive/20"
                   >
-                    <Trash2 className="h-3 w-3" />
+                    <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               ))}
@@ -855,20 +1029,18 @@ export default function SidebarInboxView({
         ) : visibleSessionEntries.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
             <Folder className="h-6 w-6 text-muted-foreground/50" />
-            <p className="text-xs text-muted-foreground">
+            <p className="text-[0.9em] text-muted-foreground">
               {sessionQuery || providerFilter !== 'all'
                 ? 'По фильтру ничего не нашлось'
                 : activeFolder === 'waiting'
                   ? 'Нет чатов, ждущих ответа'
-                  : activeFolder === 'pinned'
-                    ? 'Нет закреплённых чатов — нажми на звёздочку у нужного'
-                    : 'Сессий пока нет'}
+                  : 'Сессий пока нет'}
             </p>
-            {activeProject && activeFolder === 'all' && !sessionQuery && providerFilter === 'all' && (
+            {activeProject && (activeFolder === 'recent' || activeFolder === 'all') && !sessionQuery && providerFilter === 'all' && (
               <button
                 type="button"
                 onClick={() => onNewSession(activeProject)}
-                className="mt-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+                className="mt-1 rounded-md bg-primary px-3 py-1.5 text-[0.88em] font-semibold text-primary-foreground"
               >
                 Начать первый чат
               </button>
@@ -895,6 +1067,7 @@ export default function SidebarInboxView({
                 onCancelEditingSession={onCancelEditingSession}
                 onSaveEditingSession={onSaveEditingSession}
                 onDeleteSession={onDeleteSession}
+                onQuickArchive={handleQuickArchive}
                 onSelectSession={handleSelectSession}
                 t={t}
               />
@@ -906,9 +1079,9 @@ export default function SidebarInboxView({
                   type="button"
                   disabled={isLoadingMore}
                   onClick={() => onLoadMoreSessions(activeProject.projectId)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1 text-[0.88em] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
                 >
-                  {isLoadingMore && <Loader2 className="h-3 w-3 animate-spin" />}
+                  {isLoadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   Показать ещё
                 </button>
               </div>
@@ -922,6 +1095,7 @@ export default function SidebarInboxView({
   return (
     <div
       data-sidebar-inbox-view=""
+      style={{ fontSize: `${(14 * fontScale) / 100}px` }}
       className="flex min-h-0 flex-1 flex-col overflow-hidden"
     >
       {/* Top header & Firstmail-style tab bar */}
@@ -941,13 +1115,13 @@ export default function SidebarInboxView({
           >
             <Neo3Logo className="sidebar-logo h-6 w-6 flex-shrink-0" />
             <span
-              className="truncate text-sm font-bold tracking-tight text-primary"
+              className="truncate text-[1.05em] font-bold tracking-tight text-primary"
               style={{ fontFamily: CLOUDCLI_WORDMARK_FONT_FAMILY }}
             >
               {t('app.title', 'Neo3')}
             </span>
             {activeProject && (
-              <span className="min-w-0 truncate text-xs text-muted-foreground">
+              <span className="min-w-0 truncate text-[0.88em] text-muted-foreground">
                 · {isAllWaitingMode ? 'Ждут везде' : activeProject.displayName}
               </span>
             )}
@@ -1010,13 +1184,13 @@ export default function SidebarInboxView({
             type="button"
             onClick={() => {
               if (activeFolder === 'archived') {
-                selectFolder('all');
+                selectFolder('recent');
               } else {
                 onSearchModeChange('projects');
               }
             }}
             className={cn(
-              'flex items-center gap-1.5 border-b-2 px-2.5 py-1.5 text-xs font-medium transition-colors',
+              'flex items-center gap-1.5 border-b-2 px-2.5 py-1.5 text-[0.88em] font-medium transition-colors',
               !isRecentTab
                 ? 'border-primary text-foreground'
                 : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -1029,12 +1203,12 @@ export default function SidebarInboxView({
             type="button"
             onClick={() => {
               if (activeFolder === 'archived') {
-                setActiveFolder('all');
+                setActiveFolder('recent');
               }
               onSearchModeChange('recent');
             }}
             className={cn(
-              'flex items-center gap-1.5 border-b-2 px-2.5 py-1.5 text-xs font-medium transition-colors',
+              'flex items-center gap-1.5 border-b-2 px-2.5 py-1.5 text-[0.88em] font-medium transition-colors',
               isRecentTab
                 ? 'border-primary text-foreground'
                 : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -1047,7 +1221,7 @@ export default function SidebarInboxView({
             type="button"
             onClick={openSessionSearch}
             className={cn(
-              'flex items-center gap-1.5 border-b-2 px-2.5 py-1.5 text-xs font-medium transition-colors',
+              'flex items-center gap-1.5 border-b-2 px-2.5 py-1.5 text-[0.88em] font-medium transition-colors',
               showSessionSearch
                 ? 'border-primary text-foreground'
                 : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -1078,7 +1252,7 @@ export default function SidebarInboxView({
       </div>
 
       {/* Main two-column body (desktop) or 2-step drill-down (mobile) */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div ref={bodyRef} className="flex min-h-0 flex-1 overflow-hidden">
         {isMobile ? (
           mobileStep === 'projects' && !isRecentTab
             ? renderProjectsRail(true)
@@ -1086,6 +1260,35 @@ export default function SidebarInboxView({
         ) : (
           <>
             {renderProjectsRail(false)}
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Ширина колонки проектов"
+              aria-valuemin={SIDEBAR_INBOX_RAIL_MIN_WIDTH}
+              aria-valuemax={inboxRailMaxWidthFor(containerWidth())}
+              aria-valuenow={railWidth}
+              title="Потяните, чтобы изменить ширину колонки проектов. Двойной щелчок — обычная ширина"
+              tabIndex={0}
+              data-inbox-rail-resize-handle=""
+              onPointerDown={onRailPointerDown}
+              onPointerMove={onRailPointerMove}
+              onPointerUp={onRailPointerEnd}
+              onPointerCancel={onRailPointerEnd}
+              onLostPointerCapture={() => { if (railDragRef.current) finishRailDrag(); }}
+              onDoubleClick={() => commitRailWidth(SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH)}
+              onKeyDown={onRailKeyDown}
+              className="group relative w-2 flex-shrink-0 cursor-col-resize touch-none select-none outline-none"
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  'absolute inset-y-0 left-1/2 -translate-x-1/2 transition-colors duration-150',
+                  draggingRail
+                    ? 'w-0.5 bg-primary'
+                    : 'w-px bg-border group-hover:w-0.5 group-hover:bg-primary/70 group-focus-visible:w-0.5 group-focus-visible:bg-primary',
+                )}
+              />
+            </div>
             {renderSessionsPane(false)}
           </>
         )}
@@ -1094,7 +1297,7 @@ export default function SidebarInboxView({
       {/* Bottom status bar */}
       <div
         data-inbox-status-bar=""
-        className="flex h-7 flex-shrink-0 items-center gap-2 border-t border-border px-3 text-[11px] tabular-nums text-muted-foreground"
+        className="flex h-7 flex-shrink-0 items-center gap-2 border-t border-border px-3 text-[0.82em] tabular-nums text-muted-foreground"
         style={{ background: 'var(--inbox-status-bg, hsl(var(--background)))' }}
       >
         <span
@@ -1113,7 +1316,7 @@ export default function SidebarInboxView({
           </>
         )}
         <span aria-hidden>·</span>
-        <span>{visibleSessionEntries.length} чатов</span>
+        <span>{statusBarCountLabel}</span>
         {globalAttentionCount > 0 && (
           <>
             <span aria-hidden>·</span>

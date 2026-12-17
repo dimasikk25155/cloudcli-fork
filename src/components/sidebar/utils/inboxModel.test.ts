@@ -11,6 +11,7 @@ import {
   computeProjectInboxStats,
   filterInboxSessions,
   formatInboxTimestamp,
+  sortInboxProjects,
 } from './inboxModel.js';
 
 const session = (over: Partial<SessionWithProvider> & { id: string }): SessionWithProvider => ({
@@ -131,6 +132,21 @@ test('filterInboxSessions: фильтрует по папке, провайде�
     ['s1', attention({ sessionId: 's1', state: 'waiting', detail: { excerpt: 'порт 1080' } })],
   ]);
 
+  const recent = filterInboxSessions([s1, s2, s3], {
+    folder: 'recent',
+    providerFilter: 'all',
+    sessionQuery: '',
+    sessionSortOrder: 'created',
+    pinnedIds: ['s1'],
+    attentionBySessionId: attMap,
+    activeSessions: emptyActive,
+    attentionOn: true,
+    keepIds: new Set(),
+  });
+  // s3 скрыт (перенесён в s2), s1 закреплён — идёт первым
+  assert.deepEqual(recent.map((s) => s.id), ['s1', 's2']);
+
+  // Во «Все сессии» показаны все чаты проекта (включая старый s3), без учёта closedIds
   const all = filterInboxSessions([s1, s2, s3], {
     folder: 'all',
     providerFilter: 'all',
@@ -141,9 +157,9 @@ test('filterInboxSessions: фильтрует по папке, провайде�
     activeSessions: emptyActive,
     attentionOn: true,
     keepIds: new Set(),
+    closedIds: new Set(['s2']),
   });
-  // s3 скрыт (перенесён в s2), s1 закреплён — идёт первым несмотря на более ранний prompt
-  assert.deepEqual(all.map((s) => s.id), ['s1', 's2']);
+  assert.deepEqual(all.map((s) => s.id), ['s1', 's3']);
 
   const waiting = filterInboxSessions([s1, s2], {
     folder: 'waiting',
@@ -170,4 +186,15 @@ test('filterInboxSessions: фильтрует по папке, провайде�
     keepIds: new Set(),
   });
   assert.deepEqual(byExcerpt.map((s) => s.id), ['s1']);
+});
+
+test('sortInboxProjects: поднимает избранные проекты наверх с сохранением порядка', () => {
+  const list = [
+    { projectId: 'a', displayName: 'A' },
+    { projectId: 'b', displayName: 'B' },
+    { projectId: 'c', displayName: 'C' },
+    { projectId: 'd', displayName: 'D' },
+  ];
+  const sorted = sortInboxProjects(list, (id) => id === 'c' || id === 'b');
+  assert.deepEqual(sorted.map((p) => p.projectId), ['b', 'c', 'a', 'd']);
 });

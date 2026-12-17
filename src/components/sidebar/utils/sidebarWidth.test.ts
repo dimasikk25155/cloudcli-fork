@@ -6,19 +6,28 @@ import {
   SIDEBAR_INBOX_DEFAULT_WIDTH,
   SIDEBAR_INBOX_MAX_WIDTH,
   SIDEBAR_INBOX_MIN_WIDTH,
+  SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH,
+  SIDEBAR_INBOX_RAIL_MAX_WIDTH,
+  SIDEBAR_INBOX_RAIL_MIN_WIDTH,
+  SIDEBAR_INBOX_RAIL_STORAGE_KEY,
   SIDEBAR_INBOX_WIDTH_STORAGE_KEY,
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
   SIDEBAR_WIDTH_STORAGE_KEY,
+  clampInboxRailWidth,
   clampSidebarInboxWidth,
   clampSidebarWidth,
+  inboxRailMaxWidthFor,
+  inboxRailWidthForKey,
   parseStoredSidebarWidth,
+  readInboxRailWidth,
   readSidebarInboxWidth,
   readSidebarWidth,
   sidebarInboxMaxWidthFor,
   sidebarInboxWidthForKey,
   sidebarMaxWidthFor,
   sidebarWidthForKey,
+  writeInboxRailWidth,
   writeSidebarInboxWidth,
   writeSidebarWidth,
 } from './sidebarWidth.js';
@@ -116,5 +125,33 @@ test('read/writeSidebarInboxWidth хранит ширину отдельно о�
     writeSidebarInboxWidth(SIDEBAR_INBOX_DEFAULT_WIDTH);
     assert.equal(store.has(SIDEBAR_INBOX_WIDTH_STORAGE_KEY), false);
     assert.equal(readSidebarInboxWidth(), SIDEBAR_INBOX_DEFAULT_WIDTH);
+  });
+});
+
+test('clampInboxRailWidth и клавиатура для внутренней колонки проектов', () => {
+  assert.equal(clampInboxRailWidth(80), SIDEBAR_INBOX_RAIL_MIN_WIDTH);
+  assert.equal(clampInboxRailWidth(999), SIDEBAR_INBOX_RAIL_MAX_WIDTH);
+  assert.equal(clampInboxRailWidth(Number.NaN), SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH);
+  // Контейнер 460px → минимум 220px остаётся списку сессий → максимум рейла 240px.
+  assert.equal(inboxRailMaxWidthFor(460), 240);
+  assert.equal(clampInboxRailWidth(300, 460), 240);
+
+  assert.equal(inboxRailWidthForKey('ArrowRight', 216, false), 232);
+  assert.equal(inboxRailWidthForKey('ArrowLeft', 216, true), SIDEBAR_INBOX_RAIL_MIN_WIDTH);
+  assert.equal(inboxRailWidthForKey('Home', 250, false), SIDEBAR_INBOX_RAIL_MIN_WIDTH);
+  assert.equal(inboxRailWidthForKey('End', 200, false, 480), 260);
+  assert.equal(inboxRailWidthForKey('Enter', 300, false), SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH);
+  assert.equal(inboxRailWidthForKey('z', 200, false), null);
+});
+
+test('read/writeInboxRailWidth хранит ширину рейла проектов отдельно', () => {
+  withStorage((store) => {
+    assert.equal(readInboxRailWidth(), SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH);
+    writeInboxRailWidth(264);
+    assert.equal(store.get(SIDEBAR_INBOX_RAIL_STORAGE_KEY), '264');
+    assert.equal(readInboxRailWidth(), 264);
+    writeInboxRailWidth(SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH);
+    assert.equal(store.has(SIDEBAR_INBOX_RAIL_STORAGE_KEY), false);
+    assert.equal(readInboxRailWidth(), SIDEBAR_INBOX_RAIL_DEFAULT_WIDTH);
   });
 });

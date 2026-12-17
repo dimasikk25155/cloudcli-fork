@@ -393,6 +393,7 @@ function Sidebar({
             onOpenAttention={attentionOn ? openAttentionHub : undefined}
             sidebarInboxLayout={sidebarInboxLayout}
             onToggleSidebarLayout={() => setPreference('sidebarInboxLayout', !sidebarInboxLayout)}
+            onQuickArchivedSession={(sessionId) => onSessionDelete?.(sessionId)}
             projectListProps={projectListProps}
             t={t}
           />

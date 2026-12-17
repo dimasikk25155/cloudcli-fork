@@ -126,7 +126,7 @@ export default function ThemePicker({
 
   return (
     <div data-theme-picker>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+      <div className={compact ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-2 gap-3 md:grid-cols-3'}>
         {THEMES.map((id: string) => (
           <ThemeCard
             key={id}
