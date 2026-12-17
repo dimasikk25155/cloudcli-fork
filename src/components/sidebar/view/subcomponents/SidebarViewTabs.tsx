@@ -5,7 +5,7 @@ import { cn } from '../../../../lib/utils';
 import type { SidebarView } from '../../utils/recentChats';
 
 /**
- * «Проекты | Недавние» — the two views of the sidebar: folders, or one flat
+ * «Проекты | Все сессии» — the two views of the sidebar: folders, or one flat
  * list of chats of every project. Same 24 px pill as the other header
  * switches, 44 px to the finger on a phone.
  */
@@ -48,7 +48,7 @@ export default function SidebarViewTabs({
         aria-pressed={view === 'recent'}
         className={segment(view === 'recent', 'right')}
       >
-        <span className="truncate">{t('search.modeRecent', 'Недавние')}</span>
+        <span className="truncate">{t('search.modeRecent', 'Все сессии')}</span>
       </button>
     </div>
   );

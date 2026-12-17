@@ -5,9 +5,11 @@ import type { AttentionItem } from '../../attention/types.js';
 import type { Project } from '../../../types/app.js';
 
 import {
+  buildDismissedRecentChats,
   buildRecentChats,
   canRestore,
   isSidebarView,
+  maxRecentActivityAt,
   readSidebarView,
   recentActivityAt,
   recentCloseReducer,
@@ -278,4 +280,74 @@ test('store source: off reads nothing and never subscribes; on follows the store
   assert.equal(subscribed, 1);
   assert.equal(calls, 1);
   assert.equal(on.getSnapshot(), snapshot);
+});
+
+test('sinceAt cutoff hides older chats and only shows newer ones', () => {
+  const cutoff = Date.parse('2026-12-10T10:00:00Z');
+  const rows = buildRecentChats({
+    items: [
+      item({ sessionId: 'old', updatedAt: '2026-12-10T09:59:59Z' }),
+      item({ sessionId: 'exact', updatedAt: '2026-12-10T10:00:00Z' }),
+      item({ sessionId: 'newer', updatedAt: '2026-12-10T10:00:01Z' }),
+    ],
+    projects: [],
+    sinceAt: cutoff,
+  });
+  assert.deepEqual(rows.map((row) => row.sessionId), ['newer']);
+});
+
+test('excludedProjectIds filters out excluded projects while keeping others', () => {
+  const rows = buildRecentChats({
+    items: [
+      item({ sessionId: 'mdi', projectId: '1f3a0b63-5041-4b75-a5c8-b3aec34b0878' }),
+      item({ sessionId: 'keep', projectId: 'p1' }),
+    ],
+    projects: [],
+    excludedProjectIds: new Set(['1f3a0b63-5041-4b75-a5c8-b3aec34b0878']),
+  });
+  assert.deepEqual(rows.map((row) => row.sessionId), ['keep']);
+});
+
+test('tab-local dismissed hides chat until new activity happens and buildDismissedRecentChats lists hidden rows', () => {
+  const t1 = Date.parse('2026-12-10T10:00:00Z');
+  const t2 = Date.parse('2026-12-10T11:00:00Z');
+  const dismissed = { s1: t1, s2: t2 };
+  const items = [
+    item({ sessionId: 's1', updatedAt: '2026-12-10T10:00:00Z' }),
+    item({ sessionId: 's2', updatedAt: '2026-12-10T10:30:00Z' }),
+    item({ sessionId: 's3', updatedAt: '2026-12-10T12:00:00Z' }),
+  ];
+
+  assert.deepEqual(
+    buildRecentChats({ items, projects: [], dismissed }).map((r) => r.sessionId),
+    ['s3'],
+  );
+  assert.deepEqual(
+    buildDismissedRecentChats({ items, projects: [], dismissed }).map((r) => r.sessionId),
+    ['s2', 's1'],
+  );
+
+  // New activity after dismissedAt resurfaces the chat in main feed and drops it from dismissed list.
+  const updatedItems = [
+    item({ sessionId: 's1', updatedAt: '2026-12-10T10:05:00Z' }),
+    items[1],
+    items[2],
+  ];
+  assert.deepEqual(
+    buildRecentChats({ items: updatedItems, projects: [], dismissed }).map((r) => r.sessionId),
+    ['s3', 's1'],
+  );
+  assert.deepEqual(
+    buildDismissedRecentChats({ items: updatedItems, projects: [], dismissed }).map((r) => r.sessionId),
+    ['s2'],
+  );
+});
+
+test('maxRecentActivityAt returns highest activity timestamp across items and prompts', () => {
+  assert.equal(maxRecentActivityAt([], []), 0);
+  const max = maxRecentActivityAt(
+    [item({ sessionId: 'a', updatedAt: '2026-12-01T10:00:00Z' })],
+    [project({ sessions: [{ id: 'a', lastPromptAt: '2026-12-05T15:00:00Z' }] })],
+  );
+  assert.equal(max, Date.parse('2026-12-05T15:00:00Z'));
 });

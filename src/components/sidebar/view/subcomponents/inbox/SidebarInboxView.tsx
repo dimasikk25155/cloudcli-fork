@@ -560,14 +560,29 @@ export default function SidebarInboxView({
     setTimeout(() => sessionSearchInputRef.current?.focus(), 0);
   };
 
+  const filteredRecentRows = useMemo(() => {
+    const q = sessionQuery.trim().toLowerCase();
+    if (!q) return recentListProps.rows;
+    return recentListProps.rows.filter(
+      (row) => row.projectName.toLowerCase().includes(q) || row.title.toLowerCase().includes(q),
+    );
+  }, [recentListProps.rows, sessionQuery]);
+
+  const effectiveRecentListProps = useMemo(
+    () => (sessionQuery.trim()
+      ? { ...recentListProps, rows: filteredRecentRows, query: sessionQuery }
+      : recentListProps),
+    [filteredRecentRows, recentListProps, sessionQuery],
+  );
+
   const columnTitle = isRecentTab
-    ? 'НЕДАВНИЕ'
+    ? 'ВСЕ СЕССИИ'
     : isAllWaitingMode
       ? 'ЖДУТ ОТВЕТА'
       : FOLDER_META[activeFolder].uppercase;
 
   const sessionCountLabel = isRecentTab
-    ? `${recentListProps.rows.length} чатов`
+    ? `${filteredRecentRows.length} чатов`
     : activeFolder === 'archived'
       ? `${projectArchivedSessions.length} в архиве`
       : `${visibleSessionEntries.length} ${visibleSessionEntries.length === 1 ? 'чат' : 'чатов'}${
@@ -575,7 +590,7 @@ export default function SidebarInboxView({
         }`;
 
   const statusBarCountLabel = isRecentTab
-    ? `${recentListProps.rows.length} чатов`
+    ? `${filteredRecentRows.length} чатов`
     : activeFolder === 'archived'
       ? `${projectArchivedSessions.length} в архиве`
       : `${visibleSessionEntries.length} чатов`;
@@ -1006,7 +1021,7 @@ export default function SidebarInboxView({
       >
         {isRecentTab ? (
           <div className="py-1">
-            <RecentChatsList {...recentListProps} />
+            <RecentChatsList {...effectiveRecentListProps} />
           </div>
         ) : activeFolder === 'archived' ? (
           isArchivedSessionsLoading ? (
@@ -1241,6 +1256,7 @@ export default function SidebarInboxView({
           </button>
           <button
             type="button"
+            data-inbox-tab="all-sessions"
             onClick={() => {
               if (activeFolder === 'archived') {
                 setActiveFolder('recent');
@@ -1255,7 +1271,7 @@ export default function SidebarInboxView({
             )}
           >
             <ArrowUpDown className="h-3.5 w-3.5" />
-            <span>Недавние</span>
+            <span>Все сессии</span>
           </button>
           <button
             type="button"

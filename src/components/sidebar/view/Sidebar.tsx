@@ -225,8 +225,6 @@ function Sidebar({
     projects,
     query: debouncedSearchQuery,
     selectedSessionId: selectedSession?.id ? String(selectedSession.id) : null,
-    onArchived: (sessionId) => onSessionDelete?.(sessionId),
-    onRestored: () => { void refreshProjects(); },
   });
   const recentListProps: ComponentProps<typeof RecentChatsList> = {
     rows: recentChats.rows,
@@ -238,6 +236,12 @@ function Sidebar({
     undo: recentChats.undo,
     restoring: recentChats.restoring,
     error: recentChats.error,
+    projects,
+    excludedProjectIds: recentChats.excludedProjectIds,
+    onToggleExcludeProject: recentChats.toggleExcludeProject,
+    dismissedRows: recentChats.dismissedRows,
+    onRestoreDismissed: recentChats.restoreDismissed,
+    onResetFeed: recentChats.resetFeed,
     onOpen: openRecentChat,
     onClose: recentChats.closeChat,
     onUndo: recentChats.restoreLast,

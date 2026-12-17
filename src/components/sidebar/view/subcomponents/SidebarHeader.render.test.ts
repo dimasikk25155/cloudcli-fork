@@ -58,15 +58,15 @@ const phoneStart = (html: string) => {
 const phoneHeader = (html: string) => html.slice(phoneStart(html));
 const desktopHeader = (html: string) => html.slice(0, phoneStart(html));
 
-test('tabs «Проекты | Недавние» lead the row; the chat order is an icon button without words', () => {
-  // 03.12: the tabs are back. «Недавние» must be in the row once — the chat
-  // order switch is a round icon button, not a second «Недавние» pill.
+test('tabs «Проекты | Все сессии» lead the row; the chat order is an icon button without words', () => {
+  // 03.12: the tabs are back. «Все сессии» must be in the row once — the chat
+  // order switch is a round icon button, not a second pill.
   for (const kind of ['phone', 'desktop'] as const) {
     const row = rowOf(render(), kind);
     assert.match(row, /data-sidebar-view="projects"/, `${kind}: tabs`);
     assert.match(row, /aria-pressed="true"[^>]*><span[^>]*>Проекты</, `${kind}: Проекты is active`);
-    assert.match(row, /aria-pressed="false"[^>]*><span[^>]*>Недавние</, `${kind}: Недавние is not`);
-    assert.equal(row.match(/Недавние/g)?.length, 1, `${kind}: the word once`);
+    assert.match(row, /aria-pressed="false"[^>]*><span[^>]*>Все сессии</, `${kind}: Все сессии is not`);
+    assert.equal(row.match(/Все сессии/g)?.length, 1, `${kind}: the label once`);
     assert.match(row, /<button[^>]*data-session-sort="prompt"/);
     assert.doesNotMatch(row, />Новые</);
     assert.match(row, /aria-label="Project order"/);
@@ -74,11 +74,11 @@ test('tabs «Проекты | Недавние» lead the row; the chat order is
   }
 });
 
-test('on the «Недавние» tab the tab is active and the order switches are hidden', () => {
+test('on the «Все сессии» tab the tab is active and the order switches are hidden', () => {
   for (const kind of ['phone', 'desktop'] as const) {
     const row = rowOf(render('recent'), kind);
     assert.match(row, /data-sidebar-view="recent"/);
-    assert.match(row, /aria-pressed="true"[^>]*><span[^>]*>Недавние</);
+    assert.match(row, /aria-pressed="true"[^>]*><span[^>]*>Все сессии</);
     assert.doesNotMatch(row, /data-session-sort/);
     assert.doesNotMatch(row, /aria-label="Project order"/);
     assert.match(row, /title="Running sessions"/);

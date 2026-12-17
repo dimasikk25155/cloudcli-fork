@@ -1,64 +1,118 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
-import { api } from '../../../utils/api';
+import { authenticatedFetch } from '../../../utils/api';
 import type { Project } from '../../../types/app';
 import { attentionStore } from '../../attention/useAttention';
 import {
+  buildDismissedRecentChats,
   buildRecentChats,
-  canRestore,
-  recentCloseReducer,
+  maxRecentActivityAt,
   recentStoreSource,
-  RECENT_CLOSE_INITIAL,
-  RECENT_ERROR_MS,
   type RecentChatRow,
+  type RecentChatsUndo,
 } from '../utils/recentChats';
+import {
+  createInitialRecentFeedConfig,
+  DEFAULT_EXCLUDED_PROJECT_IDS,
+  dismissRecentChat,
+  normalizeRecentFeedConfig,
+  readStoredRecentFeedConfig,
+  resetRecentFeedSince,
+  restoreDismissedChat,
+  subscribeRecentFeedConfig,
+  toggleExcludedProject,
+  writeStoredRecentFeedConfig,
+  type RecentFeedConfig,
+} from '../utils/recentFeedConfig';
 
-/** How long «Чат в архиве · Вернуть» stays on screen. */
+/** How long «Скрыто из «Всех сессий» · Вернуть» stays on screen. */
 export const RECENT_UNDO_MS = 6_000;
 
 type UseRecentChatsInput = {
-  /** True only while the «Недавние» tab is open. */
+  /** True only while the «Все сессии» tab is open. */
   enabled: boolean;
   projects: Project[];
   /** Search query (already debounced). */
   query: string;
   selectedSessionId: string | null;
-  /** The chat is archived on the server: drop it from the app state. */
-  onArchived: (sessionId: string) => void;
-  /** The chat came back from the archive: re-read the projects. */
-  onRestored: () => void;
 };
 
 /**
- * Data of the «Недавние» tab: the status store (every non-archived chat that
- * has a status) joined with the loaded projects. ✕ archives at once and keeps
- * a 6 s «Вернуть»; the decision logic is the pure `recentCloseReducer`.
+ * Data of the «Все сессии» tab: live feed filtered by a zero-baseline cutoff
+ * (`sinceAt`), project exclusions (with `million-dollar-idea` pre-excluded),
+ * and tab-local dismissed chats. ✕ hides a chat ONLY inside this tab and never
+ * touches the global Archive.
  */
 export function useRecentChats({
   enabled,
   projects,
   query,
   selectedSessionId,
-  onArchived,
-  onRestored,
 }: UseRecentChatsInput): {
   rows: RecentChatRow[];
+  dismissedRows: RecentChatRow[];
   total: number;
+  excludedProjectIds: string[];
+  toggleExcludeProject: (projectId: string) => void;
   closeChat: (row: RecentChatRow) => void;
-  undo: { sessionId: string; title: string } | null;
+  restoreDismissed: (sessionId: string) => void;
+  resetFeed: () => void;
+  undo: RecentChatsUndo | null;
   restoreLast: () => void;
-  /** «Вернуть» request in flight: the button is busy. */
   restoring: boolean;
   error: 'archive' | 'restore' | null;
 } {
-  // The whole status store is read only on the «Недавние» tab: on «Проекты»
+  // The whole status store is read only on the «Все сессии» tab: on «Проекты»
   // a status change must not re-render the sidebar.
   const source = useMemo(() => recentStoreSource(attentionStore, enabled), [enabled]);
   const { items, loaded } = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
-  const [state, dispatch] = useReducer(recentCloseReducer, RECENT_CLOSE_INITIAL);
+
+  const [config, setConfig] = useState<RecentFeedConfig | null>(() => readStoredRecentFeedConfig());
+  const [serverChecked, setServerChecked] = useState(false);
+  const [undo, setUndo] = useState<RecentChatsUndo | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Sync guard against a double tap that lands before the next render.
-  const restoringRef = useRef(false);
+  const localMutatedRef = useRef(false);
+
+  const persistConfig = useCallback((next: RecentFeedConfig) => {
+    localMutatedRef.current = true;
+    setConfig(next);
+    writeStoredRecentFeedConfig(next);
+    authenticatedFetch('/api/settings/ui-preferences', {
+      method: 'PUT',
+      body: JSON.stringify({ recentFeedConfig: JSON.stringify(next) }),
+    }).catch((error) => {
+      console.warn('Failed to sync recent feed config to account:', error);
+    });
+  }, []);
+
+  useEffect(() => subscribeRecentFeedConfig(() => {
+    setConfig(readStoredRecentFeedConfig());
+  }), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    authenticatedFetch('/api/settings/ui-preferences')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (cancelled || localMutatedRef.current) return;
+        const serverConfig = normalizeRecentFeedConfig(data?.preferences?.recentFeedConfig);
+        if (serverConfig) {
+          setConfig(serverConfig);
+          writeStoredRecentFeedConfig(serverConfig);
+        }
+      })
+      .catch((error) => {
+        console.warn('Failed to load account recent feed config:', error);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setServerChecked(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Statuses off in the mods, or not read yet: ask once when the tab opens.
   useEffect(() => {
@@ -67,98 +121,145 @@ export function useRecentChats({
     }
   }, [enabled, loaded]);
 
-  // A closed chat the server no longer lists is archived: forget its id, so a
-  // chat brought back any way (the «Архив» tab) is a row again.
+  // First visit (no local or server config yet): start fresh from zero at the
+  // newest existing activity so 1068 old chats never appear on screen.
   useEffect(() => {
-    if (enabled && loaded) {
-      dispatch({ type: 'sync', presentIds: new Set(items.map((entry) => entry.sessionId)) });
+    if (!enabled || !serverChecked || config !== null || !loaded) {
+      return;
     }
-  }, [enabled, items, loaded]);
-
-  // The error goes away by itself (or with the next action, see the reducer).
-  useEffect(() => {
-    if (!state.error) return undefined;
-    const timer = setTimeout(() => dispatch({ type: 'clearError' }), RECENT_ERROR_MS);
-    return () => clearTimeout(timer);
-  }, [state.error]);
+    const maxActivity = maxRecentActivityAt(items, projects);
+    const initial = createInitialRecentFeedConfig(Date.now(), projects, maxActivity);
+    persistConfig(initial);
+  }, [config, enabled, items, loaded, persistConfig, projects, serverChecked]);
 
   useEffect(() => () => {
     if (undoTimer.current) clearTimeout(undoTimer.current);
   }, []);
 
+  // While config is initializing on first run, clamp to MAX_SAFE_INTEGER so
+  // old chats never flash before the baseline is saved.
+  const effectiveSinceAt = config ? config.sinceAt : Number.MAX_SAFE_INTEGER;
+  const excludedProjectIds = useMemo(
+    () => (config ? config.excludedProjectIds : [...DEFAULT_EXCLUDED_PROJECT_IDS]),
+    [config],
+  );
+  const excludedSet = useMemo(() => new Set(excludedProjectIds), [excludedProjectIds]);
+  const dismissed = useMemo(() => (config ? config.dismissed : {}), [config]);
+
+  const getCurrentConfig = useCallback((): RecentFeedConfig => {
+    if (config) return config;
+    return createInitialRecentFeedConfig(Date.now(), projects, maxRecentActivityAt(items, projects));
+  }, [config, items, projects]);
+
+  const scheduleUndo = useCallback((nextUndo: RecentChatsUndo) => {
+    setUndo(nextUndo);
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    undoTimer.current = setTimeout(() => {
+      setUndo((current) => (current === nextUndo ? null : current));
+    }, RECENT_UNDO_MS);
+  }, []);
+
   const all = useMemo(
     () => (enabled
-      ? buildRecentChats({ items, projects, closedIds: state.closedIds, keepId: selectedSessionId })
+      ? buildRecentChats({
+          items,
+          projects,
+          keepId: selectedSessionId,
+          sinceAt: effectiveSinceAt,
+          excludedProjectIds: excludedSet,
+          dismissed,
+        })
       : []),
-    [enabled, items, projects, state.closedIds, selectedSessionId],
+    [dismissed, effectiveSinceAt, enabled, excludedSet, items, projects, selectedSessionId],
   );
+
   const rows = useMemo(
     () => (enabled && query.trim()
-      ? buildRecentChats({ items, projects, closedIds: state.closedIds, keepId: selectedSessionId, query })
+      ? buildRecentChats({
+          items,
+          projects,
+          keepId: selectedSessionId,
+          query,
+          sinceAt: effectiveSinceAt,
+          excludedProjectIds: excludedSet,
+          dismissed,
+        })
       : all),
-    [all, enabled, items, projects, query, selectedSessionId, state.closedIds],
+    [all, dismissed, effectiveSinceAt, enabled, excludedSet, items, projects, query, selectedSessionId],
   );
 
+  const dismissedRows = useMemo(
+    () => (enabled
+      ? buildDismissedRecentChats({
+          items,
+          projects,
+          keepId: selectedSessionId,
+          sinceAt: effectiveSinceAt,
+          excludedProjectIds: excludedSet,
+          dismissed,
+        })
+      : []),
+    [dismissed, effectiveSinceAt, enabled, excludedSet, items, projects, selectedSessionId],
+  );
+
+  const toggleExcludeProject = useCallback((projectId: string) => {
+    persistConfig(toggleExcludedProject(getCurrentConfig(), projectId));
+  }, [getCurrentConfig, persistConfig]);
+
   const closeChat = useCallback((row: RecentChatRow) => {
-    dispatch({ type: 'close', sessionId: row.sessionId, title: row.title });
-    if (undoTimer.current) clearTimeout(undoTimer.current);
-    undoTimer.current = setTimeout(
-      () => dispatch({ type: 'undoExpired', sessionId: row.sessionId }),
-      RECENT_UNDO_MS,
-    );
-    void (async () => {
-      try {
-        const response = await api.deleteSession(row.sessionId, false);
-        if (!response.ok) {
-          dispatch({ type: 'closeFailed', sessionId: row.sessionId });
-          return;
-        }
-        onArchived(row.sessionId);
-        // Read the list now, whatever the tab: the confirmed archive frees the id.
-        await attentionStore.refresh();
-        const snapshot = attentionStore.getSnapshot();
-        if (snapshot.loaded) {
-          dispatch({ type: 'sync', presentIds: new Set(snapshot.items.map((entry) => entry.sessionId)) });
-        }
-      } catch (error) {
-        console.error('[Sidebar] Failed to archive a recent chat:', error);
-        dispatch({ type: 'closeFailed', sessionId: row.sessionId });
-      }
-    })();
-  }, [onArchived]);
+    const dismissedAt = Math.max(Date.now(), row.activityAt);
+    persistConfig(dismissRecentChat(getCurrentConfig(), row.sessionId, dismissedAt));
+    scheduleUndo({ kind: 'dismiss', sessionId: row.sessionId, title: row.title });
+  }, [getCurrentConfig, persistConfig, scheduleUndo]);
+
+  const restoreDismissed = useCallback((sessionId: string) => {
+    persistConfig(restoreDismissedChat(getCurrentConfig(), sessionId));
+    setUndo((current) => (
+      current && (current.kind === undefined || current.kind === 'dismiss') && current.sessionId === sessionId
+        ? null
+        : current
+    ));
+  }, [getCurrentConfig, persistConfig]);
+
+  const resetFeed = useCallback(() => {
+    const current = getCurrentConfig();
+    const nextSince = Math.max(Date.now(), maxRecentActivityAt(items, projects));
+    persistConfig(resetRecentFeedSince(current, nextSince));
+    scheduleUndo({
+      kind: 'reset',
+      previousSinceAt: current.sinceAt,
+      previousDismissed: current.dismissed,
+    });
+  }, [getCurrentConfig, items, persistConfig, projects, scheduleUndo]);
 
   const restoreLast = useCallback(() => {
-    const target = state.undo;
-    if (!target || restoringRef.current || !canRestore(state)) return;
-    restoringRef.current = true;
+    if (!undo) return;
     if (undoTimer.current) clearTimeout(undoTimer.current);
-    dispatch({ type: 'restoreStarted', sessionId: target.sessionId });
-    void (async () => {
-      try {
-        const response = await api.restoreSession(target.sessionId);
-        if (!response.ok) {
-          dispatch({ type: 'restoreFailed', sessionId: target.sessionId });
-          return;
-        }
-        dispatch({ type: 'restored', sessionId: target.sessionId });
-        onRestored();
-        void attentionStore.refresh();
-      } catch (error) {
-        console.error('[Sidebar] Failed to restore a recent chat:', error);
-        dispatch({ type: 'restoreFailed', sessionId: target.sessionId });
-      } finally {
-        restoringRef.current = false;
-      }
-    })();
-  }, [onRestored, state]);
+    const current = getCurrentConfig();
+    if (undo.kind === 'reset') {
+      persistConfig({
+        ...current,
+        sinceAt: undo.previousSinceAt,
+        dismissed: undo.previousDismissed,
+      });
+    } else {
+      persistConfig(restoreDismissedChat(current, undo.sessionId));
+    }
+    setUndo(null);
+  }, [getCurrentConfig, persistConfig, undo]);
 
   return {
     rows,
+    dismissedRows,
     total: all.length,
+    excludedProjectIds,
+    toggleExcludeProject,
     closeChat,
-    undo: state.undo,
+    restoreDismissed,
+    resetFeed,
+    undo,
     restoreLast,
-    restoring: state.restoring !== null,
-    error: state.error,
+    restoring: false,
+    error: null,
   };
 }

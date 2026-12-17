@@ -177,6 +177,8 @@ test('мобилка: рисует выбранную колонку без сж
 
 test('все поля поиска в инбоксе имеют type=search и autoComplete=off', () => {
   const html = renderInbox();
+  assert.match(html, /data-inbox-tab="all-sessions"[^>]*>[\s\S]*Все сессии/);
+  assert.match(html, /type="search"/);
   const inputs = [...html.matchAll(/<input\b[^>]*>/g)].map((m) => m[0]);
   assert.ok(inputs.length >= 1);
   for (const input of inputs) {
@@ -184,4 +186,10 @@ test('все поля поиска в инбоксе имеют type=search и a
     assert.match(input, /autoComplete="off"|autocomplete="off"/);
     assert.doesNotMatch(input, /type="text"/);
   }
+});
+
+test('при переключении на верхнюю вкладку показывается заголовок «ВСЕ СЕССИИ»', () => {
+  const html = renderInbox({ searchMode: 'recent' });
+  assert.match(html, /ВСЕ СЕССИИ/);
+  assert.match(html, /data-recent-list/);
 });

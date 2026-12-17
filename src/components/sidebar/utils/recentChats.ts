@@ -3,7 +3,7 @@ import type { LLMProvider, Project, ProjectSession } from '../../../types/app';
 import type { AttentionItem, AttentionState } from '../../attention/types';
 import { knownProvider } from '../../attention/utils/provider';
 
-/** Sidebar tabs: folders («Проекты») or the flat list of chats of all projects («Недавние»). */
+/** Sidebar tabs: folders («Проекты») or the flat list of chats of all projects («Все сессии»). */
 export type SidebarView = 'projects' | 'recent';
 export const SIDEBAR_VIEW_STORAGE_KEY = 'neo3-sidebar-view';
 export const RECENT_CHATS_PAGE_SIZE = 50;
@@ -39,20 +39,12 @@ export function recentActivityAt(item: AttentionItem, session?: ProjectSession |
   return Math.max(toMs(item.updatedAt), toMs(session?.lastPromptAt));
 }
 
-/**
- * Rows of the «Недавние» tab: one per status item, newest first. Nothing is
- * dropped by age or state — a finished chat stays until it is closed with ✕.
- */
-export function buildRecentChats(input: {
-  items: readonly AttentionItem[];
-  projects: readonly Project[];
-  closedIds?: ReadonlySet<string>;
-  keepId?: string | null;
-  query?: string;
-}): RecentChatRow[] {
-  const { items, projects, closedIds, keepId } = input;
-  const query = (input.query ?? '').trim().toLowerCase();
+type RecentBuildMaps = {
+  projectById: Map<string, Project>;
+  sessionById: Map<string, ProjectSession>;
+};
 
+function buildLookupMaps(projects: readonly Project[]): RecentBuildMaps {
   const projectById = new Map<string, Project>();
   const sessionById = new Map<string, ProjectSession>();
   for (const project of projects) {
@@ -61,40 +53,145 @@ export function buildRecentChats(input: {
       sessionById.set(String(session.id), session);
     }
   }
+  return { projectById, sessionById };
+}
+
+function buildRowFromItem(
+  item: AttentionItem,
+  maps: RecentBuildMaps,
+  keepId?: string | null,
+  query?: string,
+): RecentChatRow | null {
+  const id = item.sessionId;
+  const session = maps.sessionById.get(id) ?? null;
+  if (id !== keepId && session?.links) {
+    const hasLiveRelayChild = session.links.children.some(
+      (child) => child.relation === 'relay' && !child.isArchived,
+    );
+    if (hasLiveRelayChild || session.links.parent?.relation === 'thread') return null;
+  }
+  const project = maps.projectById.get(item.projectId) ?? null;
+  const projectName = project?.displayName || item.projectName || '';
+  const title = displayChatTitle(session?.summary || session?.name || item.title || '');
+  if (query && !projectName.toLowerCase().includes(query) && !title.toLowerCase().includes(query)) {
+    return null;
+  }
+  return {
+    sessionId: id,
+    projectId: item.projectId,
+    projectName,
+    title,
+    provider: knownProvider(item.provider),
+    state: item.state,
+    unread: item.unread,
+    activityAt: recentActivityAt(item, session),
+    project,
+    item,
+  };
+}
+
+/** Highest `recentActivityAt` timestamp across all attention items (0 if empty). */
+export function maxRecentActivityAt(
+  items: readonly AttentionItem[],
+  projects: readonly Project[],
+): number {
+  const { sessionById } = buildLookupMaps(projects);
+  let max = 0;
+  for (const item of items) {
+    const at = recentActivityAt(item, sessionById.get(item.sessionId) ?? null);
+    if (at > max) max = at;
+  }
+  return max;
+}
+
+/**
+ * Rows of the «Все сессии» tab: one per status item, newest first. Supports
+ * zero-baseline cutoff (`sinceAt`), project exclusions, and tab-local dismiss.
+ */
+export function buildRecentChats(input: {
+  items: readonly AttentionItem[];
+  projects: readonly Project[];
+  closedIds?: ReadonlySet<string>;
+  keepId?: string | null;
+  query?: string;
+  sinceAt?: number;
+  excludedProjectIds?: ReadonlySet<string>;
+  dismissed?: Readonly<Record<string, number>>;
+}): RecentChatRow[] {
+  const {
+    items,
+    projects,
+    closedIds,
+    keepId,
+    sinceAt = 0,
+    excludedProjectIds,
+    dismissed,
+  } = input;
+  const query = (input.query ?? '').trim().toLowerCase();
+  const maps = buildLookupMaps(projects);
 
   const rows: RecentChatRow[] = [];
   for (const item of items) {
     const id = item.sessionId;
     if (closedIds?.has(id)) continue;
-    const session = sessionById.get(id) ?? null;
-    if (id !== keepId && session?.links) {
-      const hasLiveRelayChild = session.links.children.some(
-        (child) => child.relation === 'relay' && !child.isArchived,
-      );
-      if (hasLiveRelayChild || session.links.parent?.relation === 'thread') continue;
-    }
-    const project = projectById.get(item.projectId) ?? null;
-    const projectName = project?.displayName || item.projectName || '';
-    const title = displayChatTitle(session?.summary || session?.name || item.title || '');
-    if (query && !projectName.toLowerCase().includes(query) && !title.toLowerCase().includes(query)) {
-      continue;
-    }
-    rows.push({
-      sessionId: id,
-      projectId: item.projectId,
-      projectName,
-      title,
-      provider: knownProvider(item.provider),
-      state: item.state,
-      unread: item.unread,
-      activityAt: recentActivityAt(item, session),
-      project,
-      item,
-    });
+    if (excludedProjectIds?.has(item.projectId)) continue;
+    const row = buildRowFromItem(item, maps, keepId, query);
+    if (!row) continue;
+    if (sinceAt > 0 && row.activityAt <= sinceAt) continue;
+    const dismissedAt = dismissed?.[id];
+    if (typeof dismissedAt === 'number' && row.activityAt <= dismissedAt) continue;
+    rows.push(row);
   }
 
   rows.sort((a, b) => b.activityAt - a.activityAt || a.sessionId.localeCompare(b.sessionId));
   return rows;
+}
+
+/**
+ * Tab-local dismissed chats inside «Все сессии»: passes `sinceAt` and
+ * `excludedProjectIds`, and has `activityAt <= dismissed[id]`.
+ * Sorted by `dismissed[id]` descending (most recently hidden first).
+ */
+export function buildDismissedRecentChats(input: {
+  items: readonly AttentionItem[];
+  projects: readonly Project[];
+  sinceAt?: number;
+  excludedProjectIds?: ReadonlySet<string>;
+  dismissed: Readonly<Record<string, number>>;
+  keepId?: string | null;
+  query?: string;
+}): RecentChatRow[] {
+  const {
+    items,
+    projects,
+    sinceAt = 0,
+    excludedProjectIds,
+    dismissed,
+    keepId,
+  } = input;
+  const query = (input.query ?? '').trim().toLowerCase();
+  const maps = buildLookupMaps(projects);
+
+  const rows: Array<{ row: RecentChatRow; dismissedAt: number }> = [];
+  for (const item of items) {
+    const id = item.sessionId;
+    const dismissedAt = dismissed[id];
+    if (typeof dismissedAt !== 'number') continue;
+    if (excludedProjectIds?.has(item.projectId)) continue;
+    const row = buildRowFromItem(item, maps, keepId, query);
+    if (!row) continue;
+    if (sinceAt > 0 && row.activityAt <= sinceAt) continue;
+    if (row.activityAt > dismissedAt) continue;
+    rows.push({ row, dismissedAt });
+  }
+
+  rows.sort(
+    (a, b) =>
+      b.dismissedAt - a.dismissedAt
+      || b.row.activityAt - a.row.activityAt
+      || a.row.sessionId.localeCompare(b.row.sessionId),
+  );
+  return rows.map((entry) => entry.row);
 }
 
 export function isSidebarView(value: unknown): value is SidebarView {
@@ -117,6 +214,11 @@ export function writeSidebarView(view: SidebarView): void {
     // Private mode / full storage: the tab still applies until reload.
   }
 }
+
+/** Undo payload for the 6 s toast bar in «Все сессии». */
+export type RecentChatsUndo =
+  | { kind?: 'dismiss'; sessionId: string; title: string }
+  | { kind: 'reset'; previousSinceAt: number; previousDismissed: Record<string, number> };
 
 /** How long an archive/restore error stays on screen. */
 export const RECENT_ERROR_MS = 6_000;

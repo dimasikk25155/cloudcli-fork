@@ -37,6 +37,8 @@ const ALLOWED_KEYS = new Set([
   'sidebarVisible',
   // Two-column sidebar layout: Projects rail + Sessions inbox list.
   'sidebarInboxLayout',
+  // JSON-строка настроек вкладки «Все сессии»: sinceAt, excludedProjectIds, dismissed.
+  'recentFeedConfig',
   'voiceEnabled',
   // «Авто-перенос» включается сам в каждом новом чате (auto-relay module).
   'autoRelayNewChats',

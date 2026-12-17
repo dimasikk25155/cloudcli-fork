@@ -13,6 +13,7 @@ const KEY_LABELS: Record<string, string> = {
   sendByDoubleEnter: 'Отправка по двойному Enter',
   sidebarVisible: 'Список слева',
   sidebarInboxLayout: 'Две колонки (Проекты → Сессии)',
+  recentFeedConfig: 'Фильтры вкладки «Все сессии»',
   voiceEnabled: 'Голосовой ввод',
   autoRelayNewChats: 'Авто-перенос в новых чатах',
   workbenchLayout: 'Раскладка рабочего стола',

@@ -41,7 +41,7 @@ test('a row shows project and chat name, no age, a named close button', () => {
   assert.match(html, /data-recent-chat="s1"/);
   assert.match(html, /data-recent-project[^>]*>Tyres KZ</);
   assert.match(html, /data-recent-title[^>]*>Чат 1</);
-  assert.match(html, /aria-label="Архивировать чат"/);
+  assert.match(html, /aria-label="Скрыть из «Всех сессий»"/);
   assert.doesNotMatch(html, /\d+\s?(ч|h|hr|мин|min|d)\b/);
   assert.doesNotMatch(html, /назад|ago/);
 });
@@ -75,18 +75,37 @@ test('first 50 rows and «Показать ещё»', () => {
 });
 
 test('empty states: nothing yet vs nothing found by the search', () => {
-  assert.match(render([], { total: 0 }), /Здесь появятся чаты/);
+  assert.match(render([], { total: 0 }), /Пока пусто/);
   const found = render([], { total: 4, query: 'zzz' });
   assert.match(found, /Ничего не нашлось/);
   assert.match(found, /data-recent-empty="search"/);
 });
 
 test('undo bar and archive error', () => {
-  const html = render([row(1)], { undo: { sessionId: 's9', title: 'X' }, error: 'archive' });
-  assert.match(html, /Чат в архиве/);
+  const html = render([row(1)], { undo: { kind: 'dismiss', sessionId: 's9', title: 'X' }, error: 'archive' });
+  assert.match(html, /Скрыто из «Всех сессий»/);
   assert.match(html, />Вернуть</);
   assert.match(html, /role="alert"/);
+  const resetHtml = render([], { undo: { kind: 'reset', previousSinceAt: 100, previousDismissed: {} } });
+  assert.match(resetHtml, /Список очищен/);
   assert.doesNotMatch(render([row(1)]), /Вернуть|role="alert"/);
+});
+
+test('renders exclusions toggle with count, hidden toggle, and reset button when provided', () => {
+  const html = render([row(1)], {
+    excludedProjectIds: ['p-mdi'],
+    onToggleExcludeProject: noop,
+    dismissedRows: [row(2)],
+    onRestoreDismissed: noop,
+    onResetFeed: noop,
+  });
+  assert.match(html, /data-recent-exclusions-toggle/);
+  assert.match(html, /Исключения/);
+  assert.match(html, /data-recent-exclusions-count[^>]*>1</);
+  assert.match(html, /data-recent-dismissed-toggle/);
+  assert.match(html, /Скрытые/);
+  assert.match(html, /data-recent-reset-button/);
+  assert.match(html, /Очистить/);
 });
 
 test('chat order switch is one icon button, no words, flips created and prompt', () => {
@@ -132,7 +151,7 @@ test('«Вернуть» is 44 px to the finger on a phone and is busy while the
 
 test('a failed restore reads differently from a failed archive', () => {
   assert.match(render([row(1)], { error: 'restore' }), /Не удалось вернуть чат/);
-  assert.match(render([row(1)], { error: 'archive' }), /Не удалось архивировать чат/);
+  assert.match(render([row(1)], { error: 'archive' }), /Не удалось скрыть чат/);
 });
 
 test('«by my last message» is not a clock: the project order next to it already is one', () => {
