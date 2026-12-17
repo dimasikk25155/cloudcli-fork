@@ -234,6 +234,10 @@
         "description": "Turn off to remove the image and keep only the theme colours"
       }
     },
+    "sidebarInboxLayout": {
+      "label": "Two-column sidebar (Projects → Sessions)",
+      "description": "Projects rail with counters on the left, mail-style session list with previews beside it"
+    },
     "uiScale": {
       "title": "Readability",
       "label": "Interface scale",

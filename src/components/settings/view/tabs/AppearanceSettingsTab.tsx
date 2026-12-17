@@ -15,6 +15,7 @@ import SettingsCard from '../SettingsCard';
 import SettingsRow from '../SettingsRow';
 import SettingsSection from '../SettingsSection';
 import SettingsToggle from '../SettingsToggle';
+import { useUiPreferences } from '../../../../hooks/useUiPreferences';
 
 import SettingsProfileSection from './profile/SettingsProfileSection';
 import ThemePicker from './ThemePicker';
@@ -56,6 +57,7 @@ export default function AppearanceSettingsTab({
     uploadCustomBackground,
     clearCustomBackground,
   } = useTheme();
+  const { preferences, setPreference } = useUiPreferences();
   const backgroundVariants = shaderEnabled ? backgroundsForTheme(theme) : [];
   const liveWallpaperTheme = isVideoTheme(theme);
   const liveWallpaperValue = liveWallpaperSelectValue(shaderEnabled, backgroundVariant, theme);
@@ -198,6 +200,23 @@ export default function AppearanceSettingsTab({
                 <span className="text-xs text-destructive md:text-right">{backgroundError}</span>
               )}
             </div>
+          </SettingsRow>
+
+          <SettingsRow
+            label={t('appearanceSettings.sidebarInboxLayout.label', {
+              defaultValue: 'Две колонки сайдбара (Проекты → Сессии)',
+            })}
+            description={t('appearanceSettings.sidebarInboxLayout.description', {
+              defaultValue: 'Слева проекты со счётчиками, рядом список сессий с превью как в почте',
+            })}
+          >
+            <SettingsToggle
+              checked={preferences.sidebarInboxLayout}
+              onChange={(checked) => setPreference('sidebarInboxLayout', checked)}
+              ariaLabel={t('appearanceSettings.sidebarInboxLayout.label', {
+                defaultValue: 'Две колонки сайдбара (Проекты → Сессии)',
+              })}
+            />
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>

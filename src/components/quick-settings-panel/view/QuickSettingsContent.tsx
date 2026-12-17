@@ -1,5 +1,6 @@
-import { ArrowRightLeft, Image as ImageIcon, Palette, Sparkles } from 'lucide-react';
+import { ArrowRightLeft, Columns2, Image as ImageIcon, Palette, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useUiPreferences } from '../../../hooks/useUiPreferences';
 
 import {
   useTheme,
@@ -61,6 +62,7 @@ export default function QuickSettingsContent({
     setThemeBackground,
     setLiveWallpaper,
   } = useTheme();
+  const { preferences: uiPreferences, setPreference: setUiPreference } = useUiPreferences();
   // Селектор картинки показываем только там, где есть из чего выбирать.
   const backgroundVariants = shaderEnabled ? backgroundsForTheme(theme) : [];
   const liveWallpaperTheme = isVideoTheme(theme);
@@ -149,6 +151,14 @@ export default function QuickSettingsContent({
           </>
         )}
         <LanguageSelector compact />
+        <QuickSettingsToggleRow
+          label={t('appearanceSettings.sidebarInboxLayout.label', {
+            defaultValue: 'Две колонки (Проекты → Сессии)',
+          })}
+          icon={Columns2}
+          checked={uiPreferences.sidebarInboxLayout}
+          onCheckedChange={(checked) => setUiPreference('sidebarInboxLayout', checked)}
+        />
       </QuickSettingsSection>
 
       <QuickSettingsSection title={t('quickSettings.sections.toolDisplay')}>

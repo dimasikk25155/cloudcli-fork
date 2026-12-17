@@ -16,6 +16,7 @@ import SidebarFooter from './SidebarFooter';
 import SidebarHeader from './SidebarHeader';
 import SidebarResizeHandle, { useSidebarWidth } from './SidebarResizeHandle';
 import SidebarProjectList, { type SidebarProjectListProps } from './SidebarProjectList';
+import SidebarInboxView from './inbox/SidebarInboxView';
 
 type ArchivedSessionGroup = {
   key: string;
@@ -125,6 +126,8 @@ type SidebarContentProps = {
   onSessionSortOrderChange?: (order: SessionSortOrder) => void;
   /** Счётчик «Канцелярии» — на кнопке «Настройки» внизу. */
   attentionCount?: number;
+  sidebarInboxLayout?: boolean;
+  onToggleSidebarLayout?: () => void;
   projectListProps: SidebarProjectListProps;
   t: TFunction;
 };
@@ -163,6 +166,8 @@ export default function SidebarContent({
   sessionSortOrder,
   onSessionSortOrderChange,
   attentionCount = 0,
+  sidebarInboxLayout = false,
+  onToggleSidebarLayout,
   projectListProps,
   t,
 }: SidebarContentProps) {
@@ -170,7 +175,7 @@ export default function SidebarContent({
   // Ширина на компьютере — тянется за правый край (SidebarResizeHandle);
   // на телефоне панель — шторка своей ширины, ручки нет.
   const rootRef = useRef<HTMLDivElement>(null);
-  const { width: sidebarWidth, commitWidth } = useSidebarWidth();
+  const { width: sidebarWidth, commitWidth } = useSidebarWidth(sidebarInboxLayout);
 
   return (
     // Размытие даёт обёртка (`.app-sidebar`, на телефоне ещё и лист стекла),
@@ -182,9 +187,67 @@ export default function SidebarContent({
       style={isMobile ? undefined : { width: sidebarWidth }}
     >
       {!isMobile && (
-        <SidebarResizeHandle targetRef={rootRef} width={sidebarWidth} onCommit={commitWidth} />
+        <SidebarResizeHandle
+          targetRef={rootRef}
+          width={sidebarWidth}
+          onCommit={commitWidth}
+          inboxMode={sidebarInboxLayout}
+        />
       )}
       <SessionMoveNewProjectZone />
+      {sidebarInboxLayout && onToggleSidebarLayout ? (
+        <SidebarInboxView
+          isPWA={isPWA}
+          isMobile={isMobile}
+          isLoading={isLoading}
+          projects={projects}
+          filteredProjects={projectListProps.filteredProjects}
+          selectedProject={projectListProps.selectedProject}
+          selectedSession={projectListProps.selectedSession}
+          activeSessions={projectListProps.activeSessions}
+          currentTime={projectListProps.currentTime}
+          runningSessionsCount={runningSessionsCount}
+          getProjectSessions={projectListProps.getProjectSessions}
+          loadingMoreProjects={projectListProps.loadingMoreProjects}
+          sessionPreviewKeepIds={projectListProps.sessionPreviewKeepIds}
+          recentListProps={recentListProps}
+          archivedSessions={archivedSessions}
+          isArchivedSessionsLoading={isArchivedSessionsLoading}
+          searchFilter={searchFilter}
+          onSearchFilterChange={onSearchFilterChange}
+          onClearSearchFilter={onClearSearchFilter}
+          searchMode={searchMode}
+          onSearchModeChange={onSearchModeChange}
+          projectSortOrder={projectSortOrder}
+          onProjectSortOrderChange={onProjectSortOrderChange}
+          sessionSortOrder={sessionSortOrder}
+          onSessionSortOrderChange={onSessionSortOrderChange}
+          editingSession={projectListProps.editingSession}
+          editingSessionName={projectListProps.editingSessionName}
+          onEditingSessionNameChange={projectListProps.onEditingSessionNameChange}
+          onStartEditingSession={projectListProps.onStartEditingSession}
+          onCancelEditingSession={projectListProps.onCancelEditingSession}
+          onSaveEditingSession={projectListProps.onSaveEditingSession}
+          onDeleteSession={projectListProps.onDeleteSession}
+          onArchivedSessionClick={onArchivedSessionClick}
+          onRestoreArchivedSession={onRestoreArchivedSession}
+          onDeleteArchivedSession={onDeleteArchivedSession}
+          onProjectSelect={projectListProps.onProjectSelect}
+          onSessionSelect={projectListProps.onSessionSelect}
+          onNewSession={projectListProps.onNewSession}
+          onLoadMoreSessions={projectListProps.onLoadMoreSessions}
+          onRefresh={onRefresh}
+          isRefreshing={isRefreshing}
+          onCreateProject={onCreateProject}
+          onCollapseSidebar={onCollapseSidebar}
+          onShowSettings={onShowSettings}
+          onGoHome={onGoHome}
+          onOpenAttention={onOpenAttention}
+          onToggleSidebarLayout={onToggleSidebarLayout}
+          t={t}
+        />
+      ) : (
+      <>
       <SidebarHeader
         isPWA={isPWA}
         isMobile={isMobile}
@@ -208,6 +271,7 @@ export default function SidebarContent({
         onProjectSortOrderChange={onProjectSortOrderChange}
         sessionSortOrder={sessionSortOrder}
         onSessionSortOrderChange={onSessionSortOrderChange}
+        onToggleSidebarLayout={onToggleSidebarLayout}
         t={t}
       />
 
@@ -453,6 +517,8 @@ export default function SidebarContent({
         attentionCount={attentionCount}
         t={t}
       />
+      </>
+      )}
     </div>
   );
 }

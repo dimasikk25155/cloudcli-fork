@@ -1,0 +1,270 @@
+import type { SessionActivityMap } from '../../../hooks/useSessionProtection';
+import type { LLMProvider, Project } from '../../../types/app';
+import type { AttentionItem } from '../../attention/types';
+import { attentionGroupOf, countAttention } from '../../attention/utils/attentionModel';
+import { pinnedFirst } from '../groups/groupsModel';
+import type { SessionSortOrder, SessionWithProvider } from '../types/types';
+
+import { agentLabel } from './agentLabel';
+import { hideRelayedChats } from './sessionTree';
+import { getSessionTime, sortSessionsByPrompt, type SessionLinkLine } from './utils';
+
+export type InboxFolder = 'all' | 'waiting' | 'running' | 'pinned' | 'archived';
+export type InboxProviderFilter = 'all' | LLMProvider;
+
+export type ProjectInboxStats = {
+  totalSessions: number;
+  waitingCount: number;
+  runningCount: number;
+  failedCount: number;
+  unreadDoneCount: number;
+  badgeCount: number;
+  hasActivity: boolean;
+};
+
+export type FilterInboxSessionsOptions = {
+  folder: InboxFolder;
+  providerFilter: InboxProviderFilter;
+  sessionQuery: string;
+  sessionSortOrder: SessionSortOrder;
+  pinnedIds: readonly string[];
+  attentionBySessionId: ReadonlyMap<string, AttentionItem>;
+  activeSessions: SessionActivityMap;
+  attentionOn: boolean;
+  keepIds: ReadonlySet<string>;
+};
+
+const SHORT_MONTHS_RU = [
+  'янв', 'фев', 'мар', 'апр', 'май', 'июн',
+  'июл', 'авг', 'сен', 'окт', 'ноя', 'дек',
+] as const;
+
+const pad2 = (value: number): string => String(value).padStart(2, '0');
+
+/**
+ * Formats a session timestamp in compact mail-list style:
+ * today -> HH:MM, same year -> "15 дек", older -> "15.12.25".
+ */
+export function formatInboxTimestamp(isoString: string | null | undefined, currentTime: Date): string {
+  if (!isoString || typeof isoString !== 'string') {
+    return '';
+  }
+
+  const parsed = new Date(isoString);
+  if (Number.isNaN(parsed.getTime())) {
+    return '';
+  }
+
+  const sameYear = parsed.getFullYear() === currentTime.getFullYear();
+  const sameMonth = sameYear && parsed.getMonth() === currentTime.getMonth();
+  const sameDay = sameMonth && parsed.getDate() === currentTime.getDate();
+
+  if (sameDay) {
+    return `${pad2(parsed.getHours())}:${pad2(parsed.getMinutes())}`;
+  }
+
+  if (sameYear) {
+    return `${parsed.getDate()} ${SHORT_MONTHS_RU[parsed.getMonth()]}`;
+  }
+
+  const yy = String(parsed.getFullYear()).slice(-2);
+  return `${pad2(parsed.getDate())}.${pad2(parsed.getMonth() + 1)}.${yy}`;
+}
+
+/**
+ * Picks the single best 1-line preview string for Line 3 of an inbox session row.
+ */
+export function buildInboxSessionPreview(
+  session: Pick<SessionWithProvider, 'agentName' | 'model' | 'messageCount'>,
+  attention: AttentionItem | undefined,
+  linkLines: readonly SessionLinkLine[],
+): string {
+  const candidates = [
+    attention?.detail?.question,
+    attention?.detail?.error,
+    attention?.detail?.excerpt,
+    linkLines[0]?.text,
+    agentLabel(session.agentName),
+  ];
+
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string') {
+      const normalized = candidate.replace(/\s+/g, ' ').trim();
+      if (normalized) {
+        return normalized;
+      }
+    }
+  }
+
+  const parts: string[] = [];
+  if (typeof session.model === 'string' && session.model.trim()) {
+    parts.push(session.model.trim());
+  }
+  const msgCount = Number(session.messageCount || 0);
+  if (msgCount > 0) {
+    parts.push(`${msgCount} сообщ.`);
+  }
+  return parts.join(' · ');
+}
+
+function isSessionRunning(
+  sessionId: string,
+  attention: AttentionItem | undefined,
+  activeSessions: SessionActivityMap,
+): boolean {
+  if (activeSessions.has(sessionId)) {
+    return true;
+  }
+  return attention?.state === 'working';
+}
+
+function isSessionNeedingAttention(attention: AttentionItem | undefined, attentionOn: boolean): boolean {
+  if (!attentionOn || !attention) {
+    return false;
+  }
+  const group = attentionGroupOf(attention);
+  return group === 'waiting' || group === 'failed' || group === 'done';
+}
+
+/**
+ * Computes per-project counts for the left rail (badges, activity dots, sub-folder counts).
+ */
+export function computeProjectInboxStats(
+  project: Pick<Project, 'sessionMeta'>,
+  sessions: readonly SessionWithProvider[],
+  attentionBySessionId: ReadonlyMap<string, AttentionItem>,
+  activeSessions: SessionActivityMap,
+  attentionOn: boolean,
+): ProjectInboxStats {
+  let waitingCount = 0;
+  let runningCount = 0;
+  let failedCount = 0;
+  let unreadDoneCount = 0;
+
+  for (const session of sessions) {
+    const id = String(session.id);
+    const attention = attentionBySessionId.get(id);
+
+    if (isSessionRunning(id, attention, activeSessions)) {
+      runningCount += 1;
+    }
+
+    if (!attentionOn || !attention) {
+      continue;
+    }
+
+    const group = attentionGroupOf(attention);
+    if (group === 'waiting') waitingCount += 1;
+    else if (group === 'failed') failedCount += 1;
+    else if (group === 'done') unreadDoneCount += 1;
+  }
+
+  const attentionBadge = waitingCount + failedCount + unreadDoneCount;
+  const badgeCount = attentionOn ? attentionBadge : runningCount;
+  const totalSessions = Math.max(sessions.length, Number(project.sessionMeta?.total || 0));
+
+  return {
+    totalSessions,
+    waitingCount,
+    runningCount,
+    failedCount,
+    unreadDoneCount,
+    badgeCount,
+    hasActivity: runningCount > 0 || attentionBadge > 0,
+  };
+}
+
+/**
+ * Total number of chats needing attention across all projects.
+ */
+export function computeGlobalAttentionCount(
+  attentionItems: readonly AttentionItem[],
+  attentionOn: boolean,
+): number {
+  if (!attentionOn) {
+    return 0;
+  }
+  return countAttention(attentionItems).total;
+}
+
+/**
+ * Filters and orders a project's sessions for the right inbox column.
+ */
+export function filterInboxSessions(
+  sessions: readonly SessionWithProvider[],
+  options: FilterInboxSessionsOptions,
+): SessionWithProvider[] {
+  const {
+    folder,
+    providerFilter,
+    sessionQuery,
+    sessionSortOrder,
+    pinnedIds,
+    attentionBySessionId,
+    activeSessions,
+    attentionOn,
+    keepIds,
+  } = options;
+
+  if (folder === 'archived') {
+    return [];
+  }
+
+  const pinnedSet = new Set(pinnedIds);
+  const query = sessionQuery.trim().toLowerCase();
+
+  let list = hideRelayedChats([...sessions], keepIds);
+
+  if (sessionSortOrder === 'prompt') {
+    list = sortSessionsByPrompt(list);
+  }
+
+  list = pinnedFirst(list, pinnedIds);
+
+  return list.filter((session) => {
+    const id = String(session.id);
+    const attention = attentionBySessionId.get(id);
+
+    if (providerFilter !== 'all' && session.__provider !== providerFilter) {
+      return false;
+    }
+
+    if (folder === 'waiting' && !isSessionNeedingAttention(attention, attentionOn)) {
+      return false;
+    }
+    if (folder === 'running' && !isSessionRunning(id, attention, activeSessions)) {
+      return false;
+    }
+    if (folder === 'pinned' && !pinnedSet.has(id)) {
+      return false;
+    }
+
+    if (!query) {
+      return true;
+    }
+
+    const haystack = [
+      session.summary,
+      session.name,
+      session.agentName,
+      session.model,
+      session.__provider,
+      attention?.detail?.question,
+      attention?.detail?.error,
+      attention?.detail?.excerpt,
+    ]
+      .filter((part): part is string => typeof part === 'string' && part.length > 0)
+      .join(' ')
+      .toLowerCase();
+
+    return haystack.includes(query);
+  });
+}
+
+/** Returns the display timestamp string for an inbox session row. */
+export function inboxSessionTimestamp(
+  session: SessionWithProvider,
+  currentTime: Date,
+): string {
+  return formatInboxTimestamp(getSessionTime(session), currentTime);
+}

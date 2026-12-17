@@ -57,7 +57,7 @@ function Sidebar({
     'claudecodeui',
   );
   const { preferences, setPreference } = useUiPreferences();
-  const { sidebarVisible } = preferences;
+  const { sidebarVisible, sidebarInboxLayout } = preferences;
   // Автоскрытие: панель прячется целиком, узкая полоса «свёрнуто» не нужна.
   const autoHide = useSidebarAutoHideControl();
   const paletteOps = usePaletteOps();
@@ -391,6 +391,8 @@ function Sidebar({
             attentionCount={attentionCount}
             onGoHome={onGoHome}
             onOpenAttention={attentionOn ? openAttentionHub : undefined}
+            sidebarInboxLayout={sidebarInboxLayout}
+            onToggleSidebarLayout={() => setPreference('sidebarInboxLayout', !sidebarInboxLayout)}
             projectListProps={projectListProps}
             t={t}
           />

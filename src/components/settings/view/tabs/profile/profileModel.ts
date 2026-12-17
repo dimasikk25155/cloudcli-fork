@@ -12,6 +12,7 @@ const KEY_LABELS: Record<string, string> = {
   sendByCtrlEnter: 'Отправка по Ctrl+Enter',
   sendByDoubleEnter: 'Отправка по двойному Enter',
   sidebarVisible: 'Список слева',
+  sidebarInboxLayout: 'Две колонки (Проекты → Сессии)',
   voiceEnabled: 'Голосовой ввод',
   autoRelayNewChats: 'Авто-перенос в новых чатах',
   workbenchLayout: 'Раскладка рабочего стола',

@@ -3,13 +3,21 @@ import type { RefObject } from 'react';
 
 import { cn } from '../../../../lib/utils';
 import {
-  SIDEBAR_DEFAULT_WIDTH,
-  SIDEBAR_MIN_WIDTH,
+  clampSidebarInboxWidth,
   clampSidebarWidth,
+  readSidebarInboxWidth,
   readSidebarWidth,
+  sidebarBoundsForMode,
+  sidebarInboxWidthForKey,
   sidebarMaxWidthFor,
+  sidebarInboxMaxWidthFor,
   sidebarWidthForKey,
+  writeSidebarInboxWidth,
   writeSidebarWidth,
+  SIDEBAR_DEFAULT_WIDTH,
+  SIDEBAR_INBOX_DEFAULT_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  SIDEBAR_INBOX_MIN_WIDTH,
 } from '../../utils/sidebarWidth';
 
 const viewportWidth = (): number | undefined =>
@@ -19,8 +27,9 @@ const viewportWidth = (): number | undefined =>
  * Сохранённая ширина панели с поправкой на текущее окно: окно сузили —
  * панель ужимается, чтобы чату осталось место; расширили — возвращается.
  */
-export function useSidebarWidth() {
-  const [storedWidth, setStoredWidth] = useState(readSidebarWidth);
+export function useSidebarWidth(inboxMode = false) {
+  const [classicWidth, setClassicWidth] = useState(readSidebarWidth);
+  const [inboxWidth, setInboxWidth] = useState(readSidebarInboxWidth);
   const [viewport, setViewport] = useState(viewportWidth);
 
   useEffect(() => {
@@ -30,12 +39,22 @@ export function useSidebarWidth() {
   }, []);
 
   const commitWidth = useCallback((next: number) => {
-    const width = clampSidebarWidth(next);
-    setStoredWidth(width);
-    writeSidebarWidth(width);
-  }, []);
+    if (inboxMode) {
+      const clamped = clampSidebarInboxWidth(next);
+      setInboxWidth(clamped);
+      writeSidebarInboxWidth(clamped);
+      return;
+    }
+    const clamped = clampSidebarWidth(next);
+    setClassicWidth(clamped);
+    writeSidebarWidth(clamped);
+  }, [inboxMode]);
 
-  return { width: clampSidebarWidth(storedWidth, viewport), commitWidth };
+  const width = inboxMode
+    ? clampSidebarInboxWidth(inboxWidth, viewport)
+    : clampSidebarWidth(classicWidth, viewport);
+
+  return { width, commitWidth };
 }
 
 type SidebarResizeHandleProps = {
@@ -43,13 +62,37 @@ type SidebarResizeHandleProps = {
   targetRef: RefObject<HTMLElement | null>;
   width: number;
   onCommit: (width: number) => void;
+  inboxMode?: boolean;
+  minWidth?: number;
+  maxWidth?: number;
+  defaultWidth?: number;
 };
 
 /**
  * Полоска у правого края панели: тянуть — шире/уже, двойной щелчок — обычная
  * ширина, стрелки на клавиатуре — по шагу.
  */
-export default function SidebarResizeHandle({ targetRef, width, onCommit }: SidebarResizeHandleProps) {
+export default function SidebarResizeHandle({
+  targetRef,
+  width,
+  onCommit,
+  inboxMode = false,
+  minWidth,
+  maxWidth,
+  defaultWidth,
+}: SidebarResizeHandleProps) {
+  const bounds = sidebarBoundsForMode(inboxMode);
+  const effectiveMin = minWidth ?? (inboxMode ? SIDEBAR_INBOX_MIN_WIDTH : SIDEBAR_MIN_WIDTH);
+  const effectiveDefault = defaultWidth ?? (inboxMode ? SIDEBAR_INBOX_DEFAULT_WIDTH : SIDEBAR_DEFAULT_WIDTH);
+  const effectiveMax = maxWidth ?? (inboxMode ? sidebarInboxMaxWidthFor(viewportWidth()) : sidebarMaxWidthFor(viewportWidth()));
+  const clampWidth = useCallback(
+    (value: number) => {
+      const vpMax = maxWidth ?? (inboxMode ? sidebarInboxMaxWidthFor(viewportWidth()) : sidebarMaxWidthFor(viewportWidth()));
+      const bounded = Math.min(vpMax, Math.max(effectiveMin, value));
+      return Number.isFinite(bounded) ? Math.round(bounded) : effectiveDefault;
+    },
+    [effectiveDefault, effectiveMin, inboxMode, maxWidth],
+  );
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ startX: number; startWidth: number; width: number } | null>(null);
 
@@ -93,7 +136,7 @@ export default function SidebarResizeHandle({ targetRef, width, onCommit }: Side
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const state = drag.current;
     if (!state) return;
-    const next = clampSidebarWidth(state.startWidth + event.clientX - state.startX, viewportWidth());
+    const next = clampWidth(state.startWidth + event.clientX - state.startX);
     if (next === state.width) return;
     state.width = next;
     if (targetRef.current) targetRef.current.style.width = `${next}px`;
@@ -105,10 +148,12 @@ export default function SidebarResizeHandle({ targetRef, width, onCommit }: Side
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    const next = sidebarWidthForKey(event.key, width, event.shiftKey, viewportWidth());
+    const next = bounds === sidebarBoundsForMode(true)
+      ? sidebarInboxWidthForKey(event.key, width, event.shiftKey, viewportWidth())
+      : sidebarWidthForKey(event.key, width, event.shiftKey, viewportWidth());
     if (next === null) return;
     event.preventDefault();
-    onCommit(next);
+    onCommit(clampWidth(next));
   };
 
   return (
@@ -116,8 +161,8 @@ export default function SidebarResizeHandle({ targetRef, width, onCommit }: Side
       role="separator"
       aria-orientation="vertical"
       aria-label="Ширина панели"
-      aria-valuemin={SIDEBAR_MIN_WIDTH}
-      aria-valuemax={sidebarMaxWidthFor(viewportWidth())}
+      aria-valuemin={effectiveMin}
+      aria-valuemax={effectiveMax}
       aria-valuenow={width}
       title="Потяните, чтобы изменить ширину. Двойной щелчок — обычная ширина"
       tabIndex={0}
@@ -127,7 +172,7 @@ export default function SidebarResizeHandle({ targetRef, width, onCommit }: Side
       onPointerUp={onPointerEnd}
       onPointerCancel={onPointerEnd}
       onLostPointerCapture={() => { if (drag.current) finish(); }}
-      onDoubleClick={() => onCommit(SIDEBAR_DEFAULT_WIDTH)}
+      onDoubleClick={() => onCommit(effectiveDefault)}
       onKeyDown={onKeyDown}
       className="group absolute inset-y-0 -right-2.5 z-30 w-3 cursor-col-resize touch-none select-none outline-none"
     >

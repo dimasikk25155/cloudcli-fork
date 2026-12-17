@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, ChevronLeft, FolderPlus, Home, Plus, RefreshCw, Search, X, PanelLeftClose, Pin } from 'lucide-react';
+import { Activity, ChevronLeft, Columns2, FolderPlus, Home, Plus, RefreshCw, Search, X, PanelLeftClose, Pin } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { Button, Input } from '../../../../shared/view/ui';
@@ -53,6 +53,7 @@ type SidebarHeaderProps = {
   onProjectSortOrderChange?: (order: ProjectSortOrder) => void;
   sessionSortOrder?: SessionSortOrder;
   onSessionSortOrderChange?: (order: SessionSortOrder) => void;
+  onToggleSidebarLayout?: () => void;
   t: TFunction;
 };
 
@@ -79,6 +80,7 @@ export default function SidebarHeader({
   onProjectSortOrderChange,
   sessionSortOrder,
   onSessionSortOrderChange,
+  onToggleSidebarLayout,
   t,
 }: SidebarHeaderProps) {
   const autoHide = useSidebarAutoHideControl();
@@ -223,6 +225,18 @@ export default function SidebarHeader({
                 title={t('tooltips.createProject')}
               >
                 <Plus className="h-3.5 w-3.5" />
+              </Button>
+            )}
+            {onToggleSidebarLayout && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-accent/80 hover:text-foreground"
+                onClick={onToggleSidebarLayout}
+                title="Две колонки (Проекты → Сессии)"
+                data-sidebar-layout-toggle="inbox"
+              >
+                <Columns2 className="h-3.5 w-3.5" />
               </Button>
             )}
             {/* Булавка: закреплена — панель стоит как раньше; откреплена —

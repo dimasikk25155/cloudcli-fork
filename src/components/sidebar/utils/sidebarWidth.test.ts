@@ -3,14 +3,23 @@ import test from 'node:test';
 
 import {
   SIDEBAR_DEFAULT_WIDTH,
+  SIDEBAR_INBOX_DEFAULT_WIDTH,
+  SIDEBAR_INBOX_MAX_WIDTH,
+  SIDEBAR_INBOX_MIN_WIDTH,
+  SIDEBAR_INBOX_WIDTH_STORAGE_KEY,
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
   SIDEBAR_WIDTH_STORAGE_KEY,
+  clampSidebarInboxWidth,
   clampSidebarWidth,
   parseStoredSidebarWidth,
+  readSidebarInboxWidth,
   readSidebarWidth,
+  sidebarInboxMaxWidthFor,
+  sidebarInboxWidthForKey,
   sidebarMaxWidthFor,
   sidebarWidthForKey,
+  writeSidebarInboxWidth,
   writeSidebarWidth,
 } from './sidebarWidth.js';
 
@@ -81,4 +90,31 @@ test('sidebarWidthForKey: стрелки, Shift, Home/End, Enter', () => {
   assert.equal(sidebarWidthForKey('End', 300, false, 1000), 520);
   assert.equal(sidebarWidthForKey('Enter', 500, false), SIDEBAR_DEFAULT_WIDTH);
   assert.equal(sidebarWidthForKey('a', 300, false), null);
+});
+
+test('clampSidebarInboxWidth и клавиатура для двухколоночного режима', () => {
+  assert.equal(clampSidebarInboxWidth(100), SIDEBAR_INBOX_MIN_WIDTH);
+  assert.equal(clampSidebarInboxWidth(5000), SIDEBAR_INBOX_MAX_WIDTH);
+  assert.equal(clampSidebarInboxWidth(Number.NaN), SIDEBAR_INBOX_DEFAULT_WIDTH);
+  assert.equal(sidebarInboxMaxWidthFor(1000), 520);
+  assert.equal(clampSidebarInboxWidth(700, 1000), 520);
+
+  assert.equal(sidebarInboxWidthForKey('ArrowRight', 500, false), 516);
+  assert.equal(sidebarInboxWidthForKey('ArrowLeft', 500, true), 436);
+  assert.equal(sidebarInboxWidthForKey('Home', 600, false), SIDEBAR_INBOX_MIN_WIDTH);
+  assert.equal(sidebarInboxWidthForKey('End', 500, false, 1100), 620);
+  assert.equal(sidebarInboxWidthForKey('Enter', 600, false), SIDEBAR_INBOX_DEFAULT_WIDTH);
+  assert.equal(sidebarInboxWidthForKey('x', 500, false), null);
+});
+
+test('read/writeSidebarInboxWidth хранит ширину отдельно от дерева', () => {
+  withStorage((store) => {
+    assert.equal(readSidebarInboxWidth(), SIDEBAR_INBOX_DEFAULT_WIDTH);
+    writeSidebarInboxWidth(610);
+    assert.equal(store.get(SIDEBAR_INBOX_WIDTH_STORAGE_KEY), '610');
+    assert.equal(readSidebarInboxWidth(), 610);
+    writeSidebarInboxWidth(SIDEBAR_INBOX_DEFAULT_WIDTH);
+    assert.equal(store.has(SIDEBAR_INBOX_WIDTH_STORAGE_KEY), false);
+    assert.equal(readSidebarInboxWidth(), SIDEBAR_INBOX_DEFAULT_WIDTH);
+  });
 });

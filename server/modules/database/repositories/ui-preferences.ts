@@ -35,6 +35,8 @@ const ALLOWED_KEYS = new Set([
   'sendByCtrlEnter',
   'sendByDoubleEnter',
   'sidebarVisible',
+  // Two-column sidebar layout: Projects rail + Sessions inbox list.
+  'sidebarInboxLayout',
   'voiceEnabled',
   // «Авто-перенос» включается сам в каждом новом чате (auto-relay module).
   'autoRelayNewChats',
