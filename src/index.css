@@ -65,24 +65,16 @@
        кириллических глифов, и русский текст в блоках кода уезжает в засечный,
        поэтому каждая тема ставит в своём --font-mono гарнитуру с кириллицей
        (JetBrains Mono, Menlo, IBM Plex Mono) ВПЕРЕДИ системной. */
-    --font-ui: "Encode Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-      "Helvetica Neue", Arial, sans-serif;
-    /* Переписка = шрифт поля ввода. Раньше здесь был Merriweather: на тёмном
-       он «худеет» (в файле нет начертания 500, браузер падает в 400), и ответ
-       визуально тонше того, что человек только что набрал. Засечный остаётся
-       опцией в подстройке темы («Чат» → Merriweather). */
+    --font-ui: Geologica, 'Encode Sans', -apple-system, BlinkMacSystemFont,
+      'Segoe UI', Roboto, sans-serif;
+    /* Переписка = шрифт поля ввода. Единый техно-гротеск Geologica (как в «Оранжевой»);
+       засечный остаётся опцией в подстройке темы («Чат» → Merriweather / Source Serif 4). */
     --font-chat: var(--font-ui);
-    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-      "Liberation Mono", "Courier New", monospace;
-    /* Гарнитура заголовков отдельной ручкой: пока тема задавала её прямо в
-       хвосте (`h1 { font-family: … }`), подкрутить шрифт заголовков из панели
-       было нечем. У «Светлой Claude» здесь засечный, у остальных — интерфейсный. */
+    --font-mono: 'JetBrains Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono',
+      ui-monospace, monospace;
     --font-display: var(--font-ui);
-    /* Отдельная гарнитура боковой панели: в «Неоне» интерфейс моноширинный, а
-       список сессий им набирать нельзя — моно слишком широк. По умолчанию
-       наследует интерфейсный, то есть для остальных тем ничего не меняет. */
     --font-sidebar: var(--font-ui);
-    --tracking-ui: normal;
+    --tracking-ui: -0.005em;
 
     /* Шкала радиусов от одной ручки: тема крутит --radius, остальное едет следом. */
     --radius-sm: calc(var(--radius) - 4px);
@@ -2036,16 +2028,18 @@
 /* =========================================================================
    ТЕМЫ
 
-   Шесть тем, у каждой свой характер. Палитра — последнее, чем они
-   различаются; сначала шрифт, форма, тени, плотность, скорость и материал:
+   Все темы используют единую типографику («Оранжевой»): Geologica 500 + JetBrains Mono,
+   но каждая сохраняет свой характер (палитра, угол, тени, плотность, скорость, материал):
 
-     тема                шрифт             угол   тень            материал
-     Оранжевая  ember    Geologica 500     10px   одна, глубокая  тёплый уголь, живое видео, зерно
-     Графит     codex    системный 400      8px   нет             сплошной матовый графит
-     Био        bio      General Sans      12px   нет вовсе       чистый чёрный, волосяные линии
-     Неон       neon     JetBrains Mono     6px   свечение        фото + тонированное стекло
-     Бирюзовая  glass    Outfit            16px   широкие мягкие  пастельный градиент под инеем
-     Светлая Claude      системный+засечки 10px   едва заметные   плоская тёплая бумага
+     тема                шрифт                       угол   тень            материал
+     Оранжевая  ember    Geologica 500 + JB Mono     10px   одна, глубокая  тёплый уголь, живое видео, зерно
+     Графит     codex    Geologica 500 + JB Mono      8px   нет             сплошной матовый графит
+     Био        bio      Geologica 500 + JB Mono     12px   нет вовсе       чистый чёрный, волосяные линии
+     Неон       neon     Geologica 500 + JB Mono      6px   свечение        фото + тонированное стекло
+     Бирюзовая  glass    Geologica 500 + JB Mono     16px   широкие мягкие  пастельный градиент под инеем
+     Светлая Claude      Geologica 500 + JB Mono     10px   едва заметные   плоская тёплая бумага
+     Новогодняя newyear  Geologica 500 + JB Mono     14px   одна, глубокая  ночной синий + ёлка
+     Firstmail  firstmail Geologica 500 + JB Mono     6px   контур          мятный графит #0a111f
 
    Каждая тема обязана задать в СВОЁМ блоке полный набор: цвета поверхностей
    и текста, акцент, статусы, шрифт, скругление, тени, плотность, длительности,
@@ -2068,6 +2062,31 @@
   background-color: var(--shell-bg);
   background-image: var(--shell-material);
   background-size: cover;
+}
+
+/* Единая типографика всех тем (как в «Оранжевой» / ember):
+   Geologica в 400 на тёмном фоне «худеет», поэтому базовый вес 500,
+   .font-medium поднимается до 600, заголовки 700, микро-лейблы капсом 600. */
+html[data-theme] {
+  font-weight: 500;
+}
+html[data-theme] .font-normal {
+  font-weight: 500;
+}
+html[data-theme] .font-medium {
+  font-weight: 600;
+}
+html[data-theme] h1,
+html[data-theme] h2,
+html[data-theme] h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  font-weight: 700;
+}
+html[data-theme] .text-\[11px\].uppercase,
+html[data-theme] .text-\[10px\].uppercase {
+  letter-spacing: 0.18em;
+  font-weight: 600;
 }
 
 /* =========================================================================
@@ -2267,40 +2286,9 @@
   --nav-input-bg: 24 6% 15% / 0.7;
   --nav-input-focus-ring: 22 92% 54% / 0.3;
 }
-/* ---- Характер ember: типографская иерархия и материал поверхностей -------
-   Первая сборка темы была плоской, потому что жила одними цветами: гарнитура
-   у всех тем была общая, заголовки ничем не отличались от текста, поверхности
-   различались только тоном. Ниже — то, что даёт лицо, не нарушая «ноль
-   декоративных градиентов»: контраст кегля, микро-лейблы капсом вразрядку и
-   светлая линия сверху у панели (материал, а не декор). */
-/* Базовый вес интерфейса. Geologica в 400 на тёмном угле «худеет»: тёмный
-   фон съедает штрих, и подписи выглядят выцветшими (жалоба Димы 22.08).
-   500 возвращает плотность, не превращая интерфейс в жирный. Вес наследуется
-   от <html data-theme='ember'>, поэтому одно правило держит всё дерево. */
-[data-theme='ember'] {
-  font-weight: 500;
-}
-/* Явный font-normal в компонентах — это 400, то есть ровно та худоба, от
-   которой уходим. В оранжевой теме поднимаем его до базовых 500. */
-[data-theme='ember'] .font-normal {
-  font-weight: 500;
-}
-[data-theme='ember'] .font-medium {
-  font-weight: 600;
-}
-[data-theme='ember'] h1,
-[data-theme='ember'] h2,
-[data-theme='ember'] h3 {
-  font-family: var(--font-display);
-  letter-spacing: -0.02em;
-  font-weight: 700;
-}
-/* Одно значение крупно, подписи микро — главный приём отмеченных референсов. */
-[data-theme='ember'] .text-\[11px\].uppercase,
-[data-theme='ember'] .text-\[10px\].uppercase {
-  letter-spacing: 0.18em;
-  font-weight: 600;
-}
+/* ---- Характер ember: материал поверхностей -------
+   Общие правила типографики (вес, заголовки, микро-лейблы) теперь живут
+   в общем блоке html[data-theme] выше и действуют во всех темах. */
 [data-theme='ember'] .bg-card {
   background-color: var(--panel-bg);
   -webkit-backdrop-filter: var(--panel-blur);
@@ -2442,25 +2430,6 @@
   --nav-divider-color: 0 0% 23%;
   --nav-input-bg: 0 0% 18%;
   --nav-input-focus-ring: 0 0% 65% / 0.3;
-  font-weight: 500;
-}
-[data-theme='codex'] .font-normal {
-  font-weight: 500;
-}
-[data-theme='codex'] .font-medium {
-  font-weight: 600;
-}
-[data-theme='codex'] h1,
-[data-theme='codex'] h2,
-[data-theme='codex'] h3 {
-  font-family: var(--font-display);
-  letter-spacing: -0.02em;
-  font-weight: 700;
-}
-[data-theme='codex'] .text-\[11px\].uppercase,
-[data-theme='codex'] .text-\[10px\].uppercase {
-  letter-spacing: 0.18em;
-  font-weight: 600;
 }
 /* Боковая панель компьютера. Шторка телефона — лист стекла (.glass-sheet
    .glass-dense), темы её не перекрашивают: селектор обходит её намеренно. */
@@ -2619,12 +2588,14 @@
   --ring: 195 89.5% 58.8%;
   --radius: 0.75rem;
 
-  --font-ui: "General Sans", system-ui, -apple-system, sans-serif;
-  --font-chat: "General Sans", system-ui, -apple-system, sans-serif;
-  --font-sidebar: "General Sans", system-ui, -apple-system, sans-serif;
-  --font-display: "General Sans", system-ui, -apple-system, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
-  --tracking-ui: normal;
+  --font-ui: Geologica, 'Encode Sans', -apple-system, BlinkMacSystemFont,
+    'Segoe UI', Roboto, sans-serif;
+  --font-chat: var(--font-ui);
+  --font-sidebar: var(--font-ui);
+  --font-display: var(--font-ui);
+  --font-mono: 'JetBrains Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono',
+    ui-monospace, monospace;
+  --tracking-ui: -0.005em;
 
   --shadow-1: none;
   --shadow-2: none;
@@ -2689,29 +2660,6 @@
   color: hsl(var(--link));
   text-underline-offset: 2px;
 }
-/* Заголовки тонкие и плотные, как на hu22.ai; капс-подписи — с разрядкой. */
-[data-theme='bio'] h1,
-[data-theme='bio'] h2,
-[data-theme='bio'] h3 {
-  font-weight: 500;
-  letter-spacing: -0.02em;
-}
-[data-theme='bio'] h1.uppercase,
-[data-theme='bio'] h2.uppercase,
-[data-theme='bio'] h3.uppercase,
-[data-theme='bio'] h4.uppercase {
-  letter-spacing: 0.08em;
-}
-/* Подписи приборным моно: чипы поля ввода (модель, проценты, лимиты) и
-   микро-подписи капсом — «цифры и подписи» в дизайн-системе hu22.ai набраны
-   IBM Plex Mono. У General Sans нет кириллицы, и без этого русский интерфейс
-   «Био» шёл одним системным шрифтом — как «Графит», только чернее. */
-[data-theme='bio'] .composer-chip,
-[data-theme='bio'] .text-\[11px\].uppercase,
-[data-theme='bio'] .text-\[10px\].uppercase {
-  font-family: var(--font-mono);
-  letter-spacing: 0.04em;
-}
 
 /* =========================================================================
    THEME: Неон (neon — DARK)
@@ -2768,18 +2716,14 @@
   --ring: var(--primary);
   --radius: 0.375rem;
 
-  /* Моноширинный с кириллицей впереди: у 'SF Mono' её нет (см. :root). */
-  --font-ui: 'JetBrains Mono', Menlo, 'DejaVu Sans Mono', ui-monospace, monospace;
+  --font-ui: Geologica, 'Encode Sans', -apple-system, BlinkMacSystemFont,
+    'Segoe UI', Roboto, sans-serif;
+  --font-chat: var(--font-ui);
+  --font-sidebar: var(--font-ui);
   --font-display: var(--font-ui);
   --font-mono: 'JetBrains Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono',
     ui-monospace, monospace;
-  /* Длинный текст — гротеском: моно слишком широк и для списка чатов, и для
-     ответа на три экрана. */
-  --font-chat: "Encode Sans", -apple-system, BlinkMacSystemFont, "Segoe UI",
-    Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-sidebar: "Encode Sans", -apple-system, BlinkMacSystemFont, "Segoe UI",
-    Roboto, "Helvetica Neue", Arial, sans-serif;
-  --tracking-ui: -0.01em;
+  --tracking-ui: -0.005em;
 
   /* Вместо тени — свечение: чем выше слой, тем шире ореол акцента. */
   --shadow-1: 0 0 0 1px hsl(var(--primary) / 0.12);
@@ -2873,39 +2817,6 @@
   --accent-foreground: 78 90% 88%;
 }
 
-/* Список чатов и поля в нём — гротеском, без разрядки моно. */
-[data-theme='neon'] .sidebar-root,
-[data-theme='neon'] .sidebar-root input,
-[data-theme='neon'] .sidebar-root button {
-  letter-spacing: normal;
-}
-/* Заголовки — тем же моно, плотно и с разрядкой: подпись прибора. */
-[data-theme='neon'] h1,
-[data-theme='neon'] h2,
-[data-theme='neon'] h3 {
-  font-family: var(--font-display);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-/* В переписке заголовки ответа — часть текста, а не интерфейса; в шторке
-   названия проектов — часть списка, он набран гротеском. */
-[data-theme='neon'] .chat-message h1,
-[data-theme='neon'] .chat-message h2,
-[data-theme='neon'] .chat-message h3 {
-  font-family: var(--font-chat);
-  letter-spacing: normal;
-}
-[data-theme='neon'] .app-sidebar h1,
-[data-theme='neon'] .app-sidebar h2,
-[data-theme='neon'] .app-sidebar h3 {
-  font-family: var(--font-sidebar);
-  letter-spacing: normal;
-}
-[data-theme='neon'] .text-\[11px\].uppercase,
-[data-theme='neon'] .text-\[10px\].uppercase {
-  letter-spacing: 0.14em;
-  font-weight: 600;
-}
 /* Карточка — тонированное стекло с кромкой акцента и ореолом. */
 [data-theme='neon'] .bg-card {
   background-color: var(--panel-bg);
@@ -2988,14 +2899,12 @@
   /* Самое мягкое скругление набора: 16px, шкала 12…28px. */
   --radius: 1rem;
 
-  /* Мягкая геометрия под стать материалу: круглые овалы, низкий контраст
-     штриха — единственная гарнитура набора, которая читается «спокойно». */
-  --font-ui: Outfit, 'Encode Sans', -apple-system, BlinkMacSystemFont,
+  --font-ui: Geologica, 'Encode Sans', -apple-system, BlinkMacSystemFont,
     'Segoe UI', Roboto, sans-serif;
   --font-chat: var(--font-ui);
-  --font-display: var(--font-ui);
   --font-sidebar: var(--font-ui);
-  --tracking-ui: -0.01em;
+  --font-display: var(--font-ui);
+  --tracking-ui: -0.005em;
 
   --font-mono: 'JetBrains Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono',
     ui-monospace, monospace;
@@ -3096,18 +3005,6 @@
   box-shadow:
     inset 0 1px 0 hsl(0 0% 100% / 0.75),
     8px 0 32px -28px hsl(210 40% 28% / 0.55);
-}
-[data-theme='glass'] h1,
-[data-theme='glass'] h2,
-[data-theme='glass'] h3 {
-  font-family: var(--font-display);
-  letter-spacing: -0.025em;
-  font-weight: 600;
-}
-[data-theme='glass'] .text-\[11px\].uppercase,
-[data-theme='glass'] .text-\[10px\].uppercase {
-  letter-spacing: 0.16em;
-  font-weight: 500;
 }
 /* `[class*='bg-accent']` подстрокой ловил и `hover:bg-accent/60` — то есть
    красил в акцент элементы, у которых accent появляется ТОЛЬКО на наведении.
@@ -3253,13 +3150,14 @@
   --ring: 15 63% 60%;
   --radius: 0.625rem;
 
-  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
-    Arial, sans-serif;
+  --font-ui: Geologica, 'Encode Sans', -apple-system, BlinkMacSystemFont,
+    'Segoe UI', Roboto, sans-serif;
   --font-chat: var(--font-ui);
   --font-sidebar: var(--font-ui);
-  --font-display: 'Source Serif 4', Georgia, Cambria, 'Times New Roman', serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --tracking-ui: normal;
+  --font-display: var(--font-ui);
+  --font-mono: 'JetBrains Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono',
+    ui-monospace, monospace;
+  --tracking-ui: -0.005em;
 
   /* Тени мягкие и тёплые: карточка приподнята едва-едва, как в приложении. */
   --shadow-1: 0 1px 2px hsl(40 20% 20% / 0.05);
@@ -3386,27 +3284,6 @@
   text-decoration-color: hsl(var(--primary));
 }
 
-/* Засечные заголовки — главный различитель светлого Claude. */
-[data-theme='claudeLight'] h1,
-[data-theme='claudeLight'] h2,
-[data-theme='claudeLight'] h3 {
-  font-family: var(--font-display);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-/* Заголовки в сайдбаре и мелкие подписи капсом (секции настроек, хаба) —
-   служебные, засечный капс в 11px читается как опечатка. */
-[data-theme='claudeLight'] .app-sidebar h1,
-[data-theme='claudeLight'] .app-sidebar h2,
-[data-theme='claudeLight'] .app-sidebar h3,
-[data-theme='claudeLight'] h1.uppercase,
-[data-theme='claudeLight'] h2.uppercase,
-[data-theme='claudeLight'] h3.uppercase,
-[data-theme='claudeLight'] h4.uppercase {
-  font-family: var(--font-ui);
-  letter-spacing: 0.04em;
-}
-
 /* =========================================================================
    THEME: Новогодняя (newyear — DARK)
 
@@ -3495,28 +3372,6 @@
   --nav-input-focus-ring: 199 95% 60% / 0.34;
 }
 
-[data-theme='newyear'] {
-  font-weight: 500;
-}
-[data-theme='newyear'] .font-normal {
-  font-weight: 500;
-}
-[data-theme='newyear'] .font-medium {
-  font-weight: 600;
-}
-[data-theme='newyear'] h1,
-[data-theme='newyear'] h2,
-[data-theme='newyear'] h3 {
-  font-family: var(--font-display);
-  letter-spacing: -0.02em;
-  font-weight: 700;
-}
-[data-theme='newyear'] .text-\[11px\].uppercase,
-[data-theme='newyear'] .text-\[10px\].uppercase {
-  letter-spacing: 0.18em;
-  font-weight: 600;
-}
-
 [data-theme='newyear'] .bg-card {
   background-color: var(--panel-bg);
   -webkit-backdrop-filter: var(--panel-blur);
@@ -3591,7 +3446,7 @@
   --ring: 167 62% 62%;
   --radius: 0.375rem;
 
-  --font-ui: 'Work Sans', 'Encode Sans', -apple-system, BlinkMacSystemFont,
+  --font-ui: Geologica, 'Encode Sans', -apple-system, BlinkMacSystemFont,
     'Segoe UI', Roboto, sans-serif;
   --font-chat: var(--font-ui);
   --font-sidebar: var(--font-ui);

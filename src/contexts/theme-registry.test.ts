@@ -338,9 +338,9 @@ describe('«Био — голубая»: палитра hu22.ai, шрифты и
     }
   });
 
-  it('шрифты свои: General Sans со стеком system-ui, IBM Plex Mono для цифр', () => {
-    assert.match(tokens['--font-ui'], /^"General Sans", system-ui/);
-    assert.match(tokens['--font-mono'], /^"IBM Plex Mono"/);
+  it('шрифты унифицированы под «Оранжевую», а локальные @font-face (General Sans / IBM Plex Mono) валидны', () => {
+    assert.match(tokens['--font-ui'], /^Geologica,/);
+    assert.match(tokens['--font-mono'], /^'JetBrains Mono'/);
     // Шрифты лежат в самом Neo3 — ни одного обращения к внешним шрифтовым CDN.
     const faces = [...cssSource.matchAll(/@font-face\s*{[^}]*}/g)].map((entry) => entry[0]);
     const bioFaces = faces.filter((face) => /General Sans|IBM Plex Mono/.test(face));
@@ -458,14 +458,14 @@ describe('шесть тем: полный набор, различимость, 
     }
   });
 
-  it('любые две темы отличаются шрифтом или скруглением — и стеклом', () => {
+  it('любые две темы отличаются палитрой — и стеклом', () => {
     for (let i = 0; i < themes.length; i += 1) {
       for (let j = i + 1; j < themes.length; j += 1) {
         const [a, b] = [tokensByTheme[themes[i]], tokensByTheme[themes[j]]];
         const pair = `${themes[i]} и ${themes[j]}`;
         assert.ok(
-          firstFamily(a['--font-ui']) !== firstFamily(b['--font-ui']) || a['--radius'] !== b['--radius'],
-          `${pair}: один и тот же шрифт интерфейса и одно скругление`
+          a['--background'] !== b['--background'] || a['--shell-bg'] !== b['--shell-bg'],
+          `${pair}: одна и та же палитра фона`
         );
         assert.ok(
           a['--glass-bg'] !== b['--glass-bg'] || a['--glass-blur'] !== b['--glass-blur'],
@@ -481,7 +481,22 @@ describe('шесть тем: полный набор, различимость, 
     assert.ok(distinct('--density') >= 3, 'плотность у всех почти одна');
     assert.ok(distinct('--duration-base') >= 4, 'скорость движения у всех почти одна');
     assert.ok(distinct('--glass-blur') >= 5, 'размытие стекла у всех почти одно');
-    assert.equal(new Set(themes.map((theme) => firstFamily(tokensByTheme[theme]['--font-ui']))).size >= 5, true);
+  });
+
+  it('все темы используют единую типографику «Оранжевой» (Geologica + JetBrains Mono)', () => {
+    for (const theme of themes) {
+      const tokens = tokensByTheme[theme];
+      assert.equal(firstFamily(tokens['--font-ui']), 'Geologica', `${theme}: --font-ui не Geologica`);
+      assert.equal(tokens['--font-chat'], 'var(--font-ui)', `${theme}: --font-chat должен наследовать --font-ui`);
+      assert.equal(tokens['--font-sidebar'], 'var(--font-ui)', `${theme}: --font-sidebar должен наследовать --font-ui`);
+      assert.equal(tokens['--font-display'], 'var(--font-ui)', `${theme}: --font-display должен наследовать --font-ui`);
+      assert.equal(firstFamily(tokens['--font-mono']), 'JetBrains Mono', `${theme}: --font-mono не JetBrains Mono`);
+      assert.equal(tokens['--tracking-ui'], '-0.005em', `${theme}: --tracking-ui должен быть -0.005em`);
+    }
+    assert.match(cssSource, /html\[data-theme\]\s*\{\s*font-weight:\s*500;\s*\}/);
+    assert.match(cssSource, /html\[data-theme\]\s+\.font-normal\s*\{\s*font-weight:\s*500;\s*\}/);
+    assert.match(cssSource, /html\[data-theme\]\s+\.font-medium\s*\{\s*font-weight:\s*600;\s*\}/);
+    assert.match(cssSource, /html\[data-theme\]\s+h1,\s*html\[data-theme\]\s+h2,\s*html\[data-theme\]\s+h3\s*\{/);
   });
 
   it('основной текст ≥ 4,5:1, приглушённый ≥ 3:1, текст на акценте ≥ 4,5:1', () => {

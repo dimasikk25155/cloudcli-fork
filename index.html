@@ -7,20 +7,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Neo3 AI</title>
 
-    <!-- Шрифты. Гарнитура — самый сильный различитель темы, сильнее палитры:
-         пока весь интерфейс набирался одной, темы читались как одна и та же
-         в разной покраске.
-           Geologica      → ember («Оранжевая»: тёплый техно-гротеск)
-           системный      → codex («Графит») и claudeLight («Светлая Claude»)
-           Source Serif 4 → claudeLight (засечные заголовки, SIL OFL, с кириллицей)
-           Outfit         → glass («Бирюзовая»: мягкая геометрия)
-           JetBrains Mono → neon («Неон»: моноширинный интерфейс) и код во всех темах
-           Encode Sans    → neon (переписка и список чатов: длинный текст — гротеском)
-           General Sans + IBM Plex Mono → bio (лежат в самом Neo3: public/fonts,
-             @font-face в src/index.css; без внешних запросов)
-         Merriweather, Barlow и Work Sans больше не шрифт ни одной темы, но
-         остаются в выборе «Тонкая настройка темы» (FONT_STACKS в
-         src/utils/themeTweaks.ts) — список там обязан совпадать с загруженным. -->
+    <!-- Шрифты. По решению Димы все темы используют единую типографику
+         «Оранжевой» (ember):
+           Geologica      → интерфейс, переписка, сайдбар и заголовки во всех темах
+           JetBrains Mono → моноширинный код во всех темах
+         General Sans + IBM Plex Mono по-прежнему лежат в public/fonts
+         (@font-face в src/index.css, подгружаются лениво при использовании).
+         Encode Sans, Barlow, Work Sans, Outfit, Merriweather и Source Serif 4
+         остаются загруженными для выбора в «Тонкой настройке темы»
+         (FONT_STACKS в src/utils/themeTweaks.ts). -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
