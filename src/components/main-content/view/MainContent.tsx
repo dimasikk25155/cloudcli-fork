@@ -1,7 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-
-import { Folder, GitBranch, BarChart3 } from 'lucide-react';
-import { useTheme } from '../../../contexts/ThemeContext';
 import ChatInterface from '../../chat/view/ChatInterface';
 import FileTree from '../../file-tree/view/FileTree';
 import StandaloneShell from '../../standalone-shell/view/StandaloneShell';
@@ -89,7 +86,6 @@ function MainContent({
   navQuery,
   navSearchActive,
 }: MainContentProps) {
-  const { theme } = useTheme();
   // Окно приложения на айфоне может кончаться выше края экрана — тогда
   // нижний safe-area-отступ лишний (index.css, --safe-bottom).
   useViewportBottomGap();
@@ -499,14 +495,6 @@ function MainContent({
         </div>
         </WorkbenchLayout>
 
-        {theme === 'codex' && activeTab === 'chat' && !editingFile && !showDesktopCanvas && (
-          <aside className="codex-environment" aria-label="Среда проекта">
-            <p className="mb-2 text-xs text-muted-foreground">Среда</p>
-            {!workbenchOn && <button onClick={() => setActiveTab('git')}><GitBranch size={15} />Изменения</button>}
-            <button onClick={() => (workbenchOn ? openWorkbenchTab(selectedSession?.id ?? null, { kind: 'files', title: 'Файлы' }) : setActiveTab('files'))} title={selectedProject.path}><Folder size={15} /><span className="truncate">{String(selectedProject.displayName || selectedProject.name || 'Проект')}</span></button>
-            <button onClick={() => (workbenchOn ? openWorkbenchTab(selectedSession?.id ?? null, { kind: 'stats', title: 'Статистика' }) : setActiveTab('stats'))}><BarChart3 size={15} />Статистика проекта</button>
-          </aside>
-        )}
         <EditorSidebar
           editingFile={editingFile}
           isMobile={isMobile}
