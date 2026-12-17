@@ -7,16 +7,19 @@ import {
   buildDismissedRecentChats,
   buildRecentChats,
   maxRecentActivityAt,
+  recentBaselineForTopN,
   recentStoreSource,
   type RecentChatRow,
   type RecentChatsUndo,
 } from '../utils/recentChats';
 import {
-  createInitialRecentFeedConfig,
+  buildDefaultExcludedProjectIds,
   DEFAULT_EXCLUDED_PROJECT_IDS,
+  DEFAULT_RECENT_FEED_SEED_COUNT,
   dismissRecentChat,
   normalizeRecentFeedConfig,
   readStoredRecentFeedConfig,
+  RECENT_FEED_CONFIG_VERSION,
   resetRecentFeedSince,
   restoreDismissedChat,
   subscribeRecentFeedConfig,
@@ -121,35 +124,62 @@ export function useRecentChats({
     }
   }, [enabled, loaded]);
 
-  // First visit (no local or server config yet): start fresh from zero at the
-  // newest existing activity so 1068 old chats never appear on screen.
+  const needsSeed = config === null || (config.version ?? 1) < RECENT_FEED_CONFIG_VERSION;
+
+  // First visit or v1->v2 migration: seed with the newest 20 non-excluded chats
+  // so Dima immediately sees recent chats (including active ones) without flooding 1068 old chats.
   useEffect(() => {
-    if (!enabled || !serverChecked || config !== null || !loaded) {
+    if (!enabled || !serverChecked || !loaded || !needsSeed) {
       return;
     }
-    const maxActivity = maxRecentActivityAt(items, projects);
-    const initial = createInitialRecentFeedConfig(Date.now(), projects, maxActivity);
+    const excludedIds = config
+      ? config.excludedProjectIds
+      : buildDefaultExcludedProjectIds(projects);
+    const sinceAt = recentBaselineForTopN({
+      items,
+      projects,
+      excludedProjectIds: new Set(excludedIds),
+      limit: DEFAULT_RECENT_FEED_SEED_COUNT,
+    });
+    const initial: RecentFeedConfig = {
+      version: RECENT_FEED_CONFIG_VERSION,
+      sinceAt,
+      excludedProjectIds: excludedIds,
+      dismissed: {},
+    };
     persistConfig(initial);
-  }, [config, enabled, items, loaded, persistConfig, projects, serverChecked]);
+  }, [config, enabled, items, loaded, needsSeed, persistConfig, projects, serverChecked]);
 
   useEffect(() => () => {
     if (undoTimer.current) clearTimeout(undoTimer.current);
   }, []);
 
-  // While config is initializing on first run, clamp to MAX_SAFE_INTEGER so
-  // old chats never flash before the baseline is saved.
-  const effectiveSinceAt = config ? config.sinceAt : Number.MAX_SAFE_INTEGER;
+  // While config is initializing or migrating, clamp to MAX_SAFE_INTEGER so
+  // 1068 old chats never flash before the 20-chat cutoff is computed and saved.
+  const effectiveSinceAt = !needsSeed && config ? config.sinceAt : Number.MAX_SAFE_INTEGER;
   const excludedProjectIds = useMemo(
     () => (config ? config.excludedProjectIds : [...DEFAULT_EXCLUDED_PROJECT_IDS]),
     [config],
   );
   const excludedSet = useMemo(() => new Set(excludedProjectIds), [excludedProjectIds]);
-  const dismissed = useMemo(() => (config ? config.dismissed : {}), [config]);
+  const dismissed = useMemo(() => (!needsSeed && config ? config.dismissed : {}), [config, needsSeed]);
 
   const getCurrentConfig = useCallback((): RecentFeedConfig => {
-    if (config) return config;
-    return createInitialRecentFeedConfig(Date.now(), projects, maxRecentActivityAt(items, projects));
-  }, [config, items, projects]);
+    if (config && !needsSeed) return config;
+    const excludedIds = config ? config.excludedProjectIds : buildDefaultExcludedProjectIds(projects);
+    const sinceAt = recentBaselineForTopN({
+      items,
+      projects,
+      excludedProjectIds: new Set(excludedIds),
+      limit: DEFAULT_RECENT_FEED_SEED_COUNT,
+    });
+    return {
+      version: RECENT_FEED_CONFIG_VERSION,
+      sinceAt,
+      excludedProjectIds: excludedIds,
+      dismissed: {},
+    };
+  }, [config, items, needsSeed, projects]);
 
   const scheduleUndo = useCallback((nextUndo: RecentChatsUndo) => {
     setUndo(nextUndo);
@@ -224,7 +254,10 @@ export function useRecentChats({
   const resetFeed = useCallback(() => {
     const current = getCurrentConfig();
     const nextSince = Math.max(Date.now(), maxRecentActivityAt(items, projects));
-    persistConfig(resetRecentFeedSince(current, nextSince));
+    persistConfig({
+      ...resetRecentFeedSince(current, nextSince),
+      version: RECENT_FEED_CONFIG_VERSION,
+    });
     scheduleUndo({
       kind: 'reset',
       previousSinceAt: current.sinceAt,
@@ -239,11 +272,15 @@ export function useRecentChats({
     if (undo.kind === 'reset') {
       persistConfig({
         ...current,
+        version: RECENT_FEED_CONFIG_VERSION,
         sinceAt: undo.previousSinceAt,
         dismissed: undo.previousDismissed,
       });
     } else {
-      persistConfig(restoreDismissedChat(current, undo.sessionId));
+      persistConfig({
+        ...restoreDismissedChat(current, undo.sessionId),
+        version: RECENT_FEED_CONFIG_VERSION,
+      });
     }
     setUndo(null);
   }, [getCurrentConfig, persistConfig, undo]);

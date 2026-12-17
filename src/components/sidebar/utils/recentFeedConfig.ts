@@ -1,6 +1,8 @@
 import type { Project } from '../../../types/app';
 
 export type RecentFeedConfig = {
+  /** Schema version; v1 started empty, v2 seeds the last 20 chats. */
+  version?: number;
   /** Epoch ms: hide chats with activityAt <= sinceAt. 0 = show all history. */
   sinceAt: number;
   /** Project IDs excluded from the «Все сессии» feed. */
@@ -11,6 +13,8 @@ export type RecentFeedConfig = {
 
 export const RECENT_FEED_STORAGE_KEY = 'neo3-recent-feed-config';
 export const RECENT_FEED_SYNC_EVENT = 'neo3-recent-feed:sync';
+export const RECENT_FEED_CONFIG_VERSION = 2;
+export const DEFAULT_RECENT_FEED_SEED_COUNT = 20;
 export const DEFAULT_EXCLUDED_PROJECT_IDS = ['1f3a0b63-5041-4b75-a5c8-b3aec34b0878'] as const;
 export const DEFAULT_EXCLUDED_PROJECT_SLUGS = ['million-dollar-idea'] as const;
 export const MAX_DISMISSED_ENTRIES = 500;
@@ -66,7 +70,14 @@ export function normalizeRecentFeedConfig(raw: unknown): RecentFeedConfig | null
     }
   }
 
+  const version = typeof record.version === 'number'
+    && Number.isInteger(record.version)
+    && record.version >= 1
+    ? record.version
+    : 1;
+
   return {
+    version,
     sinceAt: rawSinceAt,
     excludedProjectIds: [...excludedSet],
     dismissed: trimDismissedMap(rawDismissed, rawSinceAt),
@@ -74,16 +85,9 @@ export function normalizeRecentFeedConfig(raw: unknown): RecentFeedConfig | null
 }
 
 /**
- * Creates a fresh config starting from zero at `nowMs` (or `maxActivityMs` if newer)
- * with `million-dollar-idea` pre-excluded.
+ * Returns the default excluded project IDs (pre-excluding `million-dollar-idea`).
  */
-export function createInitialRecentFeedConfig(
-  nowMs: number,
-  projects: readonly Project[],
-  maxActivityMs = 0,
-): RecentFeedConfig {
-  const safeNow = Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
-  const safeMax = Number.isFinite(maxActivityMs) && maxActivityMs > 0 ? maxActivityMs : 0;
+export function buildDefaultExcludedProjectIds(projects: readonly Project[]): string[] {
   const excludedSet = new Set<string>(DEFAULT_EXCLUDED_PROJECT_IDS);
 
   for (const project of projects) {
@@ -93,8 +97,32 @@ export function createInitialRecentFeedConfig(
     }
   }
 
+  return [...excludedSet];
+}
+
+/**
+ * Creates a fresh v2 config starting at `sinceAt` with `million-dollar-idea` pre-excluded.
+ */
+export function createInitialRecentFeedConfig(
+  sinceAt: number,
+  projects: readonly Project[],
+  extraExcludedProjectIds: readonly string[] = [],
+): RecentFeedConfig {
+  const safeSinceAt = Number.isFinite(sinceAt) && sinceAt >= 0 ? sinceAt : 0;
+  const excludedSet = new Set<string>(buildDefaultExcludedProjectIds(projects));
+
+  for (const entry of extraExcludedProjectIds) {
+    if (typeof entry === 'string') {
+      const trimmed = entry.trim();
+      if (trimmed.length > 0) {
+        excludedSet.add(trimmed);
+      }
+    }
+  }
+
   return {
-    sinceAt: Math.max(safeNow, safeMax),
+    version: RECENT_FEED_CONFIG_VERSION,
+    sinceAt: safeSinceAt,
     excludedProjectIds: [...excludedSet],
     dismissed: {},
   };

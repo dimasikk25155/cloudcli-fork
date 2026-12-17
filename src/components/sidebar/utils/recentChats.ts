@@ -148,6 +148,40 @@ export function buildRecentChats(input: {
 }
 
 /**
+ * Computes a `sinceAt` cutoff that exposes the newest `limit` visible chats
+ * (after applying project exclusions and relay/thread hiding).
+ * Returns 0 when there are at most `limit` chats (show all of them).
+ */
+export function recentBaselineForTopN(input: {
+  items: readonly AttentionItem[];
+  projects: readonly Project[];
+  excludedProjectIds?: ReadonlySet<string>;
+  keepId?: string | null;
+  limit: number;
+}): number {
+  const safeLimit = Math.max(0, Math.floor(input.limit));
+  if (safeLimit === 0) {
+    return maxRecentActivityAt(input.items, input.projects);
+  }
+  const all = buildRecentChats({
+    items: input.items,
+    projects: input.projects,
+    excludedProjectIds: input.excludedProjectIds,
+    keepId: input.keepId,
+    sinceAt: 0,
+  });
+  if (all.length <= safeLimit) {
+    return 0;
+  }
+  const lastIncluded = all[safeLimit - 1];
+  const firstExcluded = all[safeLimit];
+  if (firstExcluded.activityAt >= lastIncluded.activityAt) {
+    return Math.max(0, lastIncluded.activityAt - 1);
+  }
+  return firstExcluded.activityAt;
+}
+
+/**
  * Tab-local dismissed chats inside «Все сессии»: passes `sinceAt` and
  * `excludedProjectIds`, and has `activityAt <= dismissed[id]`.
  * Sorted by `dismissed[id]` descending (most recently hidden first).

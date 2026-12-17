@@ -4,12 +4,14 @@ import test from 'node:test';
 import type { Project } from '../../../types/app.js';
 
 import {
+  buildDefaultExcludedProjectIds,
   createInitialRecentFeedConfig,
   DEFAULT_EXCLUDED_PROJECT_IDS,
   dismissRecentChat,
   MAX_DISMISSED_ENTRIES,
   normalizeRecentFeedConfig,
   readStoredRecentFeedConfig,
+  RECENT_FEED_CONFIG_VERSION,
   RECENT_FEED_STORAGE_KEY,
   RECENT_FEED_SYNC_EVENT,
   resetRecentFeedSince,
@@ -25,23 +27,27 @@ const project = (projectId: string, displayName: string): Project => ({
   sessions: [],
 } as unknown as Project);
 
-test('createInitialRecentFeedConfig sets sinceAt to max(now, maxActivity) and pre-excludes million-dollar-idea', () => {
-  const cfg = createInitialRecentFeedConfig(
-    1_000_000,
-    [project('p1', 'claude agent'), project('p-custom-mdi', 'Million-Dollar-Idea')],
-    1_500_000,
-  );
+test('createInitialRecentFeedConfig sets v2 version, sinceAt, and pre-excludes million-dollar-idea', () => {
+  const projects = [project('p1', 'claude agent'), project('p-custom-mdi', 'Million-Dollar-Idea')];
+  const defaults = buildDefaultExcludedProjectIds(projects);
+  assert.ok(defaults.includes(DEFAULT_EXCLUDED_PROJECT_IDS[0]));
+  assert.ok(defaults.includes('p-custom-mdi'));
+  assert.ok(!defaults.includes('p1'));
+
+  const cfg = createInitialRecentFeedConfig(1_500_000, projects, ['p-extra']);
+  assert.equal(cfg.version, RECENT_FEED_CONFIG_VERSION);
   assert.equal(cfg.sinceAt, 1_500_000);
   assert.ok(cfg.excludedProjectIds.includes(DEFAULT_EXCLUDED_PROJECT_IDS[0]));
   assert.ok(cfg.excludedProjectIds.includes('p-custom-mdi'));
+  assert.ok(cfg.excludedProjectIds.includes('p-extra'));
   assert.ok(!cfg.excludedProjectIds.includes('p1'));
   assert.deepEqual(cfg.dismissed, {});
 
-  const cfgNowLeads = createInitialRecentFeedConfig(2_000_000, [], 1_500_000);
-  assert.equal(cfgNowLeads.sinceAt, 2_000_000);
+  const cfgZero = createInitialRecentFeedConfig(-10, []);
+  assert.equal(cfgZero.sinceAt, 0);
 });
 
-test('normalizeRecentFeedConfig validates JSON strings, objects, prunes stale dismissed entries, and caps size', () => {
+test('normalizeRecentFeedConfig validates JSON strings, defaults version to 1, preserves v2, prunes stale dismissed entries, and caps size', () => {
   assert.equal(normalizeRecentFeedConfig(null), null);
   assert.equal(normalizeRecentFeedConfig('not-json'), null);
   assert.equal(normalizeRecentFeedConfig({ sinceAt: -1 }), null);
@@ -52,17 +58,21 @@ test('normalizeRecentFeedConfig validates JSON strings, objects, prunes stale di
   }
   manyDismissed.stale = 1_000;
 
-  const parsed = normalizeRecentFeedConfig(JSON.stringify({
+  const parsedV1 = normalizeRecentFeedConfig(JSON.stringify({
     sinceAt: 1_000,
     excludedProjectIds: ['p1', '', 'p1', ' p2 '],
     dismissed: manyDismissed,
   }));
-  assert.ok(parsed);
-  assert.equal(parsed.sinceAt, 1_000);
-  assert.deepEqual(parsed.excludedProjectIds, ['p1', 'p2']);
-  assert.equal('stale' in parsed.dismissed, false);
-  assert.equal(Object.keys(parsed.dismissed).length, MAX_DISMISSED_ENTRIES);
-  assert.equal(parsed.dismissed[`s${MAX_DISMISSED_ENTRIES + 24}`], 2_000 + MAX_DISMISSED_ENTRIES + 24);
+  assert.ok(parsedV1);
+  assert.equal(parsedV1.version, 1);
+  assert.equal(parsedV1.sinceAt, 1_000);
+  assert.deepEqual(parsedV1.excludedProjectIds, ['p1', 'p2']);
+  assert.equal('stale' in parsedV1.dismissed, false);
+  assert.equal(Object.keys(parsedV1.dismissed).length, MAX_DISMISSED_ENTRIES);
+  assert.equal(parsedV1.dismissed[`s${MAX_DISMISSED_ENTRIES + 24}`], 2_000 + MAX_DISMISSED_ENTRIES + 24);
+
+  const parsedV2 = normalizeRecentFeedConfig({ version: 2, sinceAt: 500, excludedProjectIds: [], dismissed: {} });
+  assert.equal(parsedV2?.version, 2);
 });
 
 test('toggleExcludedProject adds and removes project IDs cleanly', () => {

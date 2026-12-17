@@ -12,6 +12,7 @@ import {
   maxRecentActivityAt,
   readSidebarView,
   recentActivityAt,
+  recentBaselineForTopN,
   recentCloseReducer,
   RECENT_CLOSE_INITIAL,
   RECENT_ERROR_MS,
@@ -350,4 +351,53 @@ test('maxRecentActivityAt returns highest activity timestamp across items and pr
     [project({ sessions: [{ id: 'a', lastPromptAt: '2026-12-05T15:00:00Z' }] })],
   );
   assert.equal(max, Date.parse('2026-12-05T15:00:00Z'));
+});
+
+test('recentBaselineForTopN returns 0 when <= limit, cuts off at Nth newest, and handles tied timestamps', () => {
+  const mkItem = (id: string, iso: string, projectId = 'p1') =>
+    item({ sessionId: id, projectId, updatedAt: iso });
+
+  const three = [
+    mkItem('s1', '2026-12-10T10:00:00Z'),
+    mkItem('s2', '2026-12-11T10:00:00Z'),
+    mkItem('s3', '2026-12-12T10:00:00Z'),
+  ];
+  assert.equal(recentBaselineForTopN({ items: three, projects: [], limit: 20 }), 0);
+
+  const many = [
+    mkItem('old1', '2026-12-10T08:00:00Z'),
+    mkItem('old2', '2026-12-10T09:00:00Z'),
+    mkItem('excluded', '2026-12-10T15:00:00Z', 'p-excl'),
+    mkItem('relayed', '2026-12-10T14:00:00Z'),
+    mkItem('n3', '2026-12-10T11:00:00Z'),
+    mkItem('n2', '2026-12-10T12:00:00Z'),
+    mkItem('n1', '2026-12-10T13:00:00Z'),
+  ];
+  const projects = [project({
+    sessions: [{ id: 'relayed', links: { children: [{ sessionId: 'n1', relation: 'relay', isArchived: false }] } }],
+  })];
+  const excluded = new Set(['p-excl']);
+  const cutoff = recentBaselineForTopN({
+    items: many,
+    projects,
+    excludedProjectIds: excluded,
+    limit: 3,
+  });
+  assert.deepEqual(
+    buildRecentChats({ items: many, projects, excludedProjectIds: excluded, sinceAt: cutoff }).map((r) => r.sessionId),
+    ['n1', 'n2', 'n3'],
+  );
+
+  // Tied boundary timestamps: step back 1 ms so all `limit` chats remain visible.
+  const tied = [
+    mkItem('t1', '2026-12-10T10:00:00.000Z'),
+    mkItem('t2', '2026-12-10T10:00:00.000Z'),
+    mkItem('t3', '2026-12-10T11:00:00.000Z'),
+  ];
+  const tiedCutoff = recentBaselineForTopN({ items: tied, projects: [], limit: 2 });
+  assert.equal(tiedCutoff, Date.parse('2026-12-10T10:00:00.000Z') - 1);
+  assert.equal(
+    buildRecentChats({ items: tied, projects: [], sinceAt: tiedCutoff }).length,
+    3,
+  );
 });
