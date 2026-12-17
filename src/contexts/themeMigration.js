@@ -9,7 +9,7 @@
 const FALLBACK_THEME = 'codex';
 
 /** Живые темы. Копия THEMES из ThemeContext.jsx (тест сверяет). */
-const CURRENT_THEMES = ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight', 'newyear'];
+const CURRENT_THEMES = ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight', 'newyear', 'firstmail'];
 
 /**
  * Варианты «Неона»: цвет акцента + фото. Восемь прежних фото-тем отличались

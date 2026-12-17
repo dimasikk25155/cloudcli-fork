@@ -36,7 +36,7 @@ export const useTheme = () => {
 // <html>. Шесть тем, у каждой свой характер; порядок = порядок в выборе темы.
 // Убранные id (gt, editorial, claude и восемь фото-тем) подменяет
 // `migrateThemeId` из themeMigration.js — см. начальное состояние `theme`.
-export const THEMES = ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight', 'newyear'];
+export const THEMES = ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight', 'newyear', 'firstmail'];
 
 // Тема по умолчанию для новых установок и для всего неизвестного.
 export const DEFAULT_THEME = 'codex';
@@ -51,6 +51,7 @@ export const THEME_LABELS = {
   glass: 'Бирюзовая',
   claudeLight: 'Светлая Claude',
   newyear: 'Новогодняя',
+  firstmail: 'Firstmail',
 };
 
 // Themes that are light (bright) rather than dark. Each theme decides whether

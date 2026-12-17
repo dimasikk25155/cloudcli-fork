@@ -47,7 +47,7 @@ const SPEC_VARIANTS: Array<[id: string, label: string, legacyTheme: string]> = [
   ['kinetic', 'Лаймовый', 'kineticType'],
 ];
 
-const CURRENT_THEMES = ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight', 'newyear'];
+const CURRENT_THEMES = ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight', 'newyear', 'firstmail'];
 
 describe('подмена убранных тем', () => {
   it('каждая из 11 убранных тем переходит в ближайшую по таблице', () => {

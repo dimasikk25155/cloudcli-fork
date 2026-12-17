@@ -84,8 +84,8 @@ describe('реестр тем', () => {
     assert.equal(match?.[1], 'codex');
   });
 
-  it('тем ровно семь, в порядке выбора, с подписями из спецификации', () => {
-    assert.deepEqual(themes, ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight', 'newyear']);
+  it('тем ровно восемь, в порядке выбора, с подписями из спецификации', () => {
+    assert.deepEqual(themes, ['ember', 'codex', 'bio', 'neon', 'glass', 'claudeLight', 'newyear', 'firstmail']);
     const labels: Record<string, string> = {
       ember: 'Оранжевая',
       codex: 'Графит',
@@ -94,11 +94,12 @@ describe('реестр тем', () => {
       glass: 'Бирюзовая',
       claudeLight: 'Светлая Claude',
       newyear: 'Новогодняя',
+      firstmail: 'Firstmail',
     };
     for (const [theme, label] of Object.entries(labels)) {
       assert.match(contextSource, new RegExp(`^\\s{2}${theme}: '${label}',$`, 'm'), `подпись темы ${theme}`);
     }
-    assert.equal(themeLabels.length, 7, 'в THEME_LABELS остались подписи убранных тем');
+    assert.equal(themeLabels.length, 8, 'в THEME_LABELS остались подписи убранных тем');
     assert.deepEqual([...lightThemes].sort(), ['claudeLight', 'glass']);
   });
 
@@ -153,7 +154,7 @@ describe('реестр тем', () => {
     assert.ok(flat, 'не нашёл FLAT_THEMES');
     assert.deepEqual(
       [...flat[1].matchAll(/'([^']+)'/g)].map((entry) => entry[1]).sort(),
-      ['bio', 'claudeLight', 'codex', 'glass']
+      ['bio', 'claudeLight', 'codex', 'firstmail', 'glass']
     );
     const photo = backgroundSource.match(/PHOTO_THEMES = new Set\(\[([^\]]*)\]\)/);
     assert.ok(photo, 'не нашёл PHOTO_THEMES');
@@ -357,6 +358,40 @@ describe('«Био — голубая»: палитра hu22.ai, шрифты и
       ['muted-foreground на background', tokens['--muted-foreground'], tokens['--background']],
       ['primary-foreground на primary', tokens['--primary-foreground'], tokens['--primary']],
       ['muted-foreground на card', tokens['--muted-foreground'], tokens['--card']],
+    ];
+    for (const [name, text, surface] of pairs) {
+      const ratio = contrast(text, surface);
+      assert.ok(ratio >= 4.5, `${name}: ${ratio.toFixed(2)}:1 < 4.5:1`);
+    }
+  });
+});
+
+describe('«Firstmail»: палитра и контраст', () => {
+  it('зарегистрирована тёмной и плоской, подпись «Firstmail»', () => {
+    assert.ok(themes.includes('firstmail'), 'firstmail нет в THEMES');
+    assert.match(contextSource, /^\s{2}firstmail: 'Firstmail',$/m);
+    assert.ok(!lightThemes.includes('firstmail'), 'firstmail тёмная — не в LIGHT_THEMES');
+    const flat = backgroundSource.match(/FLAT_THEMES = new Set\(\[([^\]]*)\]\)/);
+    assert.ok(flat, 'не нашёл FLAT_THEMES');
+    assert.match(flat[1], /'firstmail'/, 'firstmail плоская: без картинки и шейдера');
+  });
+
+  const tokens = readThemeTokens('firstmail');
+
+  it('цвета как на эталоне Firstmail (#0a111f и мятный акцент #61dac0)', () => {
+    assert.equal(tokens['--background'], '220 51% 8%');
+    assert.equal(tokens['--primary'], '167 62% 62%');
+    assert.equal(tokens['--primary-foreground'], '221 58% 6%');
+    assert.equal(tokens['--shell-bg'], '#0a111f');
+    assert.equal(tokens['--inbox-status-bg'], '#070d1a');
+  });
+
+  it('основной и вторичный текст, а также подпись на мятном акценте держат контраст ≥4.5:1', () => {
+    const pairs: Array<[string, string, string]> = [
+      ['foreground на background', tokens['--foreground'], tokens['--background']],
+      ['muted-foreground на background', tokens['--muted-foreground'], tokens['--background']],
+      ['muted-foreground на card', tokens['--muted-foreground'], tokens['--card']],
+      ['primary-foreground на primary', tokens['--primary-foreground'], tokens['--primary']],
     ];
     for (const [name, text, surface] of pairs) {
       const ratio = contrast(text, surface);

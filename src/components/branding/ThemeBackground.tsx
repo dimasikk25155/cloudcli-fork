@@ -30,7 +30,7 @@ const PHOTO_THEMES = new Set(['neon']);
  * ровный графит, чистый чёрный «Био», пастельный градиент «Бирюзовой», бумага
  * «Светлой Claude». Картинка за ними эту работу ломает.
  */
-const FLAT_THEMES = new Set(['codex', 'glass', 'claudeLight', 'bio']);
+const FLAT_THEMES = new Set(['codex', 'glass', 'claudeLight', 'bio', 'firstmail']);
 
 /**
  * `enabled` = тумблер «Фон» в настройках. Выключенный гасит фон ЦЕЛИКОМ —
