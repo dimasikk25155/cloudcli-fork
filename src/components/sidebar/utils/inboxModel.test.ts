@@ -50,7 +50,7 @@ test('formatInboxTimestamp: сегодня HH:MM, в этом году — де�
   assert.equal(formatInboxTimestamp('not-a-date', now), '');
 });
 
-test('buildInboxSessionPreview: берёт вопрос, ошибку, выдержку, связь, агента или модель+сообщения', () => {
+test('buildInboxSessionPreview: берёт вопрос, ошибку, выдержку, связь или агента без спама модели', () => {
   const s = session({ id: 's1', agentName: 'Штаб', model: 'opus[1m]', messageCount: 18 });
 
   assert.equal(
@@ -70,10 +70,7 @@ test('buildInboxSessionPreview: берёт вопрос, ошибку, выде�
     'треды: 2',
   );
   assert.equal(buildInboxSessionPreview(s, undefined, []), 'агент: Штаб');
-  assert.equal(
-    buildInboxSessionPreview({ model: 'opus[1m]', messageCount: 18 }, undefined, []),
-    'opus[1m] · 18 сообщ.',
-  );
+  assert.equal(buildInboxSessionPreview({ model: 'opus[1m]', messageCount: 18 }, undefined, []), '');
   assert.equal(buildInboxSessionPreview({}, undefined, []), '');
 });
 

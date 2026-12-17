@@ -131,7 +131,7 @@ const renderInbox = (over: Record<string, unknown> = {}) =>
     } as never),
   );
 
-test('десктоп: рисует две колонки с разделителем, статус-бар и 3-строчные карточки в папке Недавние', () => {
+test('десктоп: рисует две колонки с разделителем, ярлыки проектов, статус-бар и чистые карточки без текста модели', () => {
   const html = renderInbox();
   assert.match(html, /data-sidebar-inbox-view/);
   assert.match(html, /style="font-size:14px"/);
@@ -139,8 +139,9 @@ test('десктоп: рисует две колонки с разделител
   assert.match(html, /data-inbox-rail-resize-handle/);
   assert.match(html, /data-inbox-sessions-pane/);
   assert.match(html, /data-inbox-status-bar/);
+  assert.match(html, /data-neon-glyph=/);
 
-  // По умолчанию активна папка «Недавние» и ровно 4 под-папки проекта без «Избранное» и «Настройки».
+  // По умолчанию активна папка «Недавние» и компактный блок кнопок (Недавние + Ждут / Все / Архив).
   const folders = [...html.matchAll(/data-inbox-folder="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(folders, ['recent', 'waiting', 'all', 'archived']);
   assert.match(html, /НЕДАВНИЕ/);
@@ -150,7 +151,8 @@ test('десктоп: рисует две колонки с разделител
   assert.match(html, /data-inbox-session-row="s1"/);
   assert.match(html, /data-inbox-session-row="s2"/);
   assert.match(html, /Макет как в Firstmail/);
-  assert.match(html, /opus\[1m\] · 14 сообщ\./);
+  assert.doesNotMatch(html, /opus\[1m\] · 14 сообщ\./);
+  assert.doesNotMatch(html, /Claude · opus\[1m\]/);
   assert.match(html, /агент: Штаб/);
   assert.match(html, /aria-current="true"/);
   assert.match(html, /Работает: 1/);

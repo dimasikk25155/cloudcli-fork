@@ -72,6 +72,10 @@ export default function SidebarInboxSessionRow({
   const timestamp = inboxSessionTimestamp(session, currentTime);
   const providerLabel = t(`projects.providers.${session.__provider}`, session.__provider);
   const modelTag = typeof session.model === 'string' && session.model.trim() ? session.model.trim() : null;
+  const providerTooltip = modelTag ? `${providerLabel} · ${modelTag}` : providerLabel;
+  const subtitleText = showProjectName
+    ? (previewText ? `${project.displayName} · ${previewText}` : project.displayName)
+    : previewText;
 
   const saveEdit = () => {
     onSaveEditingSession(project.projectId, session.id, editingSessionName, session.__provider);
@@ -145,9 +149,9 @@ export default function SidebarInboxSessionRow({
             event.preventDefault();
             onSelectSession(session, project);
           }}
-          className="block min-w-0 px-3 py-2.5 outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="block min-w-0 px-2.5 py-2 outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
-          {/* Line 1: Star + provider/model + project badge (optional) + timestamp */}
+          {/* Line 1: Star + status (when active/unread) + provider icon + title + timestamp */}
           <div className="flex min-w-0 items-center gap-1.5">
             <span
               role="button"
@@ -163,51 +167,27 @@ export default function SidebarInboxSessionRow({
               }}
               className={cn(
                 'flex h-4 w-4 flex-shrink-0 items-center justify-center rounded transition-colors hover:text-warning',
-                isPinned ? 'text-warning' : 'text-muted-foreground/60',
+                isPinned ? 'text-warning' : 'text-muted-foreground/45 opacity-60 group-hover:opacity-100',
               )}
             >
-              <Star className={cn('h-3.5 w-3.5', isPinned && 'fill-current')} aria-hidden />
+              <Star className={cn('h-3 w-3', isPinned && 'fill-current')} aria-hidden />
             </span>
 
-            <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-muted-foreground">
-              <SessionProviderLogo provider={session.__provider} className="h-3.5 w-3.5" />
-            </span>
-
-            <span
-              className={cn(
-                'min-w-0 truncate text-[0.82em] leading-tight',
-                isUnreadOrActive ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground',
-              )}
-            >
-              {providerLabel}
-              {modelTag ? ` · ${modelTag}` : ''}
-              {showProjectName ? ` · ${project.displayName}` : ''}
-            </span>
-
-            {timestamp && (
-              <span
-                className={cn(
-                  'ml-auto flex-shrink-0 font-mono text-[0.82em] tabular-nums text-muted-foreground transition-opacity',
-                  !isEditing && 'group-hover:opacity-0',
-                  isEditing && 'opacity-0',
-                )}
-              >
-                {timestamp}
-              </span>
-            )}
-          </div>
-
-          {/* Line 2: Unread/attention dot + session title (or inline rename input) */}
-          <div className="mt-1 flex min-w-0 items-center gap-1.5 pl-0.5">
             {isProcessing ? (
               <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-primary" aria-label="Работает" />
             ) : isFailed ? (
               <span className="h-2 w-2 flex-shrink-0 rounded-full bg-destructive" aria-label="Ошибка" />
             ) : (isWaiting || isUnreadDone) ? (
               <span className="h-2 w-2 flex-shrink-0 rounded-full bg-primary" aria-label="Ждёт ответа" />
-            ) : (
-              <span className="h-2 w-2 flex-shrink-0" aria-hidden />
-            )}
+            ) : null}
+
+            <span
+              title={providerTooltip}
+              aria-label={providerTooltip}
+              className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-muted-foreground"
+            >
+              <SessionProviderLogo provider={session.__provider} className="h-3.5 w-3.5" />
+            </span>
 
             {isEditing ? (
               <div
@@ -253,27 +233,39 @@ export default function SidebarInboxSessionRow({
             ) : (
               <span
                 className={cn(
-                  'min-w-0 flex-1 truncate text-[1em] leading-snug',
-                  isUnreadOrActive ? 'font-semibold text-foreground' : 'font-normal text-foreground/85',
+                  'min-w-0 flex-1 truncate text-[0.95em] leading-snug',
+                  isUnreadOrActive ? 'font-semibold text-foreground' : 'font-normal text-foreground/90',
                 )}
               >
                 {sessionView.sessionName}
               </span>
             )}
+
+            {timestamp && (
+              <span
+                className={cn(
+                  'ml-auto flex-shrink-0 font-mono text-[0.78em] tabular-nums text-muted-foreground transition-opacity',
+                  !isEditing && 'group-hover:opacity-0',
+                  isEditing && 'opacity-0',
+                )}
+              >
+                {timestamp}
+              </span>
+            )}
           </div>
 
-          {/* Line 3: Concise 1-line preview */}
-          {previewText && (
-            <p className="mt-0.5 truncate pl-4 text-[0.88em] leading-snug text-muted-foreground">
-              {previewText}
+          {/* Line 2 (optional): meaningful context only (links / subagent / question / project) */}
+          {subtitleText && (
+            <p className="mt-0.5 truncate pl-6 text-[0.82em] leading-snug text-muted-foreground">
+              {subtitleText}
             </p>
           )}
         </a>
       </div>
 
-      {/* Hover actions in top-right (rename / archive) */}
+      {/* Hover actions on the right (rename / archive) */}
       {!isEditing && (
-        <div className="pointer-events-none absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
+        <div className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
           <button
             type="button"
             onClick={(event) => {

@@ -73,7 +73,8 @@ export function formatInboxTimestamp(isoString: string | null | undefined, curre
 }
 
 /**
- * Picks the single best 1-line preview string for Line 3 of an inbox session row.
+ * Picks the single best 1-line preview string for an inbox session row
+ * (only meaningful context: pending question/error/excerpt, links, or subagent name).
  */
 export function buildInboxSessionPreview(
   session: Pick<SessionWithProvider, 'agentName' | 'model' | 'messageCount'>,
@@ -97,15 +98,7 @@ export function buildInboxSessionPreview(
     }
   }
 
-  const parts: string[] = [];
-  if (typeof session.model === 'string' && session.model.trim()) {
-    parts.push(session.model.trim());
-  }
-  const msgCount = Number(session.messageCount || 0);
-  if (msgCount > 0) {
-    parts.push(`${msgCount} сообщ.`);
-  }
-  return parts.join(' · ');
+  return '';
 }
 
 function isSessionRunning(
