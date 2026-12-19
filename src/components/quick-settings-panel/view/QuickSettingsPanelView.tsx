@@ -78,7 +78,7 @@ export default function QuickSettingsPanelView({ autoRelay = null, showAutoRelay
       />
 
       <div
-        className={`fixed right-0 top-0 z-40 h-full w-64 transform border-l border-border bg-background shadow-xl transition-transform duration-150 ease-out ${isOpen ? 'translate-x-0' : 'translate-x-full'} ${isMobile ? 'h-screen' : ''}`}
+        className={`fixed right-0 top-0 z-[52] h-full w-64 transform border-l border-border bg-background shadow-xl transition-transform duration-150 ease-out ${isOpen ? 'translate-x-0' : 'translate-x-full'} ${isMobile ? 'h-screen' : ''}`}
       >
         <div className="flex h-full flex-col">
           <QuickSettingsPanelHeader />
@@ -97,7 +97,7 @@ export default function QuickSettingsPanelView({ autoRelay = null, showAutoRelay
 
       {isOpen && (
         <div
-          className="fixed inset-0 z-30 glass-scrim transition-opacity duration-150 ease-out"
+          className="fixed inset-0 z-[48] glass-scrim transition-opacity duration-150 ease-out"
           onClick={() => setIsOpen(false)}
         />
       )}

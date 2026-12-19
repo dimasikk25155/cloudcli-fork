@@ -28,10 +28,10 @@ import { SidebarAutoHideContext, useSidebarAutoHide } from '../sidebar/hooks/use
 import { useRecentChats } from '../sidebar/hooks/useRecentChats';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 import HomeBoardView from '../home-board/HomeBoardView';
-import ProjectFocusedSidebar from '../home-board/ProjectFocusedSidebar';
 import PulsePanel, { PulseHeaderButton, type PulseEffectiveMode } from '../home-board/PulsePanel';
 import { computeBoardCounts, type BoardStatusFilter } from '../home-board/homeBoardModel';
 import { useHomeBoardConfig } from '../home-board/useHomeBoardConfig';
+import { QuickSettingsPanel } from '../quick-settings-panel';
 import { draftStorageKey } from '../chat/utils/chatInstance';
 import type { Project } from '../../types/app';
 
@@ -473,19 +473,7 @@ function AppContentInner() {
     <SidebarAutoHideContext.Provider value={sidebarAutoHide.control}>
     <div className="app-shell fixed inset-0 flex">
       {isMobile && themeBackground}
-      {isDesktopBoard ? (
-        !isHome && selectedProject ? (
-          <ProjectFocusedSidebar
-            project={selectedProject}
-            selectedSessionId={selectedSession?.id ?? null}
-            onSessionSelect={sidebarSharedProps.onSessionSelect}
-            onNewSession={handleNewSession}
-            onLoadMoreSessions={sidebarSharedProps.onLoadMoreSessions}
-            onGoHome={goHome}
-            onShowSettings={openSettingsDefault}
-          />
-        ) : null
-      ) : !isMobile && sidebarAutoHide.active ? (
+      {!isMobile && sidebarAutoHide.active ? (
         <>
           {/* Автоскрытие: панель всегда в DOM и выезжает поверх чата
               transform'ом — колонка чата не перестраивается. Полоска у
@@ -595,6 +583,10 @@ function AppContentInner() {
           pulseToggle={pulseToggleNode}
         />
       </div>
+
+      {isDesktopBoard && isHome && (
+        <QuickSettingsPanel showAutoRelay={false} />
+      )}
 
       {isDesktopBoard && (
         <PulsePanel

@@ -170,7 +170,7 @@ export default function PulsePanel({
         onClick={onOpen}
         data-pulse-edge-tab
         title="Вызвать панель «Пульс»"
-        className="fixed right-0 top-1/2 z-30 flex -translate-y-1/2 flex-col items-center gap-2 rounded-l-lg border border-r-0 border-primary/40 bg-card/95 px-1.5 py-3 text-primary shadow-lg backdrop-blur transition-all hover:bg-accent hover:pr-2.5"
+        className="glass-surface fixed right-0 top-[28%] z-30 flex -translate-y-1/2 flex-col items-center gap-2 rounded-l-lg rounded-r-none border-r-0 border-primary/40 px-1.5 py-3 text-primary shadow-lg transition-all hover:bg-accent hover:pr-2.5"
       >
         <Activity className="h-3.5 w-3.5" />
         <span className="text-[10.5px] font-bold tracking-wider [writing-mode:vertical-rl] rotate-180">
@@ -202,8 +202,8 @@ export default function PulsePanel({
         style={{ width: shownWidth }}
         aria-label="Панель Пульс и быстрый старт"
         className={cn(
-          'flex h-full min-h-0 flex-shrink-0 flex-col border-l border-border bg-card/95 backdrop-blur',
-          isPinned ? 'relative z-20' : 'fixed inset-y-0 right-0 z-40 shadow-2xl',
+          'flex h-full min-h-0 flex-shrink-0 flex-col border-l border-border',
+          isPinned ? 'glass-sheet relative z-20 border-y-0 border-r-0' : 'glass-surface glass-dense fixed inset-y-0 right-0 z-40 rounded-none border-y-0 border-r-0 shadow-2xl',
         )}
       >
         {/* Left resize handle */}
@@ -306,7 +306,7 @@ export default function PulsePanel({
                   : 'border-border bg-background/50 hover:bg-muted/50',
               )}
             >
-              <div className="font-mono text-base font-bold leading-none text-emerald-400">
+              <div className="font-mono text-base font-bold leading-none text-success">
                 {counts.done + counts.failed}
               </div>
               <div className="mt-1 text-[10.5px] text-muted-foreground">готово</div>

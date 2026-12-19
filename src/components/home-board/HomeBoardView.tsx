@@ -192,14 +192,7 @@ export default function HomeBoardView({
     <div className="flex h-full min-h-0 flex-col" data-home-board>
       {/* Top toolbar */}
       <header className="glass-sheet relative z-20 flex h-12 flex-shrink-0 items-center gap-2.5 border-x-0 border-t-0 px-4">
-        <div className="flex flex-shrink-0 items-center gap-2">
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-primary/35 bg-accent text-[11px] font-bold tracking-tight text-primary">
-            N³
-          </span>
-          <span className="text-sm font-bold tracking-tight text-foreground">Neo3</span>
-        </div>
-
-        <div className="flex h-8 min-w-[170px] max-w-[260px] flex-1 items-center gap-2 rounded-md border border-border bg-input/80 px-2.5 focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/30">
+        <div className="flex h-8 min-w-[170px] max-w-[260px] flex-1 items-center gap-2 rounded-ui border border-border bg-input/80 px-2.5 focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/30">
           <Search className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
           <input
             ref={searchInputRef}
@@ -606,20 +599,20 @@ export default function HomeBoardView({
                       setDragOverProjId(null);
                     }}
                     className={cn(
-                      'overflow-hidden rounded-md border bg-card/85 transition-colors',
+                      'glass-surface overflow-hidden rounded-ui-lg border transition-colors',
                       group.pinned
                         ? 'border-primary/45 shadow-[inset_0_2px_0_hsl(var(--primary))]'
                         : group.waitingCount > 0
-                          ? 'border-warning/35'
+                          ? 'border-warning/40'
                           : group.workingCount > 0
-                            ? 'border-primary/30'
+                            ? 'border-primary/35'
                             : 'border-border',
                       isDragging && 'opacity-45',
                       isDragOver && 'border-primary ring-2 ring-primary/30',
                     )}
                   >
                     {/* Card header */}
-                    <div className={cn('flex items-center gap-1.5 border-b border-border bg-muted/45', cardPadding)}>
+                    <div className={cn('flex items-center gap-1.5 border-b border-border/70 bg-muted/40', cardPadding)}>
                       <span
                         title="Перетащить блок мышкой"
                         className="inline-flex h-5 w-4 flex-shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground/60 hover:bg-accent hover:text-primary active:cursor-grabbing"

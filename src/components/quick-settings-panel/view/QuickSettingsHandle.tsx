@@ -54,7 +54,7 @@ export default function QuickSettingsHandle({
       onClick={onClick}
       onMouseDown={onMouseDown}
       onTouchStart={onTouchStart}
-      className={`fixed ${placementClass} z-50 ${transitionClass} glass-surface glass-handle border-r-0 ${dragClass} rounded-l-md rounded-r-none px-1 py-3 ${cursorClass} touch-none`}
+      className={`fixed ${placementClass} z-[55] ${transitionClass} glass-surface glass-handle border-r-0 ${dragClass} rounded-l-md rounded-r-none px-1 py-3 ${cursorClass} touch-none`}
       style={{
         ...style,
         touchAction: 'none',
