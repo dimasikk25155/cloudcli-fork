@@ -1,0 +1,3010 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#070E1D" />
+  <title>Neo3 AI · 5 Новогодних тем 2027 (ПК + iPhone)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --studio-bg: #040914;
+      --studio-surface: rgba(11, 22, 46, 0.78);
+      --studio-border: rgba(165, 214, 255, 0.18);
+      --studio-text: #f0f7ff;
+      --studio-muted: #93b4d8;
+      --studio-accent: #38bdf8;
+      --font-ui: 'Geologica', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+      /* Active theme variables (overridden per data-ny-theme) */
+      --ny-shell: #070E1D;
+      --ny-shell-grad: radial-gradient(900px 560px at 14% -8%, rgba(56, 189, 248, 0.18), transparent 62%), radial-gradient(760px 520px at 90% 104%, rgba(37, 99, 235, 0.22), transparent 60%);
+      --ny-sidebar: rgba(9, 19, 41, 0.84);
+      --ny-panel: rgba(13, 25, 51, 0.76);
+      --ny-panel-strong: rgba(12, 24, 50, 0.90);
+      --ny-card: rgba(18, 34, 68, 0.66);
+      --ny-border: rgba(186, 224, 255, 0.16);
+      --ny-border-bright: rgba(210, 235, 255, 0.34);
+      --ny-text: #F0F7FF;
+      --ny-muted: #B6CCE8;
+      --ny-accent: #38BDF8;
+      --ny-accent-2: #E0F2FE;
+      --ny-accent-fg: #041322;
+      --ny-user-bubble: rgba(56, 189, 248, 0.15);
+      --ny-user-border: rgba(125, 211, 252, 0.28);
+      --ny-code-bg: rgba(4, 10, 24, 0.84);
+      --ny-glow: rgba(56, 189, 248, 0.32);
+      --ny-rim: linear-gradient(115deg, rgba(186, 230, 255, 0.68) 0%, rgba(255, 255, 255, 0.56) 28%, rgba(125, 211, 252, 0.50) 56%, rgba(196, 184, 255, 0.40) 80%, rgba(147, 197, 253, 0.64) 100%);
+      --ny-snow-tint: #f5faff;
+    }
+
+    [data-ny-theme='garland'] {
+      --ny-shell: #070E1D;
+      --ny-shell-grad: radial-gradient(900px 560px at 14% -8%, rgba(56, 189, 248, 0.20), transparent 62%), radial-gradient(760px 520px at 90% 104%, rgba(30, 64, 175, 0.24), transparent 60%);
+      --ny-sidebar: rgba(8, 17, 38, 0.85);
+      --ny-panel: rgba(13, 25, 51, 0.76);
+      --ny-panel-strong: rgba(11, 22, 46, 0.90);
+      --ny-card: rgba(19, 36, 72, 0.64);
+      --ny-border: rgba(186, 228, 255, 0.17);
+      --ny-border-bright: rgba(224, 242, 254, 0.38);
+      --ny-text: #F0F7FF;
+      --ny-muted: #B5CCE8;
+      --ny-accent: #38BDF8;
+      --ny-accent-2: #FFF5D6;
+      --ny-accent-fg: #031221;
+      --ny-user-bubble: rgba(56, 189, 248, 0.15);
+      --ny-user-border: rgba(125, 211, 252, 0.28);
+      --ny-glow: rgba(56, 189, 248, 0.36);
+      --ny-rim: linear-gradient(115deg, rgba(255, 255, 255, 0.65) 0%, rgba(125, 211, 252, 0.56) 34%, rgba(255, 245, 214, 0.44) 68%, rgba(186, 230, 253, 0.66) 100%);
+    }
+
+    [data-ny-theme='aurora'] {
+      --ny-shell: #040A16;
+      --ny-shell-grad: radial-gradient(940px 540px at 22% -12%, rgba(34, 211, 238, 0.19), transparent 60%), radial-gradient(840px 520px at 84% 4%, rgba(59, 130, 246, 0.24), transparent 62%);
+      --ny-sidebar: rgba(6, 14, 30, 0.84);
+      --ny-panel: rgba(9, 21, 41, 0.74);
+      --ny-panel-strong: rgba(8, 19, 38, 0.90);
+      --ny-card: rgba(13, 30, 58, 0.64);
+      --ny-border: rgba(148, 226, 255, 0.18);
+      --ny-border-bright: rgba(186, 242, 255, 0.38);
+      --ny-text: #EBF6FF;
+      --ny-muted: #AED1EB;
+      --ny-accent: #22D3EE;
+      --ny-accent-2: #60A5FA;
+      --ny-accent-fg: #03161C;
+      --ny-user-bubble: rgba(34, 211, 238, 0.14);
+      --ny-user-border: rgba(103, 232, 249, 0.30);
+      --ny-glow: rgba(34, 211, 238, 0.34);
+      --ny-rim: linear-gradient(115deg, rgba(165, 243, 252, 0.62) 0%, rgba(240, 249, 255, 0.50) 32%, rgba(96, 165, 250, 0.56) 68%, rgba(186, 230, 253, 0.60) 100%);
+    }
+
+    [data-ny-theme='frost'] {
+      --ny-shell: #081122;
+      --ny-shell-grad: radial-gradient(880px 520px at 50% -10%, rgba(147, 197, 253, 0.18), transparent 64%), radial-gradient(720px 540px at 100% 100%, rgba(59, 130, 246, 0.18), transparent 60%);
+      --ny-sidebar: rgba(11, 22, 44, 0.84);
+      --ny-panel: rgba(16, 30, 56, 0.76);
+      --ny-panel-strong: rgba(14, 27, 52, 0.91);
+      --ny-card: rgba(24, 43, 78, 0.62);
+      --ny-border: rgba(219, 234, 254, 0.22);
+      --ny-border-bright: rgba(255, 255, 255, 0.44);
+      --ny-text: #F8FBFF;
+      --ny-muted: #BAD1EE;
+      --ny-accent: #93C5FD;
+      --ny-accent-2: #FFFFFF;
+      --ny-accent-fg: #071326;
+      --ny-user-bubble: rgba(147, 197, 253, 0.16);
+      --ny-user-border: rgba(219, 234, 254, 0.34);
+      --ny-glow: rgba(147, 197, 253, 0.36);
+      --ny-rim: linear-gradient(120deg, rgba(255, 255, 255, 0.78) 0%, rgba(191, 219, 254, 0.54) 38%, rgba(255, 255, 255, 0.68) 72%, rgba(147, 197, 253, 0.62) 100%);
+    }
+
+    [data-ny-theme='velvet'] {
+      --ny-shell: #060B1E;
+      --ny-shell-grad: radial-gradient(860px 560px at 82% -10%, rgba(96, 165, 250, 0.22), transparent 60%), radial-gradient(760px 520px at 10% 96%, rgba(30, 58, 138, 0.30), transparent 62%);
+      --ny-sidebar: rgba(10, 17, 42, 0.86);
+      --ny-panel: rgba(15, 26, 61, 0.75);
+      --ny-panel-strong: rgba(13, 23, 54, 0.90);
+      --ny-card: rgba(22, 37, 82, 0.64);
+      --ny-border: rgba(191, 219, 254, 0.18);
+      --ny-border-bright: rgba(224, 242, 254, 0.38);
+      --ny-text: #F4F8FF;
+      --ny-muted: #B4CBEF;
+      --ny-accent: #60A5FA;
+      --ny-accent-2: #E0F2FE;
+      --ny-accent-fg: #050D22;
+      --ny-user-bubble: rgba(96, 165, 250, 0.17);
+      --ny-user-border: rgba(147, 197, 253, 0.32);
+      --ny-glow: rgba(96, 165, 250, 0.35);
+      --ny-rim: linear-gradient(115deg, rgba(224, 242, 254, 0.68) 0%, rgba(96, 165, 250, 0.52) 45%, rgba(255, 255, 255, 0.62) 100%);
+    }
+
+    [data-ny-theme='cyber'] {
+      --ny-shell: #030712;
+      --ny-shell-grad: radial-gradient(900px 520px at 18% 0%, rgba(56, 189, 248, 0.18), transparent 58%), radial-gradient(780px 540px at 88% 95%, rgba(167, 139, 250, 0.16), transparent 60%);
+      --ny-sidebar: rgba(7, 13, 28, 0.88);
+      --ny-panel: rgba(10, 19, 40, 0.78);
+      --ny-panel-strong: rgba(8, 16, 35, 0.92);
+      --ny-card: rgba(15, 28, 58, 0.68);
+      --ny-border: rgba(165, 216, 255, 0.20);
+      --ny-border-bright: rgba(196, 181, 253, 0.44);
+      --ny-text: #FFFFFF;
+      --ny-muted: #B6CCE9;
+      --ny-accent: #38BDF8;
+      --ny-accent-2: #C4B5FD;
+      --ny-accent-fg: #020814;
+      --ny-user-bubble: rgba(56, 189, 248, 0.15);
+      --ny-user-border: rgba(196, 181, 253, 0.34);
+      --ny-glow: rgba(56, 189, 248, 0.38);
+      --ny-rim: linear-gradient(115deg, rgba(0, 229, 255, 0.82) 0%, rgba(255, 255, 255, 0.70) 26%, rgba(255, 46, 99, 0.56) 52%, rgba(217, 70, 239, 0.62) 76%, rgba(56, 189, 248, 0.80) 100%);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(1200px 640px at 15% -5%, rgba(30, 64, 175, 0.28), transparent 60%),
+        radial-gradient(1000px 620px at 90% 10%, rgba(14, 165, 233, 0.16), transparent 58%),
+        var(--studio-bg);
+      color: var(--studio-text);
+      font-family: var(--font-ui);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    button {
+      font-family: inherit;
+      color: inherit;
+      cursor: pointer;
+      border: 0;
+      background: none;
+      padding: 0;
+    }
+
+    /* ---------------- Top Studio Bar ---------------- */
+    .studio-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(18px) saturate(1.4);
+      -webkit-backdrop-filter: blur(18px) saturate(1.4);
+      background: rgba(4, 10, 24, 0.84);
+      border-bottom: 1px solid rgba(165, 214, 255, 0.15);
+    }
+
+    .studio-header-inner {
+      max-width: 1460px;
+      margin: 0 auto;
+      padding: 10px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .studio-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .studio-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .studio-logo {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at 30% 25%, #ffffff, #bae6fd 58%, #7dd3fc);
+      color: #031121;
+      font-weight: 700;
+      font-size: 14px;
+      box-shadow: 0 2px 10px rgba(0, 6, 22, 0.45);
+      flex-shrink: 0;
+    }
+
+    .studio-title-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .studio-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: #f8fbff;
+    }
+
+    .countdown-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(186, 230, 253, 0.25);
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      color: #dff2ff;
+      white-space: nowrap;
+    }
+
+    .countdown-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #7dd3fc;
+      opacity: 0.9;
+      animation: pulse-dot 1.8s ease-in-out infinite;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 0.45; transform: scale(0.85); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+
+    .studio-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(15, 30, 62, 0.8);
+      border: 1px solid rgba(165, 214, 255, 0.16);
+      gap: 2px;
+    }
+
+    .seg-btn {
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #9bb8dc;
+      transition: background 150ms ease, color 150ms ease;
+      white-space: nowrap;
+    }
+
+    .seg-btn.is-active {
+      background: linear-gradient(135deg, #e0f2fe, #7dd3fc);
+      color: #041224;
+      font-weight: 600;
+      box-shadow: 0 2px 8px rgba(0, 8, 24, 0.35);
+    }
+
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      background: rgba(15, 30, 62, 0.84);
+      border: 1px solid rgba(186, 228, 255, 0.20);
+      color: #e2f1ff;
+      transition: transform 120ms ease, border-color 150ms ease, background 150ms ease;
+      white-space: nowrap;
+    }
+
+    .ctrl-btn:hover {
+      border-color: rgba(186, 228, 255, 0.45);
+      background: rgba(24, 46, 88, 0.9);
+    }
+
+    .ctrl-btn:active { transform: scale(0.97); }
+
+    .ctrl-btn.is-on {
+      border-color: rgba(125, 211, 252, 0.55);
+      background: rgba(56, 189, 248, 0.18);
+      color: #ffffff;
+    }
+
+    .ctrl-btn--primary {
+      background: linear-gradient(135deg, rgba(224, 242, 254, 0.95), rgba(56, 189, 248, 0.92));
+      color: #031323;
+      font-weight: 600;
+      border-color: rgba(255, 255, 255, 0.5);
+      box-shadow: 0 4px 12px rgba(0, 8, 24, 0.42);
+    }
+
+    .ctrl-btn--primary:hover {
+      background: linear-gradient(135deg, #ffffff, #7dd3fc);
+    }
+
+    .theme-tabs-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+    .theme-tabs-row::-webkit-scrollbar { display: none; }
+
+    .theme-tab {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 13px;
+      border-radius: 12px;
+      background: rgba(13, 25, 52, 0.72);
+      border: 1px solid rgba(165, 214, 255, 0.16);
+      color: #b4cde9;
+      font-size: 12.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: all 160ms ease;
+    }
+
+    .theme-tab:hover {
+      border-color: rgba(186, 230, 253, 0.4);
+      color: #ffffff;
+    }
+
+    .theme-tab.is-active {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.24), rgba(30, 64, 175, 0.36));
+      border-color: rgba(224, 242, 254, 0.62);
+      color: #ffffff;
+      box-shadow: 0 4px 14px rgba(0, 8, 24, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+
+    .theme-swatch-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.65);
+    }
+
+    .rec-badge {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(224, 242, 254, 0.92);
+      color: #061830;
+    }
+
+    /* ---------------- Concept Banner ---------------- */
+    .studio-main {
+      max-width: 1460px;
+      margin: 0 auto;
+      padding: 14px 16px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .concept-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: 16px;
+      background: rgba(9, 20, 44, 0.72);
+      border: 1px solid rgba(186, 228, 255, 0.16);
+      backdrop-filter: blur(12px);
+    }
+
+    .concept-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: 820px;
+    }
+
+    .concept-heading {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .concept-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      border: 1px solid rgba(125, 211, 252, 0.32);
+      color: #bae6fd;
+    }
+
+    .concept-desc {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.45;
+      color: #b9d1ee;
+    }
+
+    .concept-hint {
+      font-size: 12px;
+      color: #7dd3fc;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .concept-swatches {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .swatch-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 9px;
+      border-radius: 999px;
+      background: rgba(6, 13, 30, 0.72);
+      border: 1px solid rgba(186, 228, 255, 0.16);
+      font-size: 11px;
+      font-family: var(--font-mono);
+      color: #dcebff;
+    }
+
+    .swatch-color {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+    }
+
+    /* ---------------- Stage Grid ---------------- */
+    .stage-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(320px, 392px);
+      gap: 20px;
+      align-items: start;
+    }
+
+    .stage-grid.view-desktop {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .stage-grid.view-desktop .iphone-column { display: none; }
+
+    .stage-grid.view-mobile {
+      grid-template-columns: minmax(0, 420px);
+      justify-content: center;
+    }
+    .stage-grid.view-mobile .desktop-column { display: none; }
+
+    @media (max-width: 1120px) {
+      .stage-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .iphone-column {
+        justify-self: center;
+        width: 100%;
+        max-width: 400px;
+      }
+    }
+
+    .device-column {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .device-col-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 4px;
+    }
+
+    .device-col-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #b8d3f2;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* ---------------- Shared Neo3 Theme Surface ---------------- */
+    .neo3-surface {
+      position: relative;
+      background-color: var(--ny-shell);
+      background-image: var(--ny-shell-grad);
+      color: var(--ny-text);
+      overflow: hidden;
+      transition: background-color 280ms ease, color 220ms ease;
+    }
+
+    .neo3-decor-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1;
+      overflow: hidden;
+      transition: opacity 220ms ease;
+    }
+
+    .header-garland-canvas {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 100%;
+      width: 100%;
+      height: 18px;
+      pointer-events: none;
+      z-index: 6;
+      display: none;
+    }
+
+    [data-ny-theme='garland'] .header-garland-canvas,
+    [data-ny-theme='cyber'] .header-garland-canvas {
+      display: block;
+    }
+
+    .is-decor-off .header-garland-canvas {
+      display: none !important;
+    }
+
+    .tree-emblem-box {
+      display: none;
+      margin: 0 auto 2px;
+      justify-content: center;
+    }
+
+    [data-ny-theme='cyber'] .tree-emblem-box {
+      display: flex;
+    }
+
+    .is-decor-off .tree-emblem-box {
+      display: none !important;
+    }
+
+    .is-decor-off .neo3-decor-layer {
+      opacity: 0 !important;
+      visibility: hidden;
+    }
+
+    .decor-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Frost corner SVG overlay (Theme 3) */
+    .frost-svg-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 260ms ease;
+    }
+
+    [data-ny-theme='frost'] .frost-svg-layer {
+      opacity: 1;
+    }
+
+    .frost-corner {
+      position: absolute;
+      width: 156px;
+      height: 156px;
+      pointer-events: auto;
+      transition: opacity 420ms ease, filter 420ms ease, transform 420ms ease;
+    }
+
+    .frost-corner.is-melted {
+      opacity: 0.14 !important;
+      filter: blur(3px);
+      transform: scale(0.95);
+    }
+
+    .frost-tl { top: 0; left: 0; }
+    .frost-tr { top: 0; right: 0; transform: scaleX(-1); }
+    .frost-tr.is-melted { transform: scaleX(-1) scale(0.95); }
+    .frost-bl { bottom: 0; left: 0; transform: scaleY(-1); }
+    .frost-bl.is-melted { transform: scaleY(-1) scale(0.95); }
+    .frost-br { bottom: 0; right: 0; transform: scale(-1, -1); }
+    .frost-br.is-melted { transform: scale(-1, -1) scale(0.95); }
+
+    .icicles-strip {
+      position: absolute;
+      top: 46px;
+      left: 0;
+      right: 0;
+      height: 28px;
+      opacity: 0.72;
+      pointer-events: none;
+    }
+
+    .iphone-screen .icicles-strip {
+      top: 86px;
+      height: 22px;
+    }
+
+    /* Velvet hanging ornaments (Theme 4) */
+    .velvet-ornaments {
+      position: absolute;
+      top: 0;
+      right: 18px;
+      display: flex;
+      gap: 20px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 260ms ease;
+      z-index: 6;
+    }
+    [data-ny-theme='velvet'] .velvet-ornaments { opacity: 1; }
+    .is-decor-off .velvet-ornaments { opacity: 0 !important; }
+
+    .ornament-wrap {
+      transform-origin: top center;
+      pointer-events: auto;
+      cursor: pointer;
+      animation: ornament-sway 5.2s ease-in-out infinite;
+    }
+    .ornament-wrap:nth-child(2) {
+      animation-duration: 6.4s;
+      animation-delay: -1.7s;
+    }
+    .ornament-wrap:nth-child(3) {
+      animation-duration: 4.8s;
+      animation-delay: -0.9s;
+    }
+    .ornament-wrap.is-swung {
+      animation: ornament-kick 1.4s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes ornament-sway {
+      0%, 100% { transform: rotate(-2.4deg); }
+      50% { transform: rotate(2.4deg); }
+    }
+
+    @keyframes ornament-kick {
+      0% { transform: rotate(0deg); }
+      20% { transform: rotate(16deg); }
+      45% { transform: rotate(-12deg); }
+      70% { transform: rotate(7deg); }
+      88% { transform: rotate(-3deg); }
+      100% { transform: rotate(0deg); }
+    }
+
+    .iphone-screen .velvet-ornaments {
+      right: 14px;
+      top: 38px;
+      gap: 12px;
+      transform: scale(0.76);
+      transform-origin: top right;
+    }
+
+    /* ---------------- Desktop Window Mockup ---------------- */
+    .desktop-frame {
+      border-radius: 20px;
+      border: 1px solid var(--ny-border-bright);
+      box-shadow: 0 28px 70px -20px rgba(0, 4, 18, 0.88);
+      height: 684px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .desktop-winbar {
+      position: relative;
+      z-index: 7;
+      height: 36px;
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--ny-border);
+      background: rgba(4, 10, 24, 0.56);
+      backdrop-filter: blur(14px);
+      flex-shrink: 0;
+    }
+
+    .win-dots {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .win-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: rgba(186, 228, 255, 0.25);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+    }
+    .win-dot--ice { background: rgba(125, 211, 252, 0.55); }
+    .win-dot--snow { background: rgba(240, 249, 255, 0.72); }
+
+    .win-url {
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      color: var(--ny-muted);
+      padding: 3px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--ny-border);
+    }
+
+    .desktop-body {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+    }
+
+    /* Desktop Sidebar */
+    .desktop-sidebar {
+      width: 256px;
+      flex-shrink: 0;
+      background: var(--ny-sidebar);
+      border-right: 1px solid var(--ny-border);
+      backdrop-filter: blur(18px);
+      display: flex;
+      flex-direction: column;
+      padding: 14px 10px 10px;
+      gap: 10px;
+    }
+
+    .sb-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 4px;
+    }
+
+    .sb-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ny-text);
+    }
+
+    .sb-brand-badge {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at 30% 30%, #ffffff, #bae6fd 65%, var(--ny-accent));
+      color: #031121;
+      font-size: 12px;
+      font-weight: 800;
+      box-shadow: 0 2px 8px rgba(0, 5, 20, 0.4);
+    }
+
+    .sb-head-icons {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .icon-circle {
+      position: relative;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--ny-border);
+      color: var(--ny-text);
+      font-size: 12px;
+    }
+
+    .badge-76 {
+      position: absolute;
+      top: -5px;
+      right: -4px;
+      padding: 1px 4px;
+      border-radius: 999px;
+      background: var(--ny-accent);
+      color: var(--ny-accent-fg);
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 1.1;
+      box-shadow: 0 1px 4px rgba(0, 5, 20, 0.45);
+    }
+
+    .sb-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .sb-pill-switch {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--ny-border);
+    }
+
+    .sb-pill-switch span {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      color: var(--ny-muted);
+    }
+
+    .sb-pill-switch span.active {
+      background: rgba(224, 242, 254, 0.16);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .sb-project-card {
+      border-radius: 14px;
+      background: var(--ny-card);
+      border: 1px solid var(--ny-border);
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .sb-proj-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .proj-avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #1e3a8a, #0ea5e9);
+      border: 1px solid rgba(224, 242, 254, 0.45);
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+
+    .proj-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ny-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sb-new-btn {
+      border-radius: 11px;
+      border: 1px dashed var(--ny-border-bright);
+      background: rgba(56, 189, 248, 0.07);
+      padding: 7px 10px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ny-accent-2);
+    }
+
+    .sb-sessions {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      overflow: hidden;
+      flex: 1;
+    }
+
+    .sb-session-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 9px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(186, 228, 255, 0.09);
+      font-size: 11.5px;
+      color: var(--ny-text);
+    }
+
+    .sb-session-row.is-current {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(125, 211, 252, 0.36);
+    }
+
+    .num-badge {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      border: 1px solid var(--ny-border);
+      display: grid;
+      place-items: center;
+      font-size: 10px;
+      color: var(--ny-muted);
+      flex-shrink: 0;
+    }
+
+    .sess-title {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sess-time {
+      font-size: 10.5px;
+      color: var(--ny-muted);
+      flex-shrink: 0;
+    }
+
+    .mini-spinner {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(186, 230, 253, 0.25);
+      border-top-color: var(--ny-accent);
+      animation: spin 1s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .sb-collapsed-proj {
+      padding: 7px 10px;
+      border-radius: 11px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--ny-border);
+      font-size: 12px;
+      color: var(--ny-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Desktop Chat Main */
+    .desktop-chat {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      background: linear-gradient(180deg, rgba(6, 14, 32, 0.18), rgba(4, 10, 24, 0.45));
+    }
+
+    .chat-header {
+      position: relative;
+      z-index: 6;
+      height: 52px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--ny-border);
+      background: rgba(7, 15, 34, 0.50);
+      backdrop-filter: blur(14px);
+    }
+
+    .chat-header-title {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.2;
+    }
+
+    .chat-header-title strong {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ny-text);
+    }
+
+    .chat-header-title span {
+      font-size: 11px;
+      color: var(--ny-muted);
+    }
+
+    .chat-header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ny-countdown-chip {
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(224, 242, 254, 0.10);
+      border: 1px solid var(--ny-border-bright);
+      font-size: 11px;
+      color: #e0f2fe;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .chat-viewport {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      padding: 18px 24px 8px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .chat-viewport.is-hidden { display: none; }
+
+    .msg-user {
+      align-self: flex-end;
+      max-width: 78%;
+      padding: 10px 14px;
+      border-radius: 16px 16px 4px 16px;
+      background: var(--ny-user-bubble);
+      border: 1px solid var(--ny-user-border);
+      color: var(--ny-text);
+      font-size: 13px;
+      line-height: 1.5;
+      backdrop-filter: blur(10px);
+    }
+
+    .msg-assistant {
+      align-self: flex-start;
+      max-width: 88%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--ny-text);
+    }
+
+    .msg-assistant-head {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ny-accent-2);
+    }
+
+    .spark-icon {
+      width: 18px;
+      height: 18px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      background: rgba(56, 189, 248, 0.18);
+      border: 1px solid var(--ny-border-bright);
+      color: var(--ny-accent);
+      font-size: 11px;
+    }
+
+    .msg-card {
+      padding: 11px 14px;
+      border-radius: 14px;
+      background: var(--ny-panel);
+      border: 1px solid var(--ny-border);
+      backdrop-filter: blur(14px);
+    }
+
+    .msg-code {
+      margin-top: 6px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: var(--ny-code-bg);
+      border: 1px solid var(--ny-border);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: #d8eeff;
+      overflow-x: auto;
+    }
+
+    .msg-link {
+      color: var(--ny-accent);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    /* Empty screen picker */
+    .empty-picker {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 12px;
+      padding: 14px;
+    }
+
+    .empty-picker h2 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .empty-picker p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--ny-muted);
+    }
+
+    .model-select-card {
+      width: 100%;
+      max-width: 310px;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: var(--ny-panel);
+      border: 1px solid var(--ny-border-bright);
+      backdrop-filter: blur(16px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
+      box-shadow: 0 10px 24px -10px rgba(0, 5, 20, 0.72);
+    }
+
+    .model-select-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .model-select-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ny-text);
+    }
+
+    .model-select-sub {
+      font-size: 11px;
+      color: var(--ny-muted);
+    }
+
+    /* ---------------- Composer + Winter Frost ---------------- */
+    .composer-shell {
+      position: relative;
+      z-index: 4;
+      padding: 0 18px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .status-strip {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--ny-panel-strong);
+      border: 1px solid var(--ny-border);
+      backdrop-filter: blur(14px);
+      font-size: 11px;
+      color: var(--ny-muted);
+      z-index: 4;
+    }
+
+    .st-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: var(--ny-text);
+    }
+
+    .st-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+    }
+    .st-work { background: #fde047; }
+    .st-wait { background: #38bdf8; }
+    .st-done { background: #34d399; }
+    .st-fail { background: #fb7185; }
+
+    .composer-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 720px;
+    }
+
+    .snowfall-canvas {
+      position: absolute;
+      bottom: 100%;
+      left: 6px;
+      right: 6px;
+      width: calc(100% - 12px);
+      height: 170px;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .snowdrift-cap {
+      position: absolute;
+      top: -9px;
+      left: 14px;
+      right: 14px;
+      height: 11px;
+      pointer-events: none;
+      z-index: 3;
+      filter: drop-shadow(0 1px 3px rgba(147, 197, 253, 0.45));
+    }
+
+    .composer-card {
+      position: relative;
+      border-radius: 22px;
+      background: var(--ny-panel-strong);
+      border: 1px solid var(--ny-border);
+      backdrop-filter: blur(22px) saturate(1.4);
+      -webkit-backdrop-filter: blur(22px) saturate(1.4);
+      box-shadow: 0 16px 38px -14px rgba(0, 6, 22, 0.85);
+      padding: 12px 12px 10px;
+      transition: box-shadow 220ms ease, transform 220ms ease;
+    }
+
+    .composer-card.is-streaming {
+      box-shadow: 0 18px 42px -10px rgba(0, 8, 28, 0.92), inset 0 0 0 1px rgba(186, 230, 253, 0.35);
+    }
+
+    .composer-frost-rim {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1.35px;
+      background: var(--ny-rim);
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+      opacity: 0.78;
+      pointer-events: none;
+      transition: opacity 200ms ease;
+    }
+
+    .composer-card.is-streaming .composer-frost-rim {
+      opacity: 1;
+    }
+
+    .composer-frost-sheen {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      background:
+        radial-gradient(120px 64px at 100% 0%, rgba(224, 242, 254, 0.20), transparent 76%),
+        radial-gradient(110px 60px at 0% 0%, rgba(186, 230, 253, 0.16), transparent 74%);
+    }
+
+    .composer-placeholder {
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--ny-muted);
+      padding: 2px 4px 10px;
+    }
+
+    .composer-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .composer-tools {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .glass-circle {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid var(--ny-border);
+      color: var(--ny-text);
+      font-size: 13px;
+    }
+
+    .glass-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid var(--ny-border);
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--ny-text);
+      white-space: nowrap;
+    }
+
+    .send-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, #ffffff, var(--ny-accent));
+      color: var(--ny-accent-fg);
+      font-weight: 700;
+      font-size: 14px;
+      box-shadow: 0 4px 12px rgba(0, 6, 22, 0.55);
+      transition: transform 140ms ease;
+    }
+
+    .send-btn:active { transform: scale(0.92); }
+
+    /* ---------------- iPhone Mockup ---------------- */
+    .iphone-chassis {
+      width: 374px;
+      max-width: 100%;
+      margin: 0 auto;
+      padding: 11px;
+      border-radius: 48px;
+      background: linear-gradient(145deg, #2b3852, #0e1628 52%, #1e293b);
+      border: 1px solid rgba(203, 213, 225, 0.28);
+      box-shadow: 0 30px 70px -18px rgba(0, 4, 18, 0.92);
+    }
+
+    .iphone-screen {
+      position: relative;
+      height: 736px;
+      border-radius: 38px;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid rgba(186, 228, 255, 0.14);
+    }
+
+    .ios-statusbar {
+      position: relative;
+      z-index: 8;
+      height: 44px;
+      padding: 10px 22px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+
+    .dynamic-island {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 96px;
+      height: 26px;
+      border-radius: 999px;
+      background: #02040a;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.08);
+    }
+
+    .ios-icons {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+    }
+
+    .battery-pill {
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.92);
+      color: #041122;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .iphone-view {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .iphone-view.is-hidden { display: none; }
+
+    .ios-navbar {
+      position: relative;
+      z-index: 6;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--ny-border);
+      background: rgba(6, 14, 32, 0.42);
+      backdrop-filter: blur(12px);
+    }
+
+    .ios-nav-left, .ios-nav-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .ios-chat-center {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 16px;
+      gap: 12px;
+    }
+
+    .ios-chat-center h3 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .ios-chat-center p {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--ny-muted);
+      max-width: 280px;
+    }
+
+    .ios-composer-shell {
+      position: relative;
+      padding: 0 10px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      z-index: 4;
+    }
+
+    .ios-composer-shell .snowfall-canvas {
+      height: 145px;
+    }
+
+    /* iPhone Sidebar Screen (IMG_0358.png layout) */
+    .ios-sidebar-body {
+      flex: 1;
+      min-height: 0;
+      padding: 10px 14px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .ios-dock {
+      margin: 4px 12px 14px;
+      padding: 6px 8px;
+      border-radius: 999px;
+      background: var(--ny-panel-strong);
+      border: 1px solid var(--ny-border-bright);
+      backdrop-filter: blur(20px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      box-shadow: 0 14px 30px -10px rgba(0, 5, 20, 0.85);
+    }
+
+    .ios-dock-search {
+      flex: 1;
+      height: 34px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--ny-border);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 12px;
+      font-size: 12.5px;
+      color: var(--ny-muted);
+    }
+
+    .ios-dock-compose {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, #ffffff, var(--ny-accent));
+      color: var(--ny-accent-fg);
+      font-size: 15px;
+      font-weight: 700;
+      box-shadow: 0 4px 12px rgba(0, 6, 22, 0.55);
+    }
+
+    .spark-burst-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 60;
+    }
+  </style>
+</head>
+<body data-ny-theme="garland">
+
+<header class="studio-header">
+  <div class="studio-header-inner">
+    <div class="studio-top-row">
+      <div class="studio-brand">
+        <div class="studio-logo">N3</div>
+        <div class="studio-title-wrap">
+          <span class="studio-title">Neo3 AI · Новогодние темы (бело-синие тёмные)</span>
+          <span class="countdown-pill" id="countdownPill">
+            <span class="countdown-dot"></span>
+            <span id="countdownText">До 2027: —</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="studio-actions">
+        <div class="seg-group" role="group" aria-label="Устройство">
+          <button type="button" class="seg-btn" data-view="both">ПК + iPhone</button>
+          <button type="button" class="seg-btn" data-view="desktop">Только ПК</button>
+          <button type="button" class="seg-btn" data-view="mobile">Только iPhone</button>
+        </div>
+
+        <button type="button" class="ctrl-btn is-on" id="decorToggleBtn">✨ Декор: Вкл</button>
+        <button type="button" class="ctrl-btn" id="intensityToggleBtn">🌙 Режим: Спокойный</button>
+        <button type="button" class="ctrl-btn ctrl-btn--primary" id="testSendBtn">❄️ Тест отправки</button>
+      </div>
+    </div>
+
+    <div class="theme-tabs-row" role="tablist" aria-label="Варианты тем">
+      <button type="button" class="theme-tab" data-theme-pick="garland">
+        <span class="theme-swatch-dot" style="background: linear-gradient(135deg, #ffffff, #38bdf8);"></span>
+        1 · Хрустальная гирлянда
+      </button>
+      <button type="button" class="theme-tab" data-theme-pick="aurora">
+        <span class="theme-swatch-dot" style="background: linear-gradient(135deg, #22d3ee, #1d4ed8);"></span>
+        2 · Северное сияние
+      </button>
+      <button type="button" class="theme-tab" data-theme-pick="frost">
+        <span class="theme-swatch-dot" style="background: linear-gradient(135deg, #f8fbff, #93c5fd);"></span>
+        3 · Морозное окно
+      </button>
+      <button type="button" class="theme-tab" data-theme-pick="velvet">
+        <span class="theme-swatch-dot" style="background: linear-gradient(135deg, #60a5fa, #1e3a8a);"></span>
+        4 · Зимний сочельник
+      </button>
+      <button type="button" class="theme-tab is-active" data-theme-pick="cyber">
+        <span class="theme-swatch-dot" style="background: linear-gradient(135deg, #38bdf8, #c4b5fd);"></span>
+        5 · Новогодняя Ёлка 2027
+        <span class="rec-badge">✓ В Neo3</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="studio-main">
+  <section class="concept-bar" id="conceptBar">
+    <div class="concept-info">
+      <div class="concept-heading">
+        <span id="conceptTitle">1 · Хрустальная гирлянда</span>
+        <span class="concept-tag" id="conceptTag">Рекомендую для Neo3</span>
+      </div>
+      <p class="concept-desc" id="conceptDesc">
+        Глубокий тёмно-сапфировый фон, бело-голубое стекло и настоящая нить гирлянды с матовыми лампами сверху, не перекрывающая кнопки.
+      </p>
+      <div class="concept-hint" id="conceptHint">
+        👆 Поводи мышкой или тапни по гирлянде сверху экрана — лампочки качаются на физике!
+      </div>
+    </div>
+    <div class="concept-swatches" id="conceptSwatches"></div>
+  </section>
+
+  <section class="stage-grid" id="stageGrid">
+    <!-- ==================== DESKTOP COLUMN ==================== -->
+    <div class="device-column desktop-column">
+      <div class="device-col-header">
+        <span class="device-col-title">🖥 Компьютерная версия (Desktop Neo3)</span>
+        <div class="seg-group">
+          <button type="button" class="seg-btn is-active" data-desktop-mode="dialog">Диалог</button>
+          <button type="button" class="seg-btn" data-desktop-mode="empty">Пустой экран</button>
+        </div>
+      </div>
+
+      <div class="neo3-surface desktop-frame" id="desktopSurface">
+        <!-- Theme Decoration Layer -->
+        <div class="neo3-decor-layer">
+          <canvas class="decor-canvas" id="desktopDecorCanvas"></canvas>
+
+          <!-- Theme 3: Fern Frost SVG corners + Icicles -->
+          <div class="frost-svg-layer" aria-hidden="true">
+            <svg class="icicles-strip" viewBox="0 0 900 32" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="icicleGradD" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>
+                  <stop offset="55%" stop-color="#bae6fd" stop-opacity="0.42"/>
+                  <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0.05"/>
+                </linearGradient>
+              </defs>
+              <path fill="url(#icicleGradD)" d="M0,0 L900,0 L900,4 C886,18 880,18 874,4 L848,3 C840,24 834,24 826,3 L785,2 C779,15 773,15 767,2 L712,4 C703,28 696,28 688,4 L640,2 C634,14 628,14 622,2 L565,3 C556,22 549,22 541,3 L485,2 C479,16 473,16 467,2 L410,4 C401,29 393,29 385,4 L330,2 C324,14 318,14 312,2 L254,3 C246,21 239,21 231,3 L180,2 C174,15 168,15 162,2 L105,4 C97,25 90,25 82,4 L36,2 C30,14 24,14 18,2 L0,3 Z"/>
+            </svg>
+            <svg class="frost-corner frost-tl" viewBox="0 0 160 160"><use href="#frost-filigree"/></svg>
+            <svg class="frost-corner frost-tr" viewBox="0 0 160 160"><use href="#frost-filigree"/></svg>
+            <svg class="frost-corner frost-bl" viewBox="0 0 160 160"><use href="#frost-filigree"/></svg>
+            <svg class="frost-corner frost-br" viewBox="0 0 160 160"><use href="#frost-filigree"/></svg>
+          </div>
+
+          <!-- Theme 4: Hanging Ornaments -->
+          <div class="velvet-ornaments">
+            <div class="ornament-wrap" title="Нажми на игрушку">
+              <svg width="34" height="106" viewBox="0 0 34 106">
+                <line x1="17" y1="0" x2="17" y2="62" stroke="rgba(224,242,254,0.55)" stroke-width="1"/>
+                <rect x="13" y="60" width="8" height="5" rx="1.5" fill="#cbd5e1"/>
+                <circle cx="17" cy="81" r="15" fill="url(#baubleGrad)" stroke="rgba(255,255,255,0.55)" stroke-width="1"/>
+                <path d="M11 76 Q14 70 20 71" stroke="rgba(255,255,255,0.75)" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="ornament-wrap" title="Нажми на звезду">
+              <svg width="30" height="86" viewBox="0 0 30 86">
+                <line x1="15" y1="0" x2="15" y2="48" stroke="rgba(224,242,254,0.55)" stroke-width="1"/>
+                <path d="M15 47 L18 57 L28 60 L18 63 L15 73 L12 63 L2 60 L12 57 Z" fill="url(#starGrad)" stroke="#ffffff" stroke-width="0.7"/>
+              </svg>
+            </div>
+            <div class="ornament-wrap" title="Нажми на шар">
+              <svg width="26" height="68" viewBox="0 0 26 68">
+                <line x1="13" y1="0" x2="13" y2="38" stroke="rgba(224,242,254,0.48)" stroke-width="1"/>
+                <circle cx="13" cy="50" r="11" fill="url(#baubleGrad2)" stroke="rgba(255,255,255,0.5)" stroke-width="0.9"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- Desktop Window Bar -->
+        <div class="desktop-winbar">
+          <div class="win-dots">
+            <span class="win-dot win-dot--snow"></span>
+            <span class="win-dot win-dot--ice"></span>
+            <span class="win-dot"></span>
+          </div>
+          <div class="win-url">claude.neo3.ru · Tyres KZ</div>
+          <div style="font-size: 11px; color: var(--ny-muted);">❄️ Зима 2026–27</div>
+        </div>
+
+        <div class="desktop-body">
+          <!-- Sidebar -->
+          <aside class="desktop-sidebar">
+            <div class="sb-head">
+              <div class="sb-brand">
+                <span class="sb-brand-badge">N</span>
+                <span>Neo3 AI</span>
+              </div>
+              <div class="sb-head-icons">
+                <span class="icon-circle">🔔<span class="badge-76">76</span></span>
+                <span class="icon-circle">↻</span>
+                <span class="icon-circle">📁</span>
+              </div>
+            </div>
+
+            <div class="sb-tabs">
+              <div class="sb-pill-switch">
+                <span class="active">Проекты</span>
+                <span>Недавние</span>
+              </div>
+              <span style="font-size: 11px; color: var(--ny-muted);">А–Я · ∿ 4</span>
+            </div>
+
+            <div class="sb-project-card">
+              <div class="sb-proj-left">
+                <span class="proj-avatar">🛞</span>
+                <span class="proj-name">⭐ Tyres KZ</span>
+              </div>
+              <span style="font-size: 11px; color: var(--ny-muted);">⌄</span>
+            </div>
+
+            <div class="sb-new-btn">+ Новый сеанс</div>
+
+            <div class="sb-sessions">
+              <div class="sb-session-row is-current">
+                <span class="num-badge">1</span>
+                <span>✦</span>
+                <span class="sess-title">Сделай новогоднюю тему...</span>
+                <span class="mini-spinner"></span>
+              </div>
+              <div class="sb-session-row">
+                <span class="num-badge">2</span>
+                <span>✦</span>
+                <span class="sess-title">Слушай, давай вспомним...</span>
+                <span class="mini-spinner"></span>
+              </div>
+              <div class="sb-session-row">
+                <span class="num-badge">3</span>
+                <span>✦</span>
+                <span class="sess-title">Слушай, а мне так на сам...</span>
+                <span class="sess-time">4hr</span>
+              </div>
+              <div class="sb-session-row">
+                <span class="num-badge">4</span>
+                <span>𝕏</span>
+                <span class="sess-title">Так, друг, смотри, мы вот...</span>
+                <span class="sess-time">10hr</span>
+              </div>
+              <div class="sb-session-row">
+                <span class="num-badge">5</span>
+                <span>✳</span>
+                <span class="sess-title">Закупка шин и датчиков ...</span>
+                <span class="sess-time">22hr</span>
+              </div>
+              <div class="sb-session-row">
+                <span class="num-badge">6</span>
+                <span>✳</span>
+                <span class="sess-title">Подбор дисков в Whats...</span>
+                <span class="sess-time">22hr</span>
+              </div>
+            </div>
+
+            <div class="sb-collapsed-proj">
+              <span>⚡ Neo3 Core</span>
+              <span>›</span>
+            </div>
+            <div class="sb-collapsed-proj">
+              <span>📈 Sport-Bet</span>
+              <span>›</span>
+            </div>
+          </aside>
+
+          <!-- Main Chat Area -->
+          <section class="desktop-chat">
+            <div class="chat-header">
+              <div class="chat-header-title">
+                <strong>Новый сеанс</strong>
+                <span>Tyres KZ</span>
+              </div>
+              <div class="chat-header-right">
+                <span class="ny-countdown-chip">🎄 <span class="mini-days">21 дн.</span> до 2027</span>
+                <span class="icon-circle">⑂<span class="badge-76" style="font-size: 8px;">5</span></span>
+                <span class="icon-circle">✓</span>
+                <span class="icon-circle">🔔</span>
+              </div>
+              <canvas class="header-garland-canvas" id="desktopHeaderGarland" aria-hidden="true"></canvas>
+            </div>
+
+            <!-- Dialog Mode -->
+            <div class="chat-viewport" id="desktopDialogView">
+              <div class="msg-user">
+                Хочу к Новому году тёмную бело-синюю тему для Neo3 — со снежком, гирляндами и чтобы глазам было кайфово работать ночью!
+              </div>
+
+              <div class="msg-assistant">
+                <div class="msg-assistant-head">
+                  <span class="spark-icon">✦</span>
+                  <span>Gemini 4 Neon · Новогодний стиль</span>
+                </div>
+                <div class="msg-card">
+                  Готово! Вся палитра построена вокруг глубокого ночного синего и чистого снежно-белого контраста — текст читается идеально, а гирлянда и снег создают зимнее настроение без визуального шума.
+                  <div class="msg-code">--theme-shell: #070E1D;
+--theme-accent: #38BDF8; /* ледяной голубой */
+--snowfall: active (60fps, pause-on-hidden);</div>
+                  <div style="margin-top: 8px; font-size: 12px; color: var(--ny-muted);">
+                    Полезная ссылка: <a class="msg-link" href="#stageGrid">Сравнить на iPhone справа →</a>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Empty Picker Mode -->
+            <div class="chat-viewport is-hidden" id="desktopEmptyView">
+              <div class="empty-picker">
+                <div class="tree-emblem-box"><canvas id="desktopTreeEmblem" style="width:128px;height:142px;display:block;"></canvas></div>
+                <h2>Выберите вашего AI-ассистента</h2>
+                <p>Выберите провайдера для начала нового разговора</p>
+                <div class="model-select-card">
+                  <div class="model-select-left">
+                    <span style="font-size: 18px; color: var(--ny-accent);">✦</span>
+                    <div>
+                      <div class="model-select-title">Gemini · Gemini 4 Neon</div>
+                      <div class="model-select-sub">Нажмите, чтобы сменить модель</div>
+                    </div>
+                  </div>
+                  <span style="color: var(--ny-muted);">⌄</span>
+                </div>
+                <p>Готов использовать Gemini с Gemini 4 Neon. Начните вводить сообщение ниже.</p>
+                <div style="font-size: 12px; color: var(--ny-accent-2); font-weight: 600;">Готовые задачи для старта · 10 ⌄</div>
+              </div>
+            </div>
+
+            <!-- Composer with Snow -->
+            <div class="composer-shell">
+              <div class="status-strip">
+                <span class="st-item"><span class="st-dot st-work"></span> работают 4</span>
+                <span>·</span>
+                <span class="st-item"><span class="st-dot st-wait"></span> ждут 11</span>
+                <span>·</span>
+                <span class="st-item"><span class="st-dot st-done"></span> готово 54</span>
+                <span>·</span>
+                <span class="st-item"><span class="st-dot st-fail"></span> упали 11</span>
+              </div>
+
+              <div class="composer-wrap">
+                <canvas class="snowfall-canvas" id="desktopSnowCanvas" aria-hidden="true"></canvas>
+                <div class="snowdrift-cap" aria-hidden="true">
+                  <svg viewBox="0 0 800 18" preserveAspectRatio="none" style="width:100%;height:100%;display:block;">
+                    <path fill="url(#snowCapGrad)" d="M0,18 C24,18 42,13 78,13 C112,13 136,8 182,9 C228,10 258,14 306,12 C348,10 388,6 436,7 C486,8 524,13 576,11 C624,9 662,5 708,8 C744,10 772,14 800,18 L0,18 Z"/>
+                  </svg>
+                </div>
+
+                <div class="composer-card" id="desktopComposerCard">
+                  <div class="composer-frost-sheen"></div>
+                  <div class="composer-frost-rim"></div>
+                  <div class="composer-placeholder">Введите / для команд, @ для файлов, или спросите Gemini что угодно...</div>
+                  <div class="composer-footer">
+                    <div class="composer-tools">
+                      <span class="glass-circle">+</span>
+                      <span class="glass-circle" style="border-color: rgba(125,211,252,0.45);"><span style="width:9px;height:9px;border-radius:50%;background:var(--ny-accent);display:block;"></span></span>
+                      <span class="glass-circle">⚡</span>
+                      <span class="glass-pill">Gemini 4 Neon</span>
+                      <span class="glass-circle">🧠</span>
+                      <span class="glass-pill">◔ 5ч 13% · 7д 12%</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <span class="glass-circle">🎙</span>
+                      <button type="button" class="send-btn js-send-trigger" title="Отправить">↑</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== IPHONE COLUMN ==================== -->
+    <div class="device-column iphone-column">
+      <div class="device-col-header">
+        <span class="device-col-title">📱 iPhone версия (iOS Safari / PWA)</span>
+        <div class="seg-group">
+          <button type="button" class="seg-btn is-active" data-ios-screen="chat">Чат</button>
+          <button type="button" class="seg-btn" data-ios-screen="sidebar">Сайдбар</button>
+        </div>
+      </div>
+
+      <div class="iphone-chassis">
+        <div class="neo3-surface iphone-screen" id="iphoneSurface">
+          <!-- Theme Decoration Layer -->
+          <div class="neo3-decor-layer">
+            <canvas class="decor-canvas" id="iphoneDecorCanvas"></canvas>
+
+            <div class="frost-svg-layer" aria-hidden="true">
+              <svg class="icicles-strip" viewBox="0 0 420 26" preserveAspectRatio="none">
+                <path fill="url(#icicleGradD)" d="M0,0 L420,0 L420,3 C410,16 405,16 399,3 L366,2 C358,20 352,20 345,2 L298,3 C292,14 286,14 280,3 L228,3 C219,24 212,24 204,3 L156,2 C150,15 144,15 138,2 L86,3 C78,19 72,19 64,3 L26,2 C20,13 14,13 8,2 L0,3 Z"/>
+              </svg>
+              <svg class="frost-corner frost-tl" style="width:112px;height:112px;" viewBox="0 0 160 160"><use href="#frost-filigree"/></svg>
+              <svg class="frost-corner frost-tr" style="width:112px;height:112px;" viewBox="0 0 160 160"><use href="#frost-filigree"/></svg>
+              <svg class="frost-corner frost-bl" style="width:112px;height:112px;" viewBox="0 0 160 160"><use href="#frost-filigree"/></svg>
+              <svg class="frost-corner frost-br" style="width:112px;height:112px;" viewBox="0 0 160 160"><use href="#frost-filigree"/></svg>
+            </div>
+
+            <div class="velvet-ornaments">
+              <div class="ornament-wrap">
+                <svg width="34" height="106" viewBox="0 0 34 106">
+                  <line x1="17" y1="0" x2="17" y2="62" stroke="rgba(224,242,254,0.55)" stroke-width="1"/>
+                  <rect x="13" y="60" width="8" height="5" rx="1.5" fill="#cbd5e1"/>
+                  <circle cx="17" cy="81" r="15" fill="url(#baubleGrad)" stroke="rgba(255,255,255,0.55)" stroke-width="1"/>
+                  <path d="M11 76 Q14 70 20 71" stroke="rgba(255,255,255,0.75)" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="ornament-wrap">
+                <svg width="30" height="86" viewBox="0 0 30 86">
+                  <line x1="15" y1="0" x2="15" y2="48" stroke="rgba(224,242,254,0.55)" stroke-width="1"/>
+                  <path d="M15 47 L18 57 L28 60 L18 63 L15 73 L12 63 L2 60 L12 57 Z" fill="url(#starGrad)" stroke="#ffffff" stroke-width="0.7"/>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- iOS Status Bar -->
+          <div class="ios-statusbar">
+            <span>20:35</span>
+            <div class="dynamic-island"></div>
+            <div class="ios-icons">
+              <span>•••</span>
+              <span>◔</span>
+              <span class="battery-pill">66</span>
+            </div>
+          </div>
+
+          <!-- iPhone View 1: Chat (mirrors IMG_0357.png) -->
+          <div class="iphone-view" id="iosChatView">
+            <div class="ios-navbar">
+              <div class="ios-nav-left">
+                <span class="icon-circle">☰</span>
+                <span class="icon-circle">⌂</span>
+                <div class="chat-header-title" style="margin-left:4px;">
+                  <strong style="font-size:12.5px;">Новый сеанс</strong>
+                  <span style="font-size:10.5px;">Tyres KZ</span>
+                </div>
+              </div>
+              <div class="ios-nav-right">
+                <span class="icon-circle">◫</span>
+                <span class="icon-circle">⑂<span class="badge-76" style="font-size:8px;">5</span></span>
+                <span class="icon-circle">✓</span>
+                <span class="icon-circle">🔔</span>
+              </div>
+              <canvas class="header-garland-canvas" id="iosHeaderGarland" aria-hidden="true"></canvas>
+            </div>
+
+            <div class="ios-chat-center" style="gap:9px; padding:12px 16px;">
+              <div class="tree-emblem-box"><canvas id="iphoneTreeEmblem" style="width:108px;height:122px;display:block;"></canvas></div>
+              <h3>Выберите вашего AI-ассистента</h3>
+              <p>Выберите провайдера для начала нового разговора</p>
+              <div class="model-select-card">
+                <div class="model-select-left">
+                  <span style="font-size: 16px; color: var(--ny-accent);">✦</span>
+                  <div>
+                    <div class="model-select-title">Gemini · Gemini 4 Neon</div>
+                    <div class="model-select-sub">Нажмите, чтобы сменить модель</div>
+                  </div>
+                </div>
+                <span style="color: var(--ny-muted);">⌄</span>
+              </div>
+              <p>Готов использовать Gemini с Gemini 4 Neon. Начните вводить сообщение ниже.</p>
+              <div style="font-size: 11.5px; color: var(--ny-accent-2); font-weight: 600;">Готовые задачи для старта · 10 ⌄</div>
+            </div>
+
+            <div class="ios-composer-shell">
+              <div class="status-strip" style="font-size:10.5px; padding: 4px 10px;">
+                <span class="st-item"><span class="st-dot st-work"></span> работают 4</span>
+                <span>·</span>
+                <span class="st-item"><span class="st-dot st-wait"></span> ждут 11</span>
+                <span>·</span>
+                <span class="st-item"><span class="st-dot st-done"></span> готово 54</span>
+                <span>·</span>
+                <span class="st-item"><span class="st-dot st-fail"></span> упали 11</span>
+              </div>
+
+              <div class="composer-wrap">
+                <canvas class="snowfall-canvas" id="iphoneSnowCanvas" aria-hidden="true"></canvas>
+                <div class="snowdrift-cap" aria-hidden="true">
+                  <svg viewBox="0 0 800 18" preserveAspectRatio="none" style="width:100%;height:100%;display:block;">
+                    <path fill="url(#snowCapGrad)" d="M0,18 C24,18 42,13 78,13 C112,13 136,8 182,9 C228,10 258,14 306,12 C348,10 388,6 436,7 C486,8 524,13 576,11 C624,9 662,5 708,8 C744,10 772,14 800,18 L0,18 Z"/>
+                  </svg>
+                </div>
+
+                <div class="composer-card" id="iphoneComposerCard" style="border-radius: 20px; padding: 10px 10px 9px;">
+                  <div class="composer-frost-sheen"></div>
+                  <div class="composer-frost-rim"></div>
+                  <div class="composer-placeholder" style="font-size:12.5px;">Введите / для команд, @ для файлов, или спросите Gemini что угодно...</div>
+                  <div class="composer-footer" style="gap:6px;">
+                    <div class="composer-tools" style="flex-basis:100%;">
+                      <span class="glass-pill" style="height:24px;font-size:10.5px;">◔ 5ч 13% · 7д 12%</span>
+                      <span class="glass-pill" style="height:24px;font-size:10.5px;">∿ —</span>
+                    </div>
+                    <div class="composer-tools">
+                      <span class="glass-circle" style="width:28px;height:28px;">+</span>
+                      <span class="glass-circle" style="width:28px;height:28px;border-color:rgba(125,211,252,0.45);"><span style="width:8px;height:8px;border-radius:50%;background:var(--ny-accent);display:block;"></span></span>
+                      <span class="glass-circle" style="width:28px;height:28px;">⚡</span>
+                      <span class="glass-pill" style="height:28px;font-size:11px;">Gemini 4 Neon</span>
+                      <span class="glass-circle" style="width:28px;height:28px;">🧠</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:5px;">
+                      <span class="glass-circle" style="width:28px;height:28px;">🎙</span>
+                      <button type="button" class="send-btn js-send-trigger" style="width:30px;height:30px;" title="Отправить">↑</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- iPhone View 2: Sidebar (mirrors IMG_0358.png) -->
+          <div class="iphone-view is-hidden" id="iosSidebarView">
+            <div class="ios-sidebar-body">
+              <div class="sb-head" style="padding-top:4px;">
+                <div class="sb-brand">
+                  <span class="sb-brand-badge">N</span>
+                  <span>Neo3 AI</span>
+                </div>
+                <div class="sb-head-icons">
+                  <span class="icon-circle">🔔<span class="badge-76">76</span></span>
+                  <span class="icon-circle">↻</span>
+                  <span class="icon-circle">📁</span>
+                </div>
+              </div>
+
+              <div class="sb-tabs">
+                <div class="sb-pill-switch">
+                  <span class="active">Проекты</span>
+                  <span>Недавние</span>
+                </div>
+                <span style="font-size: 11px; color: var(--ny-muted);">А–Я · ∿ 4</span>
+              </div>
+
+              <div class="sb-project-card">
+                <div class="sb-proj-left">
+                  <span class="proj-avatar">🛞</span>
+                  <span class="proj-name">⭐ Tyres KZ</span>
+                </div>
+                <span style="font-size: 11px; color: var(--ny-muted);">⌄</span>
+              </div>
+
+              <div class="sb-new-btn">+ Новый сеанс</div>
+
+              <div class="sb-sessions">
+                <div class="sb-session-row is-current">
+                  <span class="num-badge">1</span>
+                  <span>✦</span>
+                  <span class="sess-title">Сделай, пожалуйста, ант...</span>
+                  <span class="mini-spinner"></span>
+                </div>
+                <div class="sb-session-row">
+                  <span class="num-badge">2</span>
+                  <span>✦</span>
+                  <span class="sess-title">Слушай, давай вспомним...</span>
+                  <span class="mini-spinner"></span>
+                </div>
+                <div class="sb-session-row">
+                  <span class="num-badge">3</span>
+                  <span>✦</span>
+                  <span class="sess-title">Слушай, а мне так на сам...</span>
+                  <span class="sess-time">4hr</span>
+                </div>
+                <div class="sb-session-row">
+                  <span class="num-badge">4</span>
+                  <span>𝕏</span>
+                  <span class="sess-title">Так, друг, смотри, мы вот...</span>
+                  <span class="sess-time">10hr</span>
+                </div>
+                <div class="sb-session-row">
+                  <span class="num-badge">5</span>
+                  <span>✳</span>
+                  <span class="sess-title">Закупка шин и датчиков ...</span>
+                  <span class="sess-time">22hr</span>
+                </div>
+                <div class="sb-session-row">
+                  <span class="num-badge">6</span>
+                  <span>✳</span>
+                  <span class="sess-title">Подбор дисков в Whats...</span>
+                  <span class="sess-time">22hr</span>
+                </div>
+                <div class="sb-session-row">
+                  <span class="num-badge">7</span>
+                  <span>✳</span>
+                  <span class="sess-title">Описание креативов для ...</span>
+                  <span class="sess-time">1d</span>
+                </div>
+                <div class="sb-session-row">
+                  <span class="num-badge">8</span>
+                  <span>✳</span>
+                  <span class="sess-title">Сценарий видео для рекл...</span>
+                  <span class="sess-time">1d</span>
+                </div>
+              </div>
+              <div style="text-align:center;font-size:11.5px;color:var(--ny-muted);">Показать ещё</div>
+            </div>
+
+            <div class="ios-dock">
+              <span class="icon-circle" style="width:34px;height:34px;">⌂</span>
+              <span class="icon-circle" style="width:34px;height:34px;">📁</span>
+              <div class="ios-dock-search">🔍 Поиск</div>
+              <span class="ios-dock-compose">✎</span>
+              <span class="icon-circle" style="width:34px;height:34px;">⚙</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<canvas class="spark-burst-layer" id="sparkBurstCanvas"></canvas>
+
+<!-- Reusable SVG Defs (Snow cap gradient, Frost corner, Bauble gradients) -->
+<svg width="0" height="0" style="position:absolute;pointer-events:none;">
+  <defs>
+    <linearGradient id="snowCapGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/>
+      <stop offset="55%" stop-color="#dff1ff" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#bae6fd" stop-opacity="0.20"/>
+    </linearGradient>
+
+    <radialGradient id="baubleGrad" cx="35%" cy="30%" r="68%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="40%" stop-color="#7dd3fc" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#1e3a8a" stop-opacity="0.85"/>
+    </radialGradient>
+
+    <radialGradient id="baubleGrad2" cx="35%" cy="30%" r="68%">
+      <stop offset="0%" stop-color="#f8fafc" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#60a5fa" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#172554" stop-opacity="0.9"/>
+    </radialGradient>
+
+    <linearGradient id="starGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#93c5fd"/>
+    </linearGradient>
+
+    <g id="frost-filigree">
+      <path d="M2,2 C38,14 66,34 94,68 M2,2 C18,44 34,76 62,108 M2,2 C54,8 88,16 124,30 M2,2 C10,56 16,92 28,132" stroke="rgba(224,242,254,0.52)" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+      <path d="M24,10 L42,4 M24,10 L36,24 M52,26 L74,20 M52,26 L64,44 M78,48 L104,44 M78,48 L92,68 M12,34 L4,52 M12,34 L28,46 M30,66 L18,86 M30,66 L48,78 M50,96 L38,118 M50,96 L68,104" stroke="rgba(240,249,255,0.46)" stroke-width="1" fill="none" stroke-linecap="round"/>
+      <path d="M68,12 L84,4 M92,20 L110,14 M18,74 L6,92 M22,102 L12,122" stroke="rgba(147,197,253,0.42)" stroke-width="0.9" fill="none" stroke-linecap="round"/>
+      <circle cx="94" cy="68" r="2" fill="#ffffff" opacity="0.65"/>
+      <circle cx="62" cy="108" r="1.8" fill="#bae6fd" opacity="0.6"/>
+      <circle cx="124" cy="30" r="1.6" fill="#ffffff" opacity="0.55"/>
+    </g>
+  </defs>
+</svg>
+
+<script>
+(() => {
+  'use strict';
+
+  const THEMES_META = {
+    garland: {
+      title: '1 · Хрустальная гирлянда',
+      tag: '★ Рекомендую для Neo3',
+      desc: 'Глубокий тёмно-сапфировый фон, ледяное стекло и живая гирлянда из матовых бело-голубых лампочек вдоль верхней кромки.',
+      hint: '👆 Поводи мышкой или тапни по гирлянде сверху экрана — лампочки качаются на физике!',
+      swatches: [
+        { hex: '#070E1D', name: 'Полночь' },
+        { hex: '#0D1933', name: 'Сапфир' },
+        { hex: '#38BDF8', name: 'Лёд' },
+        { hex: '#F0F7FF', name: 'Снег' }
+      ]
+    },
+    aurora: {
+      title: '2 · Северное сияние',
+      tag: 'Атмосферный минимализм',
+      desc: 'Арктическая ночь с мягко переливающимися шлейфами полярного сияния за стеклянными панелями и нитью звёздных огоньков.',
+      hint: '✨ Включи «Праздник», чтобы сделать ленты сияния ярче и живее!',
+      swatches: [
+        { hex: '#040A16', name: 'Арктика' },
+        { hex: '#091529', name: 'Льдина' },
+        { hex: '#22D3EE', name: 'Циан' },
+        { hex: '#EBF6FF', name: 'Иней' }
+      ]
+    },
+    frost: {
+      title: '3 · Морозное окно',
+      tag: 'Хрусталь и сосульки',
+      desc: 'Глубокий зимний индиго с морозными узорами по углам экрана и стеклянными сосульками под шапкой, не перекрывающими текст.',
+      hint: '🔥 Наведи или нажми на морозные узоры в углах — они оттаивают от тепла пальца!',
+      swatches: [
+        { hex: '#081122', name: 'Индиго' },
+        { hex: '#101E38', name: 'Окно' },
+        { hex: '#93C5FD', name: 'Серебро' },
+        { hex: '#F8FBFF', name: 'Фарфор' }
+      ]
+    },
+    velvet: {
+      title: '4 · Зимний сочельник',
+      tag: 'Уютное боке и игрушки',
+      desc: 'Королевский тёмно-синий бархат с мягким боке огоньков на фоне и хрустальными ёлочными подвесками в свободном углу.',
+      hint: '🎄 Нажми на подвесные шары и звезду в правом верхнем углу, чтобы их раскачать!',
+      swatches: [
+        { hex: '#060B1E', name: 'Бархат' },
+        { hex: '#0F1A3D', name: 'Сумерки' },
+        { hex: '#60A5FA', name: 'Кобальт' },
+        { hex: '#F4F8FF', name: 'Жемчуг' }
+      ]
+    },
+    cyber: {
+      title: '5 · Новогодняя Ёлка 2027 (встроена в Neo3)',
+      tag: '✓ Аккуратная ёлочка + гирлянда под шапкой',
+      desc: 'Тёмно-синий стиль: гирлянда висит строго по нижнему краю шапки (не залезая на текст), а пушистая ёлочка с шарами стоит между «Новый сеанс» и «Выберите вашего AI-ассистента».',
+      hint: '🚀 Нажми «❄️ Тест отправки» или переключи ПК в «Пустой экран», чтобы увидеть ёлочку и на компьютере!',
+      swatches: [
+        { hex: '#030712', name: 'Космос' },
+        { hex: '#0A1328', name: 'Ночь' },
+        { hex: '#38BDF8', name: 'Лёд' },
+        { hex: '#C4B5FD', name: 'Иней-УФ' }
+      ]
+    }
+  };
+
+  let activeTheme = 'garland';
+  let decorEnabled = true;
+  let festiveBoost = false;
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const stageGrid = document.getElementById('stageGrid');
+  const desktopSurface = document.getElementById('desktopSurface');
+  const iphoneSurface = document.getElementById('iphoneSurface');
+
+  // ---------- Countdown to 2027 (MSK +03:00) ----------
+  const targetTs = new Date('2027-01-01T00:00:00+03:00').getTime();
+  function updateCountdown() {
+    const diff = Math.max(0, targetTs - Date.now());
+    const d = Math.floor(diff / 86400000);
+    const h = Math.floor((diff % 86400000) / 3600000);
+    const m = Math.floor((diff % 3600000) / 60000);
+    const s = Math.floor((diff % 60000) / 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    document.getElementById('countdownText').textContent = `До 2027: ${d}д ${pad(h)}ч ${pad(m)}м ${pad(s)}с`;
+    document.querySelectorAll('.mini-days').forEach((el) => { el.textContent = `${d} дн.`; });
+  }
+  updateCountdown();
+  setInterval(updateCountdown, 1000);
+
+  // ---------- Concept Bar & Theme Switching ----------
+  function applyTheme(themeId) {
+    activeTheme = themeId;
+    document.body.setAttribute('data-ny-theme', themeId);
+    const meta = THEMES_META[themeId];
+    document.getElementById('conceptTitle').textContent = meta.title;
+    document.getElementById('conceptTag').textContent = meta.tag;
+    document.getElementById('conceptDesc').textContent = meta.desc;
+    document.getElementById('conceptHint').textContent = meta.hint;
+
+    const swatchesEl = document.getElementById('conceptSwatches');
+    swatchesEl.innerHTML = meta.swatches.map((sw) => (
+      `<span class="swatch-chip"><span class="swatch-color" style="background:${sw.hex}"></span>${sw.name} ${sw.hex}</span>`
+    )).join('');
+
+    document.querySelectorAll('[data-theme-pick]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.themePick === themeId);
+    });
+  }
+
+  document.querySelectorAll('[data-theme-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => applyTheme(btn.dataset.themePick));
+  });
+  applyTheme('cyber');
+
+  // ---------- Viewport Switch (Desktop / iPhone / Both) ----------
+  function setViewportMode(mode) {
+    stageGrid.classList.remove('view-desktop', 'view-mobile');
+    if (mode === 'desktop') stageGrid.classList.add('view-desktop');
+    if (mode === 'mobile') stageGrid.classList.add('view-mobile');
+    document.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.view === mode);
+    });
+    window.dispatchEvent(new Event('resize'));
+  }
+
+  document.querySelectorAll('[data-view]').forEach((btn) => {
+    btn.addEventListener('click', () => setViewportMode(btn.dataset.view));
+  });
+  setViewportMode(window.innerWidth < 900 ? 'mobile' : 'both');
+
+  // ---------- Desktop Dialog/Empty & iPhone Chat/Sidebar ----------
+  document.querySelectorAll('[data-desktop-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.desktopMode;
+      document.getElementById('desktopDialogView').classList.toggle('is-hidden', mode !== 'dialog');
+      document.getElementById('desktopEmptyView').classList.toggle('is-hidden', mode !== 'empty');
+      document.querySelectorAll('[data-desktop-mode]').forEach((b) => b.classList.toggle('is-active', b === btn));
+    });
+  });
+
+  document.querySelectorAll('[data-ios-screen]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const screen = btn.dataset.iosScreen;
+      document.getElementById('iosChatView').classList.toggle('is-hidden', screen !== 'chat');
+      document.getElementById('iosSidebarView').classList.toggle('is-hidden', screen !== 'sidebar');
+      document.querySelectorAll('[data-ios-screen]').forEach((b) => b.classList.toggle('is-active', b === btn));
+      window.dispatchEvent(new Event('resize'));
+    });
+  });
+
+  // ---------- Decor & Intensity Toggles ----------
+  const decorToggleBtn = document.getElementById('decorToggleBtn');
+  decorToggleBtn.addEventListener('click', () => {
+    decorEnabled = !decorEnabled;
+    decorToggleBtn.classList.toggle('is-on', decorEnabled);
+    decorToggleBtn.textContent = decorEnabled ? '✨ Декор: Вкл' : '✨ Декор: Выкл';
+    desktopSurface.classList.toggle('is-decor-off', !decorEnabled);
+    iphoneSurface.classList.toggle('is-decor-off', !decorEnabled);
+  });
+
+  const intensityToggleBtn = document.getElementById('intensityToggleBtn');
+  intensityToggleBtn.addEventListener('click', () => {
+    festiveBoost = !festiveBoost;
+    intensityToggleBtn.classList.toggle('is-on', festiveBoost);
+    intensityToggleBtn.textContent = festiveBoost ? '🎉 Режим: Праздник' : '🌙 Режим: Спокойный';
+  });
+
+  // ---------- Interactive Frost Melt (Theme 3) & Velvet Ornaments (Theme 4) ----------
+  document.querySelectorAll('.frost-corner').forEach((corner) => {
+    let meltTimer = null;
+    const melt = () => {
+      corner.classList.add('is-melted');
+      clearTimeout(meltTimer);
+      meltTimer = setTimeout(() => corner.classList.remove('is-melted'), 2600);
+    };
+    corner.addEventListener('mouseenter', melt);
+    corner.addEventListener('pointerdown', melt);
+  });
+
+  document.querySelectorAll('.ornament-wrap').forEach((orn) => {
+    const kick = () => {
+      orn.classList.remove('is-swung');
+      void orn.offsetWidth;
+      orn.classList.add('is-swung');
+    };
+    orn.addEventListener('mouseenter', kick);
+    orn.addEventListener('pointerdown', kick);
+  });
+
+  // ---------- Composer Snowfall (matches ComposerWinterFrost.tsx) ----------
+  const SNOW_COLORS = ['#f5faff', '#d6ecff', '#e4e8ff', '#bae6fd'];
+
+  function attachSnowfall(canvas) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { draw: () => {}, resize: () => {} };
+    let w = 320, h = 160, dpr = 1;
+    let flakes = [];
+
+    const mkFlake = (randY) => {
+      const fg = Math.random() < 0.44;
+      return {
+        x: Math.random() * w,
+        y: randY ? Math.random() * h : -3 - Math.random() * 10,
+        r: fg ? 1.1 + Math.random() * 0.95 : 0.65 + Math.random() * 0.55,
+        vy: fg ? 14 + Math.random() * 9 : 7.5 + Math.random() * 6,
+        vx: fg ? 5.5 + Math.random() * 5 : 2.5 + Math.random() * 3.5,
+        phase: Math.random() * Math.PI * 2,
+        freq: 0.7 + Math.random() * 0.9,
+        alpha: fg ? 0.50 + Math.random() * 0.36 : 0.20 + Math.random() * 0.24,
+        color: SNOW_COLORS[Math.floor(Math.random() * SNOW_COLORS.length)]
+      };
+    };
+
+    const resize = () => {
+      w = Math.max(160, canvas.clientWidth || 320);
+      h = Math.max(96, canvas.clientHeight || 160);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const count = Math.max(42, Math.min(95, Math.round((w * h) / 1450)));
+      if (flakes.length === 0) {
+        flakes = Array.from({ length: count }, () => mkFlake(true));
+      } else {
+        while (flakes.length < count) flakes.push(mkFlake(true));
+        if (flakes.length > count) flakes.length = count;
+      }
+    };
+
+    resize();
+
+    const draw = (dt, t) => {
+      const speedMul = festiveBoost ? 1.32 : 1;
+      const topFadeDist = Math.min(50, h * 0.26);
+      ctx.clearRect(0, 0, w, h);
+      for (let i = 0; i < flakes.length; i++) {
+        const f = flakes[i];
+        if (dt > 0) {
+          f.y += f.vy * dt * speedMul;
+          f.x += Math.sin(t * f.freq + f.phase) * f.vx * dt;
+          if (f.y > h + 3) { flakes[i] = mkFlake(false); continue; }
+          if (f.x < -4) f.x = w + 3;
+          else if (f.x > w + 4) f.x = -3;
+        }
+        const topFade = Math.min(1, Math.max(0, f.y / topFadeDist));
+        const botFade = Math.min(1, Math.max(0, (h - f.y) / 14));
+        const sideFade = Math.min(1, Math.max(0, Math.min(f.x, w - f.x) / 14));
+        const op = f.alpha * topFade * botFade * sideFade * (festiveBoost ? 1.15 : 1);
+        if (op <= 0.01) continue;
+        ctx.globalAlpha = Math.min(1, op);
+        ctx.fillStyle = f.color;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    return { draw, resize };
+  }
+
+  const snowEngines = [
+    attachSnowfall(document.getElementById('desktopSnowCanvas')),
+    attachSnowfall(document.getElementById('iphoneSnowCanvas'))
+  ];
+
+  // ---------- Per-Device Festive Decor Canvas Engine ----------
+  function createDecorEngine(surfaceEl, canvasEl, isMobile) {
+    const ctx = canvasEl.getContext('2d');
+    if (!ctx) return { draw: () => {}, resize: () => {} };
+
+    let w = 400, h = 400, dpr = 1;
+    const pointer = { x: -999, y: -999, active: false };
+
+    // Theme 1: Garland bulbs state
+    let bulbs = [];
+    // Theme 4: Bokeh orbs
+    let bokehs = [];
+    // Theme 5: Clean starry night sky (tree & header garland live in their own slots)
+    let stars = [];
+
+    const buildScene = () => {
+      bokehs = Array.from({ length: isMobile ? 12 : 20 }, (_, i) => ({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: (isMobile ? 18 : 26) + Math.random() * (isMobile ? 28 : 44),
+        vx: (Math.random() - 0.5) * 9,
+        vy: -4 - Math.random() * 8,
+        alpha: 0.05 + Math.random() * 0.09,
+        color: i % 3 === 0 ? '255,255,255' : i % 3 === 1 ? '125,211,252' : '59,130,246'
+      }));
+
+      stars = Array.from({ length: isMobile ? 28 : 48 }, () => ({
+        x: Math.random() * w,
+        y: (isMobile ? 54 : 48) + Math.random() * (h * 0.65),
+        r: 0.75 + Math.random() * 1.25,
+        phase: Math.random() * Math.PI * 2
+      }));
+    };
+
+    const resize = () => {
+      w = Math.max(200, surfaceEl.clientWidth || 360);
+      h = Math.max(200, surfaceEl.clientHeight || 640);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvasEl.width = Math.round(w * dpr);
+      canvasEl.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      buildScene();
+    };
+
+    resize();
+
+    const drawAurora = (t) => {
+      const ribbons = [
+        { y: isMobile ? 130 : 118, amp: 24, col1: 'rgba(34,211,238,0.22)', col2: 'rgba(37,99,235,0.02)', speed: 0.45 },
+        { y: isMobile ? 178 : 162, amp: 30, col1: 'rgba(96,165,250,0.20)', col2: 'rgba(14,165,233,0.02)', speed: -0.35 },
+        { y: isMobile ? 220 : 206, amp: 18, col1: 'rgba(224,242,254,0.12)', col2: 'rgba(56,189,248,0.0)', speed: 0.28 }
+      ];
+      const boost = festiveBoost ? 1.45 : 1;
+
+      for (const r of ribbons) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, boost);
+        ctx.beginPath();
+        ctx.moveTo(0, r.y);
+        for (let x = 0; x <= w; x += 24) {
+          const wave = Math.sin(x * 0.011 + t * r.speed) * r.amp + Math.cos(x * 0.021 - t * 0.3) * 10;
+          ctx.lineTo(x, r.y + wave);
+        }
+        ctx.lineTo(w, r.y - 110);
+        ctx.lineTo(0, r.y - 110);
+        ctx.closePath();
+        const g = ctx.createLinearGradient(0, r.y - 100, 0, r.y + 34);
+        g.addColorStop(0, 'rgba(4,10,22,0)');
+        g.addColorStop(0.55, r.col1);
+        g.addColorStop(1, r.col2);
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.restore();
+      }
+    };
+
+    const drawFrostAmbient = (t) => {
+      const count = isMobile ? 14 : 24;
+      for (let i = 0; i < count; i++) {
+        const x = ((i + 0.5) / count) * w;
+        const y = (isMobile ? 96 : 64) + Math.sin(t + i) * 6;
+        const op = 0.22 + 0.25 * Math.sin(t * 1.8 + i * 1.4);
+        ctx.fillStyle = `rgba(248, 251, 255, ${op})`;
+        ctx.beginPath();
+        ctx.arc(x, y, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+
+    const drawVelvet = (dt) => {
+      const boost = festiveBoost ? 1.45 : 1;
+      for (const b of bokehs) {
+        if (dt > 0) {
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          if (b.y < -b.r) { b.y = h + b.r; b.x = Math.random() * w; }
+          if (b.x < -b.r) b.x = w + b.r;
+          if (b.x > w + b.r) b.x = -b.r;
+        }
+        const g = ctx.createRadialGradient(b.x, b.y, 2, b.x, b.y, b.r);
+        g.addColorStop(0, `rgba(${b.color}, ${b.alpha * boost})`);
+        g.addColorStop(0.65, `rgba(${b.color}, ${b.alpha * 0.45 * boost})`);
+        g.addColorStop(1, `rgba(${b.color}, 0)`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+
+    const drawCyber = (t) => {
+      for (const s of stars) {
+        const tw = 0.3 + 0.7 * Math.sin(t * 1.8 + s.phase);
+        ctx.fillStyle = `rgba(224, 242, 254, ${tw * 0.62})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+
+    const draw = (dt, t) => {
+      ctx.clearRect(0, 0, w, h);
+      if (!decorEnabled) return;
+      if (activeTheme === 'aurora') drawAurora(t);
+      else if (activeTheme === 'frost') drawFrostAmbient(t);
+      else if (activeTheme === 'velvet') drawVelvet(dt);
+      else if (activeTheme === 'cyber') drawCyber(t);
+    };
+
+    return { draw, resize };
+  }
+
+  function attachHeaderGarland(canvasEl) {
+    const ctx = canvasEl.getContext('2d');
+    if (!ctx) return { draw: () => {}, resize: () => {} };
+    let w = 320, dpr = 1, bulbs = [];
+    const h = 18;
+    const pal = [
+      { c: '#00e5ff', h: 'rgba(0, 229, 255, 0.52)' },
+      { c: '#ff2e63', h: 'rgba(255, 46, 99, 0.52)' },
+      { c: '#ffffff', h: 'rgba(224, 242, 254, 0.54)' },
+      { c: '#e879f9', h: 'rgba(232, 121, 249, 0.50)' },
+      { c: '#00f5a0', h: 'rgba(0, 245, 160, 0.46)' },
+      { c: '#ffd166', h: 'rgba(255, 209, 102, 0.48)' }
+    ];
+
+    const resize = () => {
+      w = Math.max(200, canvasEl.clientWidth || 320);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvasEl.width = Math.round(w * dpr);
+      canvasEl.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const cnt = w < 440 ? 12 : 20;
+      const waves = w < 440 ? 2 : 3;
+      bulbs = Array.from({ length: cnt }, (_, i) => {
+        const u = (i + 0.5) / cnt;
+        const p = pal[i % pal.length];
+        return {
+          x: 10 + u * (w - 20),
+          y: 2 + Math.abs(Math.sin(u * Math.PI * waves)) * 8.5,
+          color: p.c,
+          halo: p.h,
+          phase: i * 0.65
+        };
+      });
+    };
+    resize();
+
+    const draw = (t) => {
+      if (!decorEnabled || (activeTheme !== 'garland' && activeTheme !== 'cyber')) {
+        ctx.clearRect(0, 0, w, h);
+        return;
+      }
+      ctx.clearRect(0, 0, w, h);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      for (const b of bulbs) ctx.lineTo(b.x, b.y);
+      ctx.lineTo(w, 0);
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      for (const b of bulbs) {
+        const wave = 0.52 + 0.48 * Math.sin(t * (festiveBoost ? 3 : 2.1) + b.phase);
+        const wink = Math.pow(Math.max(0, Math.sin(t * 3.4 + b.phase * 1.9)), 6) * 0.42;
+        const pulse = Math.min(1.25, wave + wink);
+        const glowR = (festiveBoost ? 11.5 : 9.2) * pulse;
+        const grad = ctx.createRadialGradient(b.x, b.y + 3, 0.3, b.x, b.y + 3, glowR);
+        grad.addColorStop(0, b.color);
+        grad.addColorStop(0.38, activeTheme === 'cyber' ? b.halo : 'rgba(56, 189, 248, 0.42)');
+        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.globalAlpha = Math.min(1, 0.78 * pulse);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y + 3, glowR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(b.x - 1, b.y - 0.8, 2, 1.8);
+        ctx.globalAlpha = 0.94;
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.ellipse(b.x, b.y + 3.2, 1.9, 2.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    };
+    return { draw, resize };
+  }
+
+  function attachTreeEmblem(canvasEl) {
+    const ctx = canvasEl.getContext('2d');
+    if (!ctx) return { draw: () => {}, resize: () => {} };
+    const offscreen = document.createElement('canvas');
+    let w = 112, h = 126, dpr = 1, lights = [], cx = 56, topY = 18;
+
+    const makeRng = (seed) => {
+      let s = seed >>> 0;
+      return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    };
+
+    const resize = () => {
+      w = Math.max(96, parseInt(canvasEl.style.width, 10) || 112);
+      h = Math.max(108, parseInt(canvasEl.style.height, 10) || 126);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvasEl.width = Math.round(w * dpr);
+      canvasEl.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      offscreen.width = Math.round(w * dpr);
+      offscreen.height = Math.round(h * dpr);
+      const octx = offscreen.getContext('2d');
+      if (!octx) return;
+      octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      octx.clearRect(0, 0, w, h);
+
+      cx = w / 2;
+      topY = Math.round(h * 0.14);
+      const baseY = Math.round(h * 0.91);
+      const treeH = baseY - topY;
+      const treeW = Math.min(w * 0.86, treeH * 0.82);
+      const rng = makeRng(2027);
+
+      const drift = octx.createRadialGradient(cx, baseY + 3, 4, cx, baseY + 3, treeW * 0.62);
+      drift.addColorStop(0, 'rgba(224,242,254,0.34)');
+      drift.addColorStop(1, 'rgba(3,7,18,0)');
+      octx.fillStyle = drift;
+      octx.beginPath();
+      octx.ellipse(cx, baseY + 3, treeW * 0.56, 8, 0, 0, Math.PI * 2);
+      octx.fill();
+
+      const trunkW = Math.max(6, treeW * 0.09);
+      const trunkH = Math.max(10, treeH * 0.09);
+      octx.fillStyle = '#0e1b2d';
+      octx.fillRect(cx - trunkW / 2, baseY - trunkH, trunkW, trunkH + 2);
+
+      const tiers = 7;
+      const tierCols = ['#072133', '#0a2d43', '#0e3a54', '#134866', '#19597b', '#216c91', '#2d82a8'];
+      const nextLights = [];
+      const ledPal = [
+        { c: '#ffffff', h: 'rgba(224,242,254,0.56)' },
+        { c: '#00e5ff', h: 'rgba(0,229,255,0.52)' },
+        { c: '#ff2e63', h: 'rgba(255,46,99,0.52)' },
+        { c: '#e879f9', h: 'rgba(232,121,249,0.50)' },
+        { c: '#00f5a0', h: 'rgba(0,245,160,0.46)' },
+        { c: '#ffd166', h: 'rgba(255,209,102,0.48)' }
+      ];
+
+      for (let i = 0; i < tiers; i++) {
+        const prog = i / (tiers - 1);
+        const tierY = baseY - trunkH * 0.6 - prog * (treeH * 0.86);
+        const tH = (treeH / tiers) * (1.46 - prog * 0.22);
+        const halfW = (treeW * 0.52) * (1 - prog * 0.74) + 7;
+        const tipY = tierY - tH;
+
+        const g = octx.createLinearGradient(cx, tipY, cx, tierY + 6);
+        g.addColorStop(0, tierCols[Math.min(tiers - 1, i + 1)]);
+        g.addColorStop(0.68, tierCols[i]);
+        g.addColorStop(1, '#041422');
+        octx.fillStyle = g;
+        octx.beginPath();
+        octx.moveTo(cx, tipY);
+        const sc = Math.max(3, 6 - Math.floor(prog * 3));
+        for (let s = 1; s <= sc; s++) {
+          const u = s / sc;
+          const bx = cx + halfW * u;
+          const by = tipY + tH * (0.28 + 0.72 * u);
+          octx.quadraticCurveTo(cx + halfW * (u - 0.5 / sc) * 0.88, by - 4, bx, by);
+        }
+        const hem = sc * 2;
+        for (let k = hem - 1; k >= 0; k--) {
+          const u = k / hem;
+          const hx = cx - halfW + halfW * 2 * u;
+          const hy = tierY + Math.sin(u * Math.PI) * 5 + (k % 2 === 0 ? -2.5 : 2.5);
+          const nx = cx - halfW + halfW * 2 * ((k + 0.5) / hem);
+          const ny = tierY + Math.sin(((k + 0.5) / hem) * Math.PI) * 5 + 3.5;
+          octx.quadraticCurveTo(nx, ny, hx, hy);
+        }
+        for (let s = sc - 1; s >= 0; s--) {
+          const u = s / sc;
+          const bx = cx - halfW * u;
+          const by = tipY + tH * (0.28 + 0.72 * u);
+          octx.quadraticCurveTo(cx - halfW * (u + 0.5 / sc) * 0.88, by + 2.5, bx, by);
+        }
+        octx.closePath();
+        octx.fill();
+
+        const needles = Math.round(16 * (1 - prog * 0.45) + 6);
+        octx.lineWidth = 0.9;
+        for (let n = 0; n < needles; n++) {
+          const side = (rng() - 0.5) * 2;
+          const sp = 0.2 + rng() * 0.8;
+          const nx = cx + side * halfW * sp;
+          const ny = tipY + tH * (0.35 + sp * 0.62) + (rng() - 0.5) * 4;
+          const ang = (side >= 0 ? 0.45 : Math.PI - 0.45) + (rng() - 0.5) * 0.5;
+          const len = 3 + rng() * 4;
+          octx.strokeStyle = rng() > 0.42 ? 'rgba(56,152,192,0.5)' : 'rgba(224,242,254,0.28)';
+          octx.beginPath();
+          octx.moveTo(nx, ny);
+          octx.lineTo(nx + Math.cos(ang) * len, ny + Math.sin(ang) * len);
+          octx.stroke();
+        }
+      }
+
+      for (let g = 0; g < 5; g++) {
+        const gt = (g + 0.75) / 5.5;
+        const gy = topY + treeH * (0.14 + gt * 0.74);
+        const sp = treeW * (0.14 + gt * 0.38);
+        const lx = cx - sp, rx = cx + sp;
+        const sag = 6 + gt * 8;
+        const tilt = (g % 2 === 0 ? 1 : -1) * 3;
+        octx.beginPath();
+        octx.moveTo(lx, gy - tilt);
+        octx.quadraticCurveTo(cx, gy + sag, rx, gy + tilt);
+        octx.strokeStyle = 'rgba(224,242,254,0.5)';
+        octx.lineWidth = 1.1;
+        octx.stroke();
+
+        const cnt = Math.round(5 + gt * 7);
+        for (let l = 0; l < cnt; l++) {
+          const u = (l + 0.35) / cnt;
+          const omt = 1 - u;
+          const px = omt * omt * lx + 2 * omt * u * cx + u * u * rx;
+          const py = omt * omt * (gy - tilt) + 2 * omt * u * (gy + sag) + u * u * (gy + tilt);
+          const pal = ledPal[(g * 4 + l) % ledPal.length];
+          nextLights.push({ x: px, y: py, r: 1.55 + (l % 2) * 0.35, phase: g * 1.1 + l * 0.75, c: pal.c, h: pal.h });
+        }
+      }
+
+      const baubles = [['#fff0f5','#ff2e63','#6b0f2b'],['#fff','#00e5ff','#0b4a6f'],['#fdf4ff','#e879f9','#581c87'],['#ecfdf5','#00f5a0','#064e3b'],['#fff','#e2e8f0','#475569']];
+      for (let o = 0; o < 15; o++) {
+        const ot = 0.19 + (o / 15) * 0.68;
+        const oy = topY + treeH * ot;
+        const ox = cx + Math.sin(o * 2.37) * 0.85 * treeW * (0.13 + ot * 0.34);
+        const or = 2.6 + (o % 3) * 0.7;
+        const bp = baubles[o % baubles.length];
+        const bg = octx.createRadialGradient(ox - or * 0.34, oy - or * 0.34, 0.3, ox, oy, or);
+        bg.addColorStop(0, bp[0]);
+        bg.addColorStop(0.42, bp[1]);
+        bg.addColorStop(1, bp[2]);
+        octx.fillStyle = bg;
+        octx.beginPath();
+        octx.arc(ox, oy, or, 0, Math.PI * 2);
+        octx.fill();
+      }
+      lights = nextLights;
+    };
+    resize();
+
+    const draw = (t) => {
+      if (!decorEnabled || activeTheme !== 'cyber') {
+        ctx.clearRect(0, 0, w, h);
+        return;
+      }
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(offscreen, 0, 0, w, h);
+      for (const l of lights) {
+        const pulse = 0.55 + 0.45 * Math.sin(t * 2.5 + l.phase);
+        const haloR = (4.8 + l.r) * (0.85 + 0.3 * pulse);
+        const grad = ctx.createRadialGradient(l.x, l.y, 0.3, l.x, l.y, haloR);
+        grad.addColorStop(0, l.c);
+        grad.addColorStop(0.38, l.h);
+        grad.addColorStop(1, 'rgba(56,189,248,0)');
+        ctx.globalAlpha = 0.74 + 0.26 * pulse;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(l.x, l.y, haloR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = l.c;
+        ctx.beginPath();
+        ctx.arc(l.x, l.y, l.r * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const sy = topY - 2;
+      const sp = 0.82 + 0.18 * Math.sin(t * 2.2);
+      const sg = ctx.createRadialGradient(cx, sy, 1, cx, sy, 15 * sp);
+      sg.addColorStop(0, 'rgba(255,255,255,0.96)');
+      sg.addColorStop(0.38, 'rgba(125,211,252,0.56)');
+      sg.addColorStop(1, 'rgba(56,189,248,0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(cx, sy, 15 * sp, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      for (let p = 0; p < 8; p++) {
+        const ang = (p * Math.PI) / 4 - Math.PI / 2;
+        const rad = p % 2 === 0 ? 8 : 2.8;
+        const px = cx + Math.cos(ang) * rad;
+        const py = sy + Math.sin(ang) * rad;
+        if (p === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    };
+    return { draw, resize };
+  }
+
+  const headerGarlandEngines = [
+    attachHeaderGarland(document.getElementById('desktopHeaderGarland')),
+    attachHeaderGarland(document.getElementById('iosHeaderGarland'))
+  ];
+
+  const treeEmblemEngines = [
+    attachTreeEmblem(document.getElementById('desktopTreeEmblem')),
+    attachTreeEmblem(document.getElementById('iphoneTreeEmblem'))
+  ];
+
+  const decorEngines = [
+    createDecorEngine(desktopSurface, document.getElementById('desktopDecorCanvas'), false),
+    createDecorEngine(iphoneSurface, document.getElementById('iphoneDecorCanvas'), true)
+  ];
+
+  // ---------- Ice-Spark Burst on Send Test ----------
+  const burstCanvas = document.getElementById('sparkBurstCanvas');
+  const bCtx = burstCanvas.getContext('2d');
+  let sparks = [];
+
+  const resizeBurst = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    burstCanvas.width = Math.round(window.innerWidth * dpr);
+    burstCanvas.height = Math.round(window.innerHeight * dpr);
+    bCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  resizeBurst();
+
+  function spawnSparkBurst(originEl) {
+    const rect = originEl.getBoundingClientRect();
+    if (!rect.width) return;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const colors = ['#ffffff', '#00e5ff', '#ff2e63', '#e879f9', '#00f5a0', '#ffd166'];
+    for (let i = 0; i < 28; i++) {
+      const ang = (Math.PI * 2 * i) / 28 + (Math.random() - 0.5) * 0.2;
+      const spd = 70 + Math.random() * 140;
+      sparks.push({
+        x: cx, y: cy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 35,
+        life: 0.75 + Math.random() * 0.45,
+        maxLife: 1.1,
+        size: 1.6 + Math.random() * 2.1,
+        color: colors[i % colors.length]
+      });
+    }
+  }
+
+  let sendGlowTimer = null;
+  function triggerSendTest(origin) {
+    const cards = [document.getElementById('desktopComposerCard'), document.getElementById('iphoneComposerCard')];
+    cards.forEach((c) => c.classList.add('is-streaming'));
+    clearTimeout(sendGlowTimer);
+    sendGlowTimer = setTimeout(() => cards.forEach((c) => c.classList.remove('is-streaming')), 2500);
+    if (origin) spawnSparkBurst(origin);
+    else {
+      document.querySelectorAll('.js-send-trigger').forEach((btn) => spawnSparkBurst(btn));
+    }
+  }
+
+  document.getElementById('testSendBtn').addEventListener('click', () => triggerSendTest(null));
+  document.querySelectorAll('.js-send-trigger').forEach((btn) => {
+    btn.addEventListener('click', () => triggerSendTest(btn));
+  });
+
+  // ---------- Unified Animation Loop (pauses on document.hidden) ----------
+  let lastNow = performance.now();
+  let rafId = null;
+
+  function renderFrame(now, advance) {
+    const dt = advance ? Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000)) : 0;
+    lastNow = now;
+    const t = now / 1000;
+
+    for (const eng of snowEngines) eng.draw(dt, t);
+    for (const eng of decorEngines) eng.draw(dt, t);
+    for (const eng of headerGarlandEngines) eng.draw(t);
+    for (const eng of treeEmblemEngines) eng.draw(t);
+
+    if (sparks.length > 0) {
+      bCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const p = sparks[i];
+        p.life -= dt;
+        if (p.life <= 0) { sparks.splice(i, 1); continue; }
+        p.vy += 190 * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        bCtx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        bCtx.fillStyle = p.color;
+        bCtx.beginPath();
+        bCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+      bCtx.globalAlpha = 1;
+    } else {
+      bCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    }
+  }
+
+  function tick(now) {
+    if (document.hidden) { rafId = null; return; }
+    renderFrame(now, true);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function startLoop() {
+    if (reducedMotion) { renderFrame(performance.now(), false); return; }
+    if (rafId !== null || document.hidden) return;
+    lastNow = performance.now();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    } else if (!document.hidden) {
+      startLoop();
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    resizeBurst();
+    snowEngines.forEach((e) => e.resize());
+    decorEngines.forEach((e) => e.resize());
+    headerGarlandEngines.forEach((e) => e.resize());
+    treeEmblemEngines.forEach((e) => e.resize());
+    if (reducedMotion) renderFrame(performance.now(), false);
+  });
+
+  document.querySelectorAll('[data-theme-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      headerGarlandEngines.forEach((e) => e.resize());
+      treeEmblemEngines.forEach((e) => e.resize());
+    });
+  });
+
+  // Trigger initial resize once layout settles for garlands & tree emblems
+  requestAnimationFrame(() => {
+    headerGarlandEngines.forEach((e) => e.resize());
+    treeEmblemEngines.forEach((e) => e.resize());
+  });
+
+  startLoop();
+})();
+</script>
+</body>
+</html>
