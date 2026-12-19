@@ -427,8 +427,18 @@ router.get(
   asyncHandler(async (req: Request, res: Response) => {
     const provider = parseProvider(req.params.provider);
     const bypassCache = parseOptionalBooleanQuery(req.query.bypassCache, 'bypassCache') ?? false;
-    const result = await providerModelsService.getProviderModels(provider, { bypassCache });
-    res.json(createApiSuccessResponse({ provider, models: result.models, cache: result.cache }));
+    const [result, authStatus] = await Promise.all([
+      providerModelsService.getProviderModels(provider, { bypassCache }),
+      providerAuthService
+        .getProviderAuthStatus(provider, { useCache: !bypassCache })
+        .catch(() => null),
+    ]);
+    res.json(createApiSuccessResponse({
+      provider,
+      models: result.models,
+      cache: result.cache,
+      ...(authStatus ? { auth: { installed: authStatus.installed, authenticated: authStatus.authenticated } } : {}),
+    }));
   }),
 );
 

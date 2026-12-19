@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { authenticatedFetch } from '../../../utils/api';
-import { SELECTABLE_PROVIDERS, canonicalGeminiModel, geminiEffortFromLegacyModel, isSelectableProvider } from '../../../utils/providerSelectionPolicy';
+import { SELECTABLE_PROVIDERS, canonicalGeminiModel, geminiEffortFromLegacyModel, isLocalModelId, isSelectableProvider } from '../../../utils/providerSelectionPolicy';
+import { pickFallbackConnectedProvider, type ProviderAuthCatalog, type ProviderAuthSummary } from '../utils/composerModelMenu';
+import { readOpenCodeModelsVisible } from '../utils/openCodeModelMenu';
 import { WORK_MODES } from '../types/types';
 import type { PendingPermissionRequest, PermissionMode, WorkMode } from '../types/types';
 import type {
@@ -153,7 +155,45 @@ type ProviderModelsApiResponse = {
   data?: {
     models?: ProviderModelsDefinition;
     cache?: ProviderModelsCacheInfo;
+    auth?: ProviderAuthSummary;
   };
+};
+
+const PROVIDER_AUTH_CACHE_KEY = 'neo3-provider-auth-cache';
+
+const readCachedProviderAuthCatalog = (): ProviderAuthCatalog => {
+  try {
+    const raw = localStorage.getItem(PROVIDER_AUTH_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const result: ProviderAuthCatalog = {};
+    for (const provider of PROVIDERS) {
+      const entry = parsed[provider];
+      if (
+        entry
+        && typeof entry === 'object'
+        && typeof (entry as ProviderAuthSummary).installed === 'boolean'
+        && typeof (entry as ProviderAuthSummary).authenticated === 'boolean'
+      ) {
+        result[provider] = {
+          installed: (entry as ProviderAuthSummary).installed,
+          authenticated: (entry as ProviderAuthSummary).authenticated,
+        };
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+};
+
+const persistProviderAuthCatalog = (catalog: ProviderAuthCatalog): void => {
+  try {
+    localStorage.setItem(PROVIDER_AUTH_CACHE_KEY, JSON.stringify(catalog));
+  } catch {
+    // Private browsing or full quota: keep auth snapshot in memory only.
+  }
 };
 
 type ChangeActiveModelApiResponse = {
@@ -250,6 +290,9 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
   const [providerModelCatalog, setProviderModelCatalog] = useState<
     Partial<Record<LLMProvider, ProviderModelsDefinition>>
   >({});
+  const [providerAuthCatalog, setProviderAuthCatalog] = useState<ProviderAuthCatalog>(
+    readCachedProviderAuthCatalog,
+  );
   // Normalize synchronously: the visible chip and an immediate first send must agree.
   // Raw stored values remain available for historical-session hydration.
   const claudeModel = resolveChatSelection('claude', claudeModelState, providerModelCatalog.claude, selectedSession?.id).model;
@@ -484,6 +527,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
 
       const nextCatalog: Partial<Record<LLMProvider, ProviderModelsDefinition>> = {};
       const nextCacheCatalog: Partial<Record<LLMProvider, ProviderModelsCacheInfo>> = {};
+      const nextAuthCatalog: ProviderAuthCatalog = {};
 
       PROVIDERS.forEach((p, i) => {
         const result = results[i];
@@ -494,10 +538,20 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
 
         nextCatalog[p] = entry.models;
         nextCacheCatalog[p] = entry.cache;
+        if (entry.auth) {
+          nextAuthCatalog[p] = entry.auth;
+        }
       });
 
       setProviderModelCatalog(previous => ({ ...previous, ...nextCatalog }));
       setProviderModelCacheCatalog(previous => ({ ...previous, ...nextCacheCatalog }));
+      if (Object.keys(nextAuthCatalog).length > 0) {
+        setProviderAuthCatalog(previous => {
+          const merged = { ...previous, ...nextAuthCatalog };
+          persistProviderAuthCatalog(merged);
+          return merged;
+        });
+      }
     } catch (error) {
       console.error('Error loading provider models:', error);
     } finally {
@@ -1068,6 +1122,24 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
 
   }, [currentProviderEffort, effortKey, provider, providerModels, selectProviderModel]);
 
+  // If a fresh draft sits on a disconnected cloud provider (e.g. expired
+  // Anthropic/OpenAI subscription left in localStorage), snap to the first
+  // connected provider so users never land on a dead engine. Local models on
+  // `claude` are exempt because they talk to Ollama without Anthropic OAuth.
+  useEffect(() => {
+    if (selectedSession?.id || draftProviderPickedRef.current) return;
+    const status = providerAuthCatalog[provider];
+    if (!status || status.authenticated) return;
+    if (provider === 'claude' && isLocalModelId(providerModels.claude)) return;
+    const fallback = pickFallbackConnectedProvider(providerAuthCatalog, readOpenCodeModelsVisible());
+    if (fallback && fallback !== provider) {
+      setProviderRaw(fallback);
+      if (!isEmbedded) {
+        localStorage.setItem('selected-provider', fallback);
+      }
+    }
+  }, [selectedSession?.id, provider, providerAuthCatalog, providerModels.claude, isEmbedded]);
+
   return {
     provider,
     setProvider,
@@ -1103,6 +1175,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
     supportsWorkModeForProvider,
     providerModels,
     providerModelCatalog,
+    providerAuthCatalog,
     providerModelCacheCatalog,
     providerModelsLoading,
     providerModelsRefreshing,

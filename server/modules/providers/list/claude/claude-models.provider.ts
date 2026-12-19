@@ -330,9 +330,88 @@ const readClaudeSessionModelFromJsonl = async (
   return null;
 };
 
+export const LOCAL_OLLAMA_MODEL_TAGS: Readonly<Record<string, string>> = {
+  'local-qwen36-35b': 'qwen36-uncensored',
+  'local-ornith-9b': 'ornith-agent',
+  'local-qwen35-9b': 'qwen35-agent',
+};
+
+const OLLAMA_TAGS_TIMEOUT_MS = 1_500;
+
+/**
+ * Fetches installed Ollama model names from the local tunnel (best-effort).
+ * Returns null when Ollama is unreachable or disabled so callers can hide
+ * unavailable local entries without breaking the catalog request.
+ */
+export async function fetchInstalledLocalOllamaModels(
+  baseUrl = process.env.LOCAL_LLM_BASE_URL || 'http://127.0.0.1:11435',
+  fetchImpl: typeof fetch = fetch,
+): Promise<Set<string> | null> {
+  if (process.env.LOCAL_LLM_CHECK === 'off' || process.env.NODE_ENV === 'test') {
+    return null;
+  }
+  const normalizedBase = baseUrl.replace(/\/+$/, '');
+  if (!normalizedBase) return null;
+  try {
+    const response = await fetchImpl(`${normalizedBase}/api/tags`, {
+      signal: AbortSignal.timeout(OLLAMA_TAGS_TIMEOUT_MS),
+    });
+    if (!response.ok) return null;
+    const payload = readObjectRecord(await response.json());
+    const models = Array.isArray(payload?.models) ? payload.models : [];
+    const names = new Set<string>();
+    for (const entry of models) {
+      const record = readObjectRecord(entry);
+      const raw = typeof record?.name === 'string'
+        ? record.name.trim()
+        : typeof record?.model === 'string'
+          ? record.model.trim()
+          : '';
+      if (!raw) continue;
+      names.add(raw);
+      const baseName = raw.split(':')[0];
+      if (baseName) names.add(baseName);
+    }
+    return names;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reflects live Ollama availability onto `local-*` entries in the Claude catalog.
+ * Only models actually installed on the local Ollama host stay visible; missing
+ * or unreachable ones become `hidden: true` so the menu never offers a 404 entry.
+ */
+export function applyInstalledLocalOllamaModels(
+  definition: ProviderModelsDefinition,
+  installedModels: ReadonlySet<string> | null,
+): ProviderModelsDefinition {
+  return {
+    ...definition,
+    OPTIONS: definition.OPTIONS.map((option) => {
+      const ollamaTag = LOCAL_OLLAMA_MODEL_TAGS[option.value];
+      if (!ollamaTag) return option;
+      const available = Boolean(installedModels && installedModels.has(ollamaTag));
+      if (available) {
+        if (!option.hidden) return option;
+        const { hidden: _hidden, ...visible } = option;
+        return visible;
+      }
+      return option.hidden ? option : { ...option, hidden: true };
+    }),
+  };
+}
+
 export class ClaudeProviderModels implements IProviderModels {
+  constructor(
+    private readonly fetchLocalModels: () => Promise<Set<string> | null> = fetchInstalledLocalOllamaModels,
+  ) {}
+
   async getSupportedModels(): Promise<ProviderModelsDefinition> {
-    return readClaudeModelsDefinition();
+    const base = readClaudeModelsDefinition();
+    const installedLocal = await this.fetchLocalModels();
+    return applyInstalledLocalOllamaModels(base, installedLocal);
   }
 
   async getCurrentActiveModel(sessionId?: string): Promise<ProviderCurrentActiveModel> {

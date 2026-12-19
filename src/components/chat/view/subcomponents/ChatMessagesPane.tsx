@@ -11,6 +11,7 @@ import type {
 } from '../../../../types/app';
 import { getIntrinsicMessageKey } from '../../utils/messageKeys';
 import { groupConsecutiveTools, isToolGroupItem } from '../../utils/toolGrouping';
+import type { ProviderAuthCatalog } from '../../utils/composerModelMenu';
 import AskAsideSelection from '../../../workbench/sidechat/AskAsideSelection';
 
 import MessageComponent from './MessageComponent';
@@ -48,6 +49,7 @@ interface ChatMessagesPaneProps {
   grokModel: string;
   setGrokModel: (model: string) => void;
   providerModelCatalog: Partial<Record<LLMProvider, ProviderModelsDefinition>>;
+  providerAuthCatalog?: ProviderAuthCatalog;
   providerModelsLoading: boolean;
   isLoadingMoreMessages: boolean;
   hasMoreMessages: boolean;
@@ -102,6 +104,7 @@ function ChatMessagesPane({
   grokModel,
   setGrokModel,
   providerModelCatalog,
+  providerAuthCatalog,
   providerModelsLoading,
   isLoadingMoreMessages,
   hasMoreMessages,
@@ -220,6 +223,7 @@ function ChatMessagesPane({
           grokModel={grokModel}
           setGrokModel={setGrokModel}
           providerModelCatalog={providerModelCatalog}
+          providerAuthCatalog={providerAuthCatalog}
           providerModelsLoading={providerModelsLoading}
           onShowSettings={onShowSettings}
         />

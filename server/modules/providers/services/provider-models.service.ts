@@ -18,8 +18,8 @@ import { readProviderSessionActiveModelChange } from '@/shared/utils.js';
 
 // Provider CLIs refresh their own metadata; poll their local catalogs at most once a minute.
 export const PROVIDER_MODELS_CACHE_TTL_MS = 60_000;
-// v10: curated families, factory effort defaults and maximum context windows.
-const PROVIDER_MODELS_CACHE_VERSION = 10;
+// v11: live Ollama local-model availability in Claude catalog.
+const PROVIDER_MODELS_CACHE_VERSION = 11;
 
 type ProviderModelsServiceDependencies = {
   resolveProvider?: (provider: LLMProvider) => Pick<IProvider, 'models'>;

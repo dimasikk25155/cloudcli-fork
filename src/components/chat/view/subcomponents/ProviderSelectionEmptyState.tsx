@@ -22,14 +22,12 @@ import {
   Card,
 } from "../../../../shared/view/ui";
 import { applyProviderModel } from "../../utils/providerModelState";
-import { SELECTABLE_PROVIDERS, selectableModels } from "../../../../utils/providerSelectionPolicy";
-import { listProviderInComposer, readOpenCodeModelsVisible, subscribeOpenCodeModelsVisible } from "../../utils/openCodeModelMenu";
+import { LOCAL_MODEL_GROUP_LABEL, isLocalModelId, stripLocalModelPrefix } from "../../../../utils/providerSelectionPolicy";
+import { readOpenCodeModelsVisible, subscribeOpenCodeModelsVisible } from "../../utils/openCodeModelMenu";
+import { buildEmptyStateModelGroups, type EmptyStateModelGroup, type ProviderAuthCatalog } from "../../utils/composerModelMenu";
 import NewYearTreeEmblem from "../../../branding/NewYearTreeEmblem";
 
 import FirstTaskHints from "./FirstTaskHints";
-
-const PROVIDER_NAMES = { claude: "Anthropic", codex: "OpenAI", grok: "xAI", gemini: "Antigravity", opencode: "OpenCode" };
-const PROVIDER_META = SELECTABLE_PROVIDERS.map(id => ({ id, name: PROVIDER_NAMES[id] }));
 
 const MOD_KEY =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
@@ -66,14 +64,9 @@ type ProviderSelectionEmptyStateProps = {
   grokModel: string;
   setGrokModel: (model: string) => void;
   providerModelCatalog: Partial<Record<LLMProvider, ProviderModelsDefinition>>;
+  providerAuthCatalog?: ProviderAuthCatalog;
   providerModelsLoading: boolean;
   onShowSettings?: () => void;
-};
-
-type ProviderGroup = {
-  id: LLMProvider;
-  name: string;
-  models: { value: string; label: string; description?: string }[];
 };
 
 function getModelConfig(
@@ -135,6 +128,7 @@ export default function ProviderSelectionEmptyState({
   grokModel,
   setGrokModel,
   providerModelCatalog,
+  providerAuthCatalog,
   providerModelsLoading,
   onShowSettings,
 }: ProviderSelectionEmptyStateProps) {
@@ -146,15 +140,14 @@ export default function ProviderSelectionEmptyState({
     () => false,
   );
 
-  const visibleProviderGroups = useMemo<ProviderGroup[]>(() => {
-    return PROVIDER_META.filter((p) => listProviderInComposer(p.id, showOpenCodeModels)).map((p) => ({
-      id: p.id,
-      name: p.name,
-      // `hidden` models are wired but deliberately not offered (see
-      // ProviderModelOption.hidden) — same rule as the composer's model chip.
-      models: selectableModels(p.id, providerModelCatalog[p.id]),
-    }));
-  }, [providerModelCatalog, showOpenCodeModels]);
+  const visibleProviderGroups = useMemo<EmptyStateModelGroup[]>(() => {
+    return buildEmptyStateModelGroups({
+      providerModelCatalog,
+      providerAuthCatalog,
+      showOpenCodeModels,
+      providerModelsLoading,
+    });
+  }, [providerModelCatalog, providerAuthCatalog, showOpenCodeModels, providerModelsLoading]);
 
   const currentModel = getCurrentModel(
     provider,
@@ -172,7 +165,8 @@ export default function ProviderSelectionEmptyState({
     const found = config.OPTIONS.find(
       (o: { value: string; label: string }) => o.value === currentModel,
     );
-    return found?.label || currentModel;
+    const raw = found?.label || currentModel;
+    return isLocalModelId(currentModel) ? stripLocalModelPrefix(raw) : raw;
   }, [provider, currentModel, providerModelCatalog]);
 
   const setModelForProvider = useCallback(
@@ -251,7 +245,9 @@ export default function ProviderSelectionEmptyState({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1">
                       <span className="text-xs font-semibold text-foreground">
-                        {getProviderDisplayName(provider)}
+                        {provider === "claude" && isLocalModelId(currentModel)
+                          ? LOCAL_MODEL_GROUP_LABEL
+                          : getProviderDisplayName(provider)}
                       </span>
                       <span className="text-xs text-muted-foreground">·</span>
                       <span className="truncate text-xs text-foreground">
@@ -288,7 +284,7 @@ export default function ProviderSelectionEmptyState({
                   </CommandEmpty>
                   {visibleProviderGroups.map((group, idx) => (
                     <CommandGroup
-                      key={group.id}
+                      key={group.key}
                       className={
                         idx > 0
                           ? "border-t border-border/40 [&_[cmdk-group-heading]]:mt-1 [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider"
@@ -296,7 +292,7 @@ export default function ProviderSelectionEmptyState({
                       }
                       heading={
                         <span className="flex items-center gap-1.5">
-                          <SessionProviderLogo provider={group.id} className="h-3.5 w-3.5 shrink-0" />
+                          <SessionProviderLogo provider={group.providerId} className="h-3.5 w-3.5 shrink-0" />
                           {group.name}
                         </span>
                       }
@@ -307,12 +303,12 @@ export default function ProviderSelectionEmptyState({
                         </CommandItem>
                       ) : null}
                       {group.models.map((model) => {
-                        const isSelected = provider === group.id && currentModel === model.value;
+                        const isSelected = provider === group.providerId && currentModel === model.value;
                         return (
                           <CommandItem
-                            key={`${group.id}-${model.value}`}
+                            key={`${group.key}-${model.value}`}
                             value={`${group.name} ${model.label} ${model.description || ''}`}
-                            onSelect={() => handleModelSelect(group.id, model.value)}
+                            onSelect={() => handleModelSelect(group.providerId, model.value)}
                             className="ml-4 border-l border-border/40 pl-4"
                           >
                             <div className="min-w-0 flex-1">

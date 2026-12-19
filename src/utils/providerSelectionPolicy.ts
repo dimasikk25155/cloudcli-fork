@@ -48,12 +48,23 @@ export const isSelectableProvider = (provider: string | null | undefined): provi
   SELECTABLE_PROVIDERS.some(candidate => candidate === provider)
 );
 
+export const LOCAL_MODEL_IDS = ['local-qwen36-35b', 'local-ornith-9b', 'local-qwen35-9b'] as const;
+export const LOCAL_MODEL_GROUP_LABEL = 'Local';
+
+export function isLocalModelId(value: string | null | undefined): boolean {
+  return typeof value === 'string' && (LOCAL_MODEL_IDS as readonly string[]).includes(value);
+}
+
+export function stripLocalModelPrefix(label: string): string {
+  return label.replace(/^Local\s*·\s*/i, '');
+}
+
 const OPENCODE_MODEL_ID = /^[a-z0-9][\w.-]*\/[\w.:@/-]+$/i;
 
 /** The backend selects confirmed family versions; UI also rejects unrelated rows. */
 export function isSelectableModel(provider: LLMProvider, option: { value: string; hidden?: boolean }): boolean {
   if (option.hidden) return false;
-  if (provider === 'claude') return ['opus[1m]', 'sonnet[1m]', 'fable', 'local-qwen36-35b'].includes(option.value);
+  if (provider === 'claude') return ['opus[1m]', 'sonnet[1m]', 'fable', ...LOCAL_MODEL_IDS].includes(option.value);
   if (provider === 'codex') return /^gpt-\d+(?:\.\d+)*-(?:astra|sol)$/.test(option.value);
   if (provider === 'grok') return ['grok-4.7', 'grok-4.7-build-fast'].includes(option.value);
   if (provider === 'gemini') {

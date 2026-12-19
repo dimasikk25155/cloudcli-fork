@@ -2,14 +2,12 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState, useSyn
 import { useTranslation } from 'react-i18next';
 import { ArrowDownIcon } from 'lucide-react';
 
-import { GEMINI_MENU_FALLBACK, SELECTABLE_PROVIDERS, selectableModels } from '../../../utils/providerSelectionPolicy';
 import {
-  COMPOSER_MODEL_GROUP_LABELS,
   OPENCODE_MODELS_NOTICE_EVENT,
-  listProviderInComposer,
   readOpenCodeModelsVisible,
   subscribeOpenCodeModelsVisible,
 } from '../utils/openCodeModelMenu';
+import { buildComposerModelMenu } from '../utils/composerModelMenu';
 import { useAuth } from '../../../contexts/AuthContext';
 import { voiceRecoveryScope } from '../../../lib/voiceRecovery';
 import { useWebSocket } from '../../../contexts/WebSocketContext';
@@ -38,17 +36,9 @@ import { isBetweenTurns } from '../utils/runPhase';
 import { chatPointerOwner, isEscapeForInstance, whenPageVisible } from '../utils/chatInstance';
 import { lastModelActivityAt, latestTimestamp, promptCacheApplies } from '../../../utils/promptCache';
 
-// Engines whose models share one list in the composer's model chip: picking
-// "Grok 4.6" right under "Fable 5.1" starts the chat on Grok, and picking Opus
-// from a Grok chip switches back — no trip through the provider dialog. Order
-// is preserved, and the current engine's own models always come first.
-// Only applies to a chat that has no session yet: an existing session belongs
-// to exactly one CLI and cannot change engines mid-flight.
-// 17.09.2026: Codex joined — every subscription model of the three vendors
-// (Anthropic / OpenAI / xAI) is one tap away, filed under a vendor header.
-// OpenCode's long catalog is a fourth header, off until a voice phrase
-// (see openCodeModelMenu.ts) — it used to render with no header under xAI.
-const COMPOSER_CROSS_ENGINE_PROVIDERS = SELECTABLE_PROVIDERS;
+// Models from every connected engine share one list in the composer's model
+// chip (see composerModelMenu.ts): disconnected subscriptions stay hidden and
+// installed local Ollama models get their own Local section.
 
 import ChatMessagesPane from './subcomponents/ChatMessagesPane';
 import PinnedUserMessage from './subcomponents/PinnedUserMessage';
@@ -152,6 +142,7 @@ function ChatInterface({
     availablePermissionModes,
     providerModels,
     providerModelCatalog,
+    providerAuthCatalog,
     providerModelCacheCatalog,
     providerModelsLoading,
     providerModelsRefreshing,
@@ -646,47 +637,29 @@ function ChatInterface({
     return () => window.clearTimeout(timer);
   }, [openCodeNotice]);
 
-  const { options: composerModelOptions, providerByModel: composerModelProviders } = useMemo(() => {
-    const visibleModels = (target: typeof provider) => {
-      const listed = selectableModels(target, providerModelCatalog[target]);
-      // The menu must show Gemini 4 even before the catalog request returns,
-      // and even if a stale catalog still lists the retired Gemini CLI ids.
-      const options = target === 'gemini' && listed.length === 0
-        ? [GEMINI_MENU_FALLBACK]
-        : listed;
-      return options.map((option) => ({ ...option, group: COMPOSER_MODEL_GROUP_LABELS[target] }));
-    };
-    const hasRunningSession = Boolean(currentSessionId || selectedSession?.id);
-    const providerByModel = new Map<string, typeof provider>();
-    const options = listProviderInComposer(provider, showOpenCodeModels)
-      ? visibleModels(provider)
-      : [];
-    options.forEach((option) => providerByModel.set(option.value, provider));
-    // A chat on the canvas cannot open «в новом чате»: its own engine only.
-    if (isEmbedded) {
-      return { options, providerByModel };
-    }
-
-    COMPOSER_CROSS_ENGINE_PROVIDERS.forEach((candidate) => {
-      if (candidate === provider || !listProviderInComposer(candidate, showOpenCodeModels)) {
-        return;
-      }
-      visibleModels(candidate).forEach((option) => {
-        if (providerByModel.has(option.value)) {
-          return;
-        }
-        providerByModel.set(option.value, candidate);
-        options.push(hasRunningSession
-          ? {
-            ...option,
-            label: `${option.label} · ${t('input.inANewChat', { defaultValue: 'в новом чате' })}`,
-          }
-          : option);
-      });
-    });
-
-    return { options, providerByModel };
-  }, [providerModelCatalog, provider, currentSessionId, selectedSession?.id, t, isEmbedded, showOpenCodeModels]);
+  const { options: composerModelOptions, providerByModel: composerModelProviders } = useMemo(
+    () => buildComposerModelMenu({
+      provider,
+      currentModel: providerModels[provider],
+      providerModelCatalog,
+      providerAuthCatalog,
+      hasRunningSession: Boolean(currentSessionId || selectedSession?.id),
+      isEmbedded,
+      showOpenCodeModels,
+      inNewChatLabel: t('input.inANewChat', { defaultValue: 'в новом чате' }),
+    }),
+    [
+      provider,
+      providerModels,
+      providerModelCatalog,
+      providerAuthCatalog,
+      currentSessionId,
+      selectedSession?.id,
+      isEmbedded,
+      showOpenCodeModels,
+      t,
+    ],
+  );
 
   // «Авто-перенос» and «Перенести»: the server moves a grown chat — by the
   // switch or by the button — and this tab follows the open chat to its
@@ -795,6 +768,7 @@ function ChatInterface({
           grokModel={grokModel}
           setGrokModel={setGrokModel}
           providerModelCatalog={providerModelCatalog}
+          providerAuthCatalog={providerAuthCatalog}
           providerModelsLoading={providerModelsLoading}
           isLoadingMoreMessages={isLoadingMoreMessages}
           hasMoreMessages={hasMoreMessages}

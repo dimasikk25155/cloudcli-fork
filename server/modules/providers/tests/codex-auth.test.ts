@@ -8,6 +8,8 @@ const installed = () => ({ executablePath: '/fixture/codex', pathDirs: [] });
 test('Codex auth uses native account metadata, including keychain and external providers', async () => {
   for (const [account, requiresOpenaiAuth, authenticated, method] of [
     [{ type: 'chatgpt', email: 'fixture@example.invalid' }, true, true, 'chatgpt'],
+    [{ type: 'chatgpt', email: 'fixture@example.invalid', planType: 'plus' }, true, true, 'chatgpt'],
+    [{ type: 'chatgpt', email: 'fixture@example.invalid', planType: 'free' }, true, false, 'chatgpt'],
     [{ type: 'apiKey' }, true, true, 'api_key'],
     [null, false, true, 'external_provider'],
     [null, true, false, null],
@@ -18,6 +20,9 @@ test('Codex auth uses native account metadata, including keychain and external p
     assert.equal(result.authenticated, authenticated);
     assert.equal(result.method, method);
     assert.equal(JSON.stringify(result).includes('access_token'), false);
+    if (account && 'planType' in account && account.planType === 'free') {
+      assert.match(result.error ?? '', /free plan/i);
+    }
   }
 });
 

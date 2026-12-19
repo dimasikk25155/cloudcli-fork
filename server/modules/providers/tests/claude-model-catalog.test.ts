@@ -4,7 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { buildClaudeModelsDefinition, readClaudeModelsDefinition, CLAUDE_FALLBACK_MODELS } from '../list/claude/claude-models.provider.js';
+import {
+  applyInstalledLocalOllamaModels,
+  buildClaudeModelsDefinition,
+  readClaudeModelsDefinition,
+  CLAUDE_FALLBACK_MODELS,
+} from '../list/claude/claude-models.provider.js';
 
 test('Claude curated catalog respects factory badge over saved state and available Sonnet version', () => {
   assert.deepEqual(CLAUDE_FALLBACK_MODELS.OPTIONS.filter((o) => !o.hidden).map((o) => o.label), ['Opus 5.5', 'Sonnet 5', 'Fable 5.2', 'Local · Qwen3.6 35B без цензуры']);
@@ -43,4 +48,23 @@ test('Claude reader refreshes account metadata and rejects expired or corrupt re
     fs.writeFileSync(file, JSON.stringify({ fetchedAt: 900, staleAt: 999, catalog: { config: { models: [{ id: 'claude-sonnet-6', name: 'Sonnet 6' }] } } }));
     assert.equal(readClaudeModelsDefinition(dir, 1000), fresh);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('applyInstalledLocalOllamaModels exposes only local models present in Ollama', () => {
+  const withTwoInstalled = applyInstalledLocalOllamaModels(
+    CLAUDE_FALLBACK_MODELS,
+    new Set(['qwen35-agent', 'ornith-agent']),
+  );
+  const visibleLocal = withTwoInstalled.OPTIONS
+    .filter((o) => o.value.startsWith('local-') && !o.hidden)
+    .map((o) => o.value);
+  assert.deepEqual(visibleLocal, ['local-ornith-9b', 'local-qwen35-9b']);
+  assert.equal(withTwoInstalled.OPTIONS.find((o) => o.value === 'local-qwen36-35b')?.hidden, true);
+  assert.equal(withTwoInstalled.OPTIONS.find((o) => o.value === 'opus[1m]')?.hidden, undefined);
+
+  const offline = applyInstalledLocalOllamaModels(CLAUDE_FALLBACK_MODELS, null);
+  assert.deepEqual(
+    offline.OPTIONS.filter((o) => o.value.startsWith('local-') && !o.hidden),
+    [],
+  );
 });

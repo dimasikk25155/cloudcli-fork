@@ -21,14 +21,21 @@ export class CodexProviderAuth implements IProviderAuth {
       return { ...base, installed: true, authenticated: false, error: 'Unable to read Codex authentication status' };
     }
     const account = result.account;
-    const authenticated = Boolean(account) || result.requiresOpenaiAuth === false;
+    const isFreeChatGptPlan = account?.type === 'chatgpt'
+      && typeof account?.planType === 'string'
+      && account.planType.toLowerCase() === 'free';
+    const authenticated = (Boolean(account) && !isFreeChatGptPlan) || result.requiresOpenaiAuth === false;
     return {
       ...base, installed: true, authenticated,
       email: typeof account?.email === 'string' ? account.email : null,
       // Keep Neo3's API-key UI contract independent of the native enum spelling.
       method: account?.type === 'apiKey' ? 'api_key'
         : typeof account?.type === 'string' ? account.type : authenticated ? 'external_provider' : null,
-      error: authenticated ? undefined : 'Not authenticated',
+      error: authenticated
+        ? undefined
+        : isFreeChatGptPlan
+          ? 'ChatGPT subscription required (free plan)'
+          : 'Not authenticated',
     };
   }
 }
