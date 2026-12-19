@@ -50,3 +50,19 @@ test('legacy Task stays a subagent card', () => {
   const chat = normalizedToChatMessages([{ ...agentUse, toolName: 'Task' }]);
   assert.equal(chat[0].isSubagentContainer, true);
 });
+
+test('Gemini invoke_subagent renders as a subagent card and ignores literal "inherit" model', () => {
+  const chat = normalizedToChatMessages([
+    {
+      ...base,
+      provider: 'gemini',
+      id: 'gem_use',
+      kind: 'tool_use',
+      toolName: 'invoke_subagent',
+      toolId: 'agy_tool_6',
+      toolInput: { Role: 'Разведчик', TypeName: 'research', Model: 'inherit', Prompt: 'Scan' },
+    },
+  ]);
+  assert.equal(chat[0].isSubagentContainer, true);
+  assert.equal(chat[0].subagentState?.model, 'gemini');
+});

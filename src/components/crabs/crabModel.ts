@@ -7,7 +7,7 @@ import type { ChatMessage, SubagentState } from '../chat/types/types';
  * prompt and result stay behind «Подробности».
  */
 
-export type CrabTint = 'haiku' | 'sonnet' | 'opus' | 'fable' | 'grok' | 'codex' | 'other';
+export type CrabTint = 'haiku' | 'sonnet' | 'opus' | 'fable' | 'grok' | 'codex' | 'gemini' | 'other';
 
 /**
  * running — out working; done — back with a result; failed — came back
@@ -46,6 +46,7 @@ export const CRAB_TINT_COLOR: Record<CrabTint, string> = {
   fable: '#34d399',
   grok: '#f87171',
   codex: '#22c55e',
+  gemini: '#4f8cff',
   other: '#94a3b8',
 };
 
@@ -56,6 +57,7 @@ export const CRAB_TINT_LABEL: Record<CrabTint, string> = {
   fable: 'Fable',
   grok: 'Grok',
   codex: 'Codex',
+  gemini: 'Gemini',
   other: 'модель сессии',
 };
 
@@ -67,29 +69,54 @@ export function tintForModel(model: string | undefined): CrabTint {
   if (name.includes('fable')) return 'fable';
   if (name.includes('grok')) return 'grok';
   if (name.includes('gpt-') || name.includes('codex')) return 'codex';
+  if (
+    name.includes('gemini')
+    || name.includes('neon')
+    || name.includes('hydrogen')
+    || name.includes('carbon')
+    || name.includes('flash')
+  ) {
+    return 'gemini';
+  }
   return 'other';
 }
 
 const THINKING: CrabActivity = { verb: 'думает', icon: '💭' };
 
-/** Grok's own tool names, read as the Claude tool doing the same job. */
-const GROK_TOOL_ALIASES: Record<string, string> = {
+/** Grok & Gemini/Antigravity tool names, read as the Claude tool doing the same job. */
+const TOOL_ALIASES: Record<string, string> = {
   read_file: 'Read',
+  view_file: 'Read',
   grep: 'Grep',
+  grep_search: 'Grep',
+  find_by_name: 'Glob',
   list_dir: 'LS',
   search_tool: 'Grep',
   run_terminal_command: 'Bash',
+  run_command: 'Bash',
+  command_status: 'Bash',
+  send_command_input: 'Bash',
   monitor: 'Bash',
   get_command_or_subagent_output: 'Bash',
   search_replace: 'Edit',
+  replace_file_content: 'Edit',
+  multi_replace_file_content: 'Edit',
+  edit_file: 'Edit',
   write: 'Write',
+  write_file: 'Write',
+  write_to_file: 'Write',
   web_fetch: 'WebFetch',
+  read_url_content: 'WebFetch',
+  search_web: 'WebSearch',
   spawn_subagent: 'Agent',
+  invoke_subagent: 'Agent',
+  call_mcp_tool: 'use_tool',
+  generate_image: 'image_gen',
 };
 
 export function activityFor(rawToolName: string | undefined): CrabActivity {
   if (!rawToolName) return THINKING;
-  const toolName = GROK_TOOL_ALIASES[rawToolName] ?? rawToolName;
+  const toolName = TOOL_ALIASES[rawToolName] ?? rawToolName;
   if (toolName.startsWith('image_') || toolName.endsWith('_to_video')) return { verb: 'рисует', icon: '🎨' };
   if (toolName === 'use_tool') return { verb: 'в сервисе', icon: '🔌' };
   if (toolName === 'Read' || toolName === 'NotebookRead') return { verb: 'читает', icon: '📖' };
@@ -108,8 +135,10 @@ export function activityFor(rawToolName: string | undefined): CrabActivity {
 
 const TYPE_NAMES: Record<string, string> = {
   explore: 'Разведчик',
+  research: 'Разведчик',
   plan: 'Планировщик',
   'general-purpose': 'Помощник',
+  self: 'Помощник',
   claude: 'Помощник',
   'statusline-setup': 'Настройщик',
 };
@@ -138,13 +167,25 @@ function parseInput(input: unknown): Record<string, unknown> {
   }
 }
 
+function readDescription(input: Record<string, unknown>): string {
+  for (const key of ['description', 'Role', 'role']) {
+    const value = input[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+function readSubagentType(input: Record<string, unknown>): unknown {
+  return input.subagent_type ?? input.TypeName ?? input.type_name;
+}
+
 /**
  * A Russian description is the crab's name as is; an English one is not shown
  * to the human — the crab is named by its kind instead («Разведчик»).
  */
 export function crabBaseTitle(toolInput: unknown): string {
   const input = parseInput(toolInput);
-  const description = typeof input.description === 'string' ? input.description.trim() : '';
+  const description = readDescription(input);
   if (description && CYRILLIC.test(description)) {
     return description.charAt(0).toUpperCase() + description.slice(1);
   }
@@ -152,12 +193,12 @@ export function crabBaseTitle(toolInput: unknown): string {
 }
 
 function typeTitle(toolInput: unknown): string {
-  return typeName(parseInput(toolInput).subagent_type);
+  return typeName(readSubagentType(parseInput(toolInput)));
 }
 
 function hasRussianTitle(toolInput: unknown): boolean {
-  const description = parseInput(toolInput).description;
-  return typeof description === 'string' && CYRILLIC.test(description);
+  const description = readDescription(parseInput(toolInput));
+  return Boolean(description && CYRILLIC.test(description));
 }
 
 function crabState(subagent: SubagentState, context: CrabContext, hasBackgroundEntry: boolean): CrabState {

@@ -33,9 +33,22 @@ const getCompactToolDisplay = (toolName: string, toolInput: unknown): string => 
     case 'Task':
     case 'Agent':
     case 'spawn_subagent':
-      return input.description || input.subagent_type || '';
+    case 'spawn_agent':
+    case 'invoke_subagent':
+      return input.description || input.Role || input.subagent_type || input.TypeName || '';
+    case 'read_file':
+    case 'view_file':
+      return (input.target_file || input.Path || '').split('/').pop() || input.Path || '';
+    case 'edit_file':
+    case 'write_file':
+      return (input.Path || '').split('/').pop() || input.Path || '';
+    case 'run_command': {
+      const cmd = input.CommandLine || '';
+      return cmd.length > 40 ? `${cmd.slice(0, 40)}...` : cmd;
+    }
     case 'WebFetch':
     case 'WebSearch':
+    case 'search_web':
       return input.url || input.query || '';
     default:
       return '';
@@ -55,9 +68,9 @@ export const SubagentCard: React.FC<SubagentContainerProps> = ({
     try { return JSON.parse(toolInput); } catch { return {}; }
   })() : (toolInput || {});
 
-  const subagentType = parsedInput?.subagent_type || 'Agent';
-  const description = parsedInput?.description || 'Running task';
-  const prompt = parsedInput?.prompt || '';
+  const subagentType = parsedInput?.subagent_type || parsedInput?.TypeName || 'Agent';
+  const description = parsedInput?.description || parsedInput?.Role || 'Running task';
+  const prompt = parsedInput?.prompt || parsedInput?.Prompt || '';
   const { childTools, currentToolIndex, isComplete } = subagentState;
   const currentTool = currentToolIndex >= 0 ? childTools[currentToolIndex] : null;
 

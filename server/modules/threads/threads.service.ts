@@ -35,7 +35,7 @@ import { threadTokens as defaultThreadTokens, type ThreadTokenOwner, type Thread
 
 export const MAX_WORKING_THREADS = 3;
 export const MAX_THREAD_WAIT_SEC = 600;
-export const THREAD_PROVIDERS = ['claude', 'codex', 'grok'] as const;
+export const THREAD_PROVIDERS = ['claude', 'codex', 'grok', 'gemini'] as const;
 export type ThreadProvider = (typeof THREAD_PROVIDERS)[number];
 
 export const DEFAULT_THREAD_PROVIDER: ThreadProvider = 'grok';
@@ -43,6 +43,7 @@ export const DEFAULT_THREAD_MODELS: Record<ThreadProvider, string> = {
   grok: 'grok-4.7-build-fast',
   claude: 'opus[1m]',
   codex: 'gpt-6-sol',
+  gemini: 'gemini-4-neon',
 };
 /** Neo3 local models run on the Claude engine (Ollama speaks its protocol). */
 export const LOCAL_THREAD_MODELS = ['local-qwen35-9b', 'local-ornith-9b', 'local-qwen36-35b'] as const;
@@ -50,6 +51,7 @@ export const LOCAL_THREAD_MODELS = ['local-qwen35-9b', 'local-ornith-9b', 'local
 const CLAUDE_THREAD_MODELS = ['opus[1m]', 'sonnet[1m]', 'fable', ...LOCAL_THREAD_MODELS];
 const GROK_THREAD_MODELS = ['grok-4.7', 'grok-4.7-build-fast'];
 const CODEX_THREAD_MODEL = /^gpt-\d+(?:\.\d+)*-(?:astra|sol)$/;
+const GEMINI_THREAD_MODEL = /^(?:gemini-[a-z0-9._-]+|claude-(?:opus|sonnet)-[a-z0-9._-]+)$/i;
 
 export type ThreadState = 'working' | 'waiting' | 'done' | 'failed';
 
@@ -178,6 +180,7 @@ function isThreadProvider(value: string): value is ThreadProvider {
 function isAllowedModel(provider: ThreadProvider, model: string): boolean {
   if (provider === 'claude') return CLAUDE_THREAD_MODELS.includes(model);
   if (provider === 'grok') return GROK_THREAD_MODELS.includes(model);
+  if (provider === 'gemini') return GEMINI_THREAD_MODEL.test(model);
   return CODEX_THREAD_MODEL.test(model);
 }
 
@@ -352,14 +355,14 @@ export function createThreadsService(dependencies: ThreadsDependencies = {}) {
     if (!providerName && isLocalModel(model)) providerName = 'claude';
     const provider = providerName || DEFAULT_THREAD_PROVIDER;
     if (!isThreadProvider(provider)) {
-      refuse('PROVIDER_NOT_ALLOWED', `Тред можно открыть только на claude, codex, grok или local, а не на «${provider}»`, 400);
+      refuse('PROVIDER_NOT_ALLOWED', `Тред можно открыть только на gemini, claude, codex, grok или local, а не на «${provider}»`, 400);
     }
 
     const catalog = await listModels(provider);
     if (!model) {
       const fallback = DEFAULT_THREAD_MODELS[provider];
-      model = provider === 'codex'
-        ? (catalog.includes(fallback) ? fallback : catalog.find((value) => isAllowedModel('codex', value)) ?? fallback)
+      model = provider === 'codex' || provider === 'gemini'
+        ? (catalog.includes(fallback) ? fallback : catalog.find((value) => isAllowedModel(provider, value)) ?? fallback)
         : fallback;
     }
     const inCatalog = catalog.length === 0 || catalog.includes(model) || isLocalModel(model);
@@ -368,7 +371,9 @@ export function createThreadsService(dependencies: ThreadsDependencies = {}) {
         ? CLAUDE_THREAD_MODELS.join(', ')
         : provider === 'grok'
           ? GROK_THREAD_MODELS.join(', ')
-          : (catalog.filter((value) => isAllowedModel('codex', value)).join(', ') || 'семейства astra/sol');
+          : provider === 'gemini'
+            ? (catalog.filter((value) => isAllowedModel('gemini', value)).join(', ') || DEFAULT_THREAD_MODELS.gemini)
+            : (catalog.filter((value) => isAllowedModel('codex', value)).join(', ') || 'семейства astra/sol');
       refuse('MODEL_NOT_ALLOWED', `Модель «${model}» для ${provider} не разрешена. Можно: ${allowed}`, 400);
     }
     return { provider, model };
@@ -466,11 +471,19 @@ export function createThreadsService(dependencies: ThreadsDependencies = {}) {
   }
 
   async function openThread(owner: ThreadTokenOwner, prompt: string, input: Record<string, unknown>): Promise<SpawnThreadResult> {
+    const parent = sessionsDb.getSessionById(owner.sessionId);
+    const projectPath = parent?.project_path ?? '';
+    if (!projectPath) refuse('PROJECT_REQUIRED', 'У чата нет проекта — тред открыть негде', 400);
+
     const agent = resolveAgent(owner, input.agent);
     const explicitProvider = readString(input.provider);
+    const explicitModel = readString(input.model);
+    const inheritGemini = !explicitProvider && !agent && parent?.provider === 'gemini';
     const { provider, model } = await resolveEngine(
-      explicitProvider || agent?.provider || '',
-      readString(input.model) || (agent && (!explicitProvider || explicitProvider === agent.provider) ? agent.model : ''),
+      explicitProvider || agent?.provider || (inheritGemini ? 'gemini' : ''),
+      explicitModel
+        || (agent && (!explicitProvider || explicitProvider === agent.provider) ? agent.model : '')
+        || (inheritGemini && parent?.model && isAllowedModel('gemini', parent.model) ? parent.model : ''),
     );
     // The agent's effort belongs to its own engine and model only.
     const agentEffort = agent?.effort && provider === agent.provider && model === agent.model ? agent.effort : null;
@@ -479,15 +492,12 @@ export function createThreadsService(dependencies: ThreadsDependencies = {}) {
       if (guard.blocked) {
         refuse(
           'CLAUDE_LIMIT',
-          `Тред на Claude не открыт: 5-часовой лимит подписки почти исчерпан. ${guard.notice ?? ''} Открой тред на grok или local.`.trim(),
+          `Тред на Claude не открыт: 5-часовой лимит подписки почти исчерпан. ${guard.notice ?? ''} Открой тред на gemini, grok или local.`.trim(),
           429,
         );
       }
     }
 
-    const parent = sessionsDb.getSessionById(owner.sessionId);
-    const projectPath = parent?.project_path ?? '';
-    if (!projectPath) refuse('PROJECT_REQUIRED', 'У чата нет проекта — тред открыть негде', 400);
     const user = { id: owner.userId };
     try {
       assertCanLinkNewChild({ parentSessionId: owner.sessionId, relation: 'thread', projectPath, user });

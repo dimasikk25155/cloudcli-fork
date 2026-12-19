@@ -57,9 +57,16 @@ function parseTaskNotification(content: string): ParsedTaskNotification | null {
 
 /**
  * Tools that start a subagent. Claude Code renamed `Task` to `Agent`; Grok
- * calls it `spawn_subagent`. All render as the subagent card.
+ * calls it `spawn_subagent`; Gemini (Antigravity CLI) calls it `invoke_subagent`.
+ * All render as the subagent card / crab.
  */
-export const SUBAGENT_TOOL_NAMES: ReadonlySet<string> = new Set(['Task', 'Agent', 'spawn_subagent', 'spawn_agent']);
+export const SUBAGENT_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'Task',
+  'Agent',
+  'spawn_subagent',
+  'spawn_agent',
+  'invoke_subagent',
+]);
 
 /** Grok's helper runs in the background unless the call says `background:false`. */
 const GROK_SUBAGENT_TOOL = 'spawn_subagent';
@@ -115,8 +122,12 @@ function buildSubagentState(
         durationMs: count(outcome.totalDurationMs),
         totalTokens: count(outcome.totalTokens),
       };
-  // A Grok helper runs on the session's Grok model; the call does not name it.
-  const model = [outcome.resolvedModel, outcome.model, input.model, isGrok ? 'grok' : undefined]
+  // A Grok or Gemini helper runs on its engine's model if the call omits one or passes "inherit".
+  const rawInputModel = [input.model, input.Model].find(
+    (value): value is string => typeof value === 'string' && Boolean(value.trim()) && value.trim().toLowerCase() !== 'inherit',
+  );
+  const isGemini = msg.provider === 'gemini' || msg.toolName === 'invoke_subagent';
+  const model = [outcome.resolvedModel, outcome.model, rawInputModel, isGrok ? 'grok' : undefined, isGemini ? 'gemini' : undefined]
     .find((value) => typeof value === 'string' && value);
 
   return {

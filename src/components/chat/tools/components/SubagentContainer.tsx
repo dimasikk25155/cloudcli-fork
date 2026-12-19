@@ -40,22 +40,33 @@ const getCompactToolDisplay = (toolName: string, toolInput: unknown): string => 
     case 'Agent':
     case 'spawn_subagent':
     case 'spawn_agent':
-      return input.description || input.subagent_type || '';
+    case 'invoke_subagent':
+      return input.description || input.Role || input.subagent_type || input.TypeName || '';
     case 'read_file':
-      return input.target_file?.split('/').pop() || '';
+    case 'view_file':
+      return (input.target_file || input.Path || '').split('/').pop() || input.Path || '';
     case 'search_replace':
     case 'write':
-      return input.file_path?.split('/').pop() || '';
+    case 'edit_file':
+    case 'write_file':
+    case 'write_to_file':
+      return (input.file_path || input.Path || '').split('/').pop() || input.Path || '';
     case 'grep':
-      return input.pattern || '';
-    case 'run_terminal_command': {
-      const command = input.command || '';
+    case 'grep_search':
+      return input.pattern || input.Query || '';
+    case 'run_terminal_command':
+    case 'run_command': {
+      const command = input.command || input.CommandLine || '';
       return command.length > 40 ? `${command.slice(0, 40)}...` : command;
     }
+    case 'call_mcp_tool':
+      return input.ToolName ? `${input.ServerName || 'mcp'}:${input.ToolName}` : '';
     case 'web_fetch':
-      return input.url || '';
+    case 'read_url_content':
+      return input.url || input.Url || '';
     case 'WebFetch':
     case 'WebSearch':
+    case 'search_web':
       return input.url || input.query || '';
     default:
       return '';
@@ -104,7 +115,8 @@ const CrabRow: React.FC<SubagentContainerProps> = ({
   );
   if (!crab) return null;
 
-  const prompt = parsedInput?.prompt || '';
+  const prompt = parsedInput?.prompt || parsedInput?.Prompt || '';
+  const subagentType = parsedInput?.subagent_type || parsedInput?.TypeName || '';
   const { childTools } = subagentState;
   const answer = subagentState.isComplete && !subagentState.isAsync && toolResult ? resultText(toolResult.content) : '';
 
@@ -137,7 +149,7 @@ const CrabRow: React.FC<SubagentContainerProps> = ({
 
       <CollapsibleContent>
         <div className="ml-[44px] mt-1 space-y-2 border-l border-border pl-3 text-xs text-muted-foreground">
-          <div>Модель: {CRAB_TINT_LABEL[crab.tint]}{parsedInput?.subagent_type ? ` · ${parsedInput.subagent_type}` : ''}</div>
+          <div>Модель: {CRAB_TINT_LABEL[crab.tint]}{subagentType ? ` · ${subagentType}` : ''}</div>
           {prompt && (
             <div>
               <div className="mb-0.5 text-muted-foreground/70">Задание:</div>

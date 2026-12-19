@@ -247,6 +247,78 @@ test('grok tool names read as Russian activities', () => {
   assert.equal(activityFor('image_gen').verb, 'рисует');
 });
 
+test('gemini invoke_subagent: Russian Role, Gemini tint, async lifecycle and tool activities', () => {
+  assert.equal(tintForModel('gemini-4-neon'), 'gemini');
+  assert.equal(tintForModel('gemini-3.5-flash-lite'), 'gemini');
+  assert.equal(tintForModel('flash_lite'), 'gemini');
+  assert.equal(activityFor('view_file').verb, 'читает');
+  assert.equal(activityFor('grep_search').verb, 'ищет');
+  assert.equal(activityFor('run_command').verb, 'запускает');
+  assert.equal(activityFor('edit_file').verb, 'пишет');
+  assert.equal(activityFor('search_web').verb, 'в интернете');
+  assert.equal(activityFor('call_mcp_tool').verb, 'в сервисе');
+  assert.equal(activityFor('invoke_subagent').verb, 'зовёт помощника');
+  assert.equal(crabBaseTitle({ Role: 'Тестовый разведчик', TypeName: 'research' }), 'Тестовый разведчик');
+  assert.equal(crabBaseTitle({ Role: 'Codebase Researcher', TypeName: 'research' }), 'Разведчик');
+  assert.equal(crabBaseTitle({ Role: 'Worker', TypeName: 'self' }), 'Помощник');
+
+  const gem = { sessionId: 's', provider: 'gemini' as const };
+  const launch: NormalizedMessage[] = [
+    { ...gem, id: 'h', kind: 'text', role: 'user', content: 'Проверь крабиков', timestamp: at(-2) },
+    {
+      ...gem,
+      id: 'g_call',
+      kind: 'tool_use',
+      toolName: 'invoke_subagent',
+      toolId: 'agy_tool_1',
+      toolInput: { Role: 'Тестовый разведчик', TypeName: 'research', Model: 'inherit', Prompt: 'Check files' },
+      timestamp: at(0),
+    },
+    {
+      ...gem,
+      id: 'g_res',
+      kind: 'tool_result',
+      toolId: 'agy_tool_1',
+      content: 'Created the following subagent',
+      toolUseResult: { isAsync: true, status: 'async_launched', resolvedModel: 'gemini-4-neon' },
+      timestamp: at(2),
+    } as NormalizedMessage,
+  ];
+  const [running] = buildCrabSquad(normalizedToChatMessages(launch), { isRunActive: true }, T0 + 12_000);
+  assert.equal(running.title, 'Тестовый разведчик');
+  assert.equal(running.tint, 'gemini');
+  assert.equal(running.state, 'running');
+  assert.equal(running.durationMs, 12_000);
+
+  const doneChat = normalizedToChatMessages([
+    ...launch,
+    {
+      ...gem,
+      id: 'g_child',
+      kind: 'tool_use',
+      toolName: 'read_file',
+      toolId: 'child_1',
+      toolInput: { Path: '/tmp/a.ts' },
+      parentToolUseId: 'agy_tool_1',
+      timestamp: at(5),
+    },
+    {
+      ...gem,
+      id: 'g_done',
+      kind: 'task_notification',
+      toolId: 'agy_tool_1',
+      status: 'completed',
+      summary: 'PONG',
+      usage: { toolUses: 1, durationMs: 6_000 },
+      timestamp: at(6),
+    },
+  ]);
+  const [done] = buildCrabSquad(doneChat, { isRunActive: false }, T0 + 20_000);
+  assert.equal(done.state, 'done');
+  assert.equal(done.toolsUsed, 1);
+  assert.equal(done.durationMs, 6_000);
+});
+
 test('«Помощники» folded by default, remembered per device', () => {
   const data = new Map<string, string>();
   const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };

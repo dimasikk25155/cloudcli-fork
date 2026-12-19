@@ -1,6 +1,7 @@
 import fsSync from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { sessionsDb } from '@/modules/database/index.js';
 import type { IProviderSessions } from '@/shared/interfaces.js';
@@ -27,6 +28,14 @@ import { stripAgentOnlyBlocks } from '../../../../../shared/agent-only-blocks.js
 const PROVIDER = 'gemini' as const;
 const MAX_LIVE_SESSIONS = 200;
 
+type PendingGeminiSubagent = {
+  toolId: string;
+  conversationId: string;
+  logUri: string | null;
+  startedAtMs: number;
+  model: string | null;
+};
+
 type LiveSessionState = {
   model: string | null;
   streamingTextOpen: boolean;
@@ -36,6 +45,7 @@ type LiveSessionState = {
   emittedStepBudget: boolean;
   thinkingByStep: Map<number, string>;
   emittedToolSteps: Set<number>;
+  pendingSubagents: Map<string, PendingGeminiSubagent>;
 };
 
 const safeSessionId = (value: string | null | undefined): string | null => {
@@ -118,6 +128,259 @@ const stripGenericStepHeader = (content: string): string => {
     .replace(/^Created At:[^\n]*\n(?:Completed At:[^\n]*\n)?/i, '')
     .trim();
   return withoutTimestamps;
+};
+
+const GEMINI_SUBAGENT_TOOL_NAME = 'invoke_subagent';
+
+type GeminiSubagentChildTool = {
+  toolId: string;
+  toolName: string;
+  toolInput: unknown;
+  toolResult: { content: string; isError: boolean } | null;
+  timestamp: string;
+};
+
+type GeminiSubagentTranscriptDetails = {
+  model: string | null;
+  tools: GeminiSubagentChildTool[];
+  startedAtMs: number | null;
+  finishedAtMs: number | null;
+};
+
+const normalizeSubagentModel = (value: unknown): string | null => {
+  const raw = readOptionalString(value);
+  if (!raw || raw.toLowerCase() === 'inherit') return null;
+  return raw;
+};
+
+const readPrimarySubagentEntry = (subagentInfo: AnyRecord | null): AnyRecord | null => {
+  if (!subagentInfo) return null;
+  if (Array.isArray(subagentInfo.subagents)) {
+    const first = readObjectRecord(subagentInfo.subagents[0]);
+    if (first) return first;
+  }
+  return subagentInfo;
+};
+
+const normalizeSubagentToolInput = (
+  rawParams: AnyRecord | null,
+  subagentInfo: AnyRecord | null,
+  fallbackModel: string | null,
+): AnyRecord => {
+  const entry = readPrimarySubagentEntry(subagentInfo);
+  const description = readOptionalString(rawParams?.description)
+    ?? readOptionalString(rawParams?.Role)
+    ?? readOptionalString(rawParams?.role)
+    ?? readOptionalString(entry?.role);
+  const subagentType = readOptionalString(rawParams?.subagent_type)
+    ?? readOptionalString(rawParams?.TypeName)
+    ?? readOptionalString(rawParams?.type_name)
+    ?? readOptionalString(entry?.type_name);
+  const prompt = readOptionalString(rawParams?.prompt)
+    ?? readOptionalString(rawParams?.Prompt)
+    ?? readOptionalString(entry?.initial_prompt);
+  const model = normalizeSubagentModel(rawParams?.model)
+    ?? normalizeSubagentModel(rawParams?.Model)
+    ?? normalizeSubagentModel(entry?.model)
+    ?? fallbackModel;
+  const conversationId = readOptionalString(entry?.conversation_id)
+    ?? readOptionalString(rawParams?.conversationId);
+  const logUri = readOptionalString(entry?.log_uri)
+    ?? readOptionalString(rawParams?.logUri);
+
+  return {
+    ...(rawParams ?? {}),
+    ...(description ? { description } : {}),
+    ...(subagentType ? { subagent_type: subagentType } : {}),
+    ...(prompt ? { prompt } : {}),
+    ...(model ? { model } : {}),
+    ...(conversationId ? { conversationId } : {}),
+    ...(logUri ? { logUri } : {}),
+  };
+};
+
+const parseSubagentLaunchFromGeneric = (
+  content: string,
+): { conversationId: string | null; logUri: string | null } => {
+  const start = content.indexOf('{');
+  const end = content.lastIndexOf('}');
+  if (start !== -1 && end > start) {
+    try {
+      const parsed = readObjectRecord(JSON.parse(content.slice(start, end + 1)));
+      if (parsed) {
+        return {
+          conversationId: readOptionalString(parsed.conversationId) ?? readOptionalString(parsed.conversation_id) ?? null,
+          logUri: readOptionalString(parsed.logAbsoluteUri) ?? readOptionalString(parsed.logUri) ?? readOptionalString(parsed.log_uri) ?? null,
+        };
+      }
+    } catch {
+      // Fall through to regex extraction.
+    }
+  }
+  const convMatch = /"conversationId"\s*:\s*"([^"]+)"/.exec(content);
+  const logMatch = /"logAbsoluteUri"\s*:\s*"([^"]+)"/.exec(content);
+  return {
+    conversationId: convMatch?.[1] ?? null,
+    logUri: logMatch?.[1] ?? null,
+  };
+};
+
+const parseSubagentMessage = (
+  content: string,
+): { sender: string; timestamp: string | null; body: string } | null => {
+  const match = /\[Message\]\s+timestamp=([^\s]+)\s+sender=([^\s]+)\s+priority=[^\s]+\s+content=([\s\S]*)$/.exec(content);
+  if (!match) return null;
+  const body = match[3].replace(/\s*<\/SYSTEM_MESSAGE>\s*$/i, '').trim();
+  return {
+    timestamp: match[1] || null,
+    sender: match[2],
+    body,
+  };
+};
+
+const resolveSubagentLogPath = (subagentId: string | null, logUri: string | null): string | null => {
+  if (logUri) {
+    try {
+      const filePath = logUri.startsWith('file://') ? fileURLToPath(logUri) : logUri;
+      const dir = path.dirname(filePath);
+      const fullCandidate = path.join(dir, 'transcript_full.jsonl');
+      if (fsSync.existsSync(fullCandidate)) return fullCandidate;
+      if (fsSync.existsSync(filePath)) return filePath;
+    } catch {
+      // Fall through to brain id lookup.
+    }
+  }
+  if (subagentId) {
+    return resolveGeminiTranscriptPath(subagentId);
+  }
+  return null;
+};
+
+const readSubagentTranscriptDetails = (
+  subagentId: string | null,
+  logUri: string | null,
+): GeminiSubagentTranscriptDetails => {
+  const empty: GeminiSubagentTranscriptDetails = {
+    model: null,
+    tools: [],
+    startedAtMs: null,
+    finishedAtMs: null,
+  };
+  const filePath = resolveSubagentLogPath(subagentId, logUri);
+  if (!filePath) return empty;
+
+  let rawContent: string;
+  try {
+    rawContent = fsSync.readFileSync(filePath, 'utf8');
+  } catch {
+    return empty;
+  }
+
+  let model: string | null = null;
+  let startedAtMs: number | null = null;
+  let finishedAtMs: number | null = null;
+  const tools: GeminiSubagentChildTool[] = [];
+  const pending: GeminiSubagentChildTool[] = [];
+
+  for (const line of rawContent.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let row: AnyRecord | null;
+    try {
+      row = readObjectRecord(JSON.parse(trimmed));
+    } catch {
+      continue;
+    }
+    if (!row) continue;
+
+    const createdAt = readOptionalString(row.created_at);
+    const createdMs = createdAt ? Date.parse(createdAt) : Number.NaN;
+    if (Number.isFinite(createdMs)) {
+      if (startedAtMs === null) startedAtMs = createdMs;
+      finishedAtMs = createdMs;
+    }
+
+    const source = readOptionalString(row.source);
+    const type = readOptionalString(row.type);
+    const stepIndex = typeof row.step_index === 'number' ? row.step_index : tools.length;
+
+    if (source === 'MODEL' && type === 'PLANNER_RESPONSE') {
+      pending.length = 0;
+      const rowModel = readOptionalString(row.model);
+      if (rowModel) model = rowModel;
+      if (Array.isArray(row.tool_calls)) {
+        row.tool_calls.forEach((rawCall, idx) => {
+          const call = readObjectRecord(rawCall);
+          if (!call) return;
+          const toolName = readOptionalString(call.name) ?? 'Tool';
+          const entry: GeminiSubagentChildTool = {
+            toolId: `agy_sub_${subagentId ?? 'child'}_${stepIndex}_${idx}`,
+            toolName,
+            toolInput: call.args ?? call.parameters ?? {},
+            toolResult: null,
+            timestamp: createdAt ?? new Date().toISOString(),
+          };
+          tools.push(entry);
+          pending.push(entry);
+        });
+      }
+      continue;
+    }
+
+    if (source === 'MODEL' && type === 'GENERIC') {
+      const target = pending.shift();
+      if (target) {
+        const isError = row.status === 'ERROR' || Boolean(row.error);
+        const rawResult = typeof row.content === 'string'
+          ? stripGenericStepHeader(row.content)
+          : formatToolOutput(row.error ?? '');
+        target.toolResult = {
+          content: rawResult || (typeof row.error === 'string' ? row.error : ''),
+          isError,
+        };
+      }
+    }
+  }
+
+  return { model, tools, startedAtMs, finishedAtMs };
+};
+
+const findParentSubagentReplies = (
+  parentConvId: string | null,
+  subagentIds: ReadonlySet<string>,
+): Map<string, { timestamp: string | null; body: string }> => {
+  const replies = new Map<string, { timestamp: string | null; body: string }>();
+  if (!parentConvId || subagentIds.size === 0) return replies;
+  const transcriptPath = resolveGeminiTranscriptPath(parentConvId);
+  if (!transcriptPath) return replies;
+
+  let rawContent: string;
+  try {
+    rawContent = fsSync.readFileSync(transcriptPath, 'utf8');
+  } catch {
+    return replies;
+  }
+
+  for (const line of rawContent.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let row: AnyRecord | null;
+    try {
+      row = readObjectRecord(JSON.parse(trimmed));
+    } catch {
+      continue;
+    }
+    if (!row || row.type !== 'SYSTEM_MESSAGE' || row.source !== 'SYSTEM') continue;
+    if (typeof row.content !== 'string') continue;
+    const parsed = parseSubagentMessage(row.content);
+    if (!parsed || !subagentIds.has(parsed.sender)) continue;
+    replies.set(parsed.sender, {
+      timestamp: parsed.timestamp ?? readOptionalString(row.created_at) ?? null,
+      body: parsed.body,
+    });
+  }
+
+  return replies;
 };
 
 /**
@@ -232,10 +495,77 @@ export class GeminiSessionsProvider implements IProviderSessions {
         emittedStepBudget: false,
         thinkingByStep: new Map(),
         emittedToolSteps: new Set(),
+        pendingSubagents: new Map(),
       };
       this.liveStates.set(sessionKey, state);
     }
     return state;
+  }
+
+  private collectCompletedPendingSubagents(
+    convId: string | null,
+    state: LiveSessionState,
+    out: NormalizedMessage[],
+  ): void {
+    if (state.pendingSubagents.size === 0) return;
+    const replies = findParentSubagentReplies(convId, new Set(state.pendingSubagents.keys()));
+    if (replies.size === 0) return;
+
+    for (const [subagentId, reply] of replies.entries()) {
+      const pending = state.pendingSubagents.get(subagentId);
+      if (!pending) continue;
+      state.pendingSubagents.delete(subagentId);
+
+      const details = readSubagentTranscriptDetails(subagentId, pending.logUri);
+      for (const child of details.tools) {
+        out.push(createNormalizedMessage({
+          id: `${child.toolId}_call`,
+          sessionId: convId,
+          provider: PROVIDER,
+          kind: 'tool_use',
+          toolName: child.toolName,
+          toolInput: child.toolInput,
+          toolId: child.toolId,
+          parentToolUseId: pending.toolId,
+          timestamp: child.timestamp,
+        }));
+        if (child.toolResult) {
+          out.push(createNormalizedMessage({
+            id: `${child.toolId}_result`,
+            sessionId: convId,
+            provider: PROVIDER,
+            kind: 'tool_result',
+            toolId: child.toolId,
+            parentToolUseId: pending.toolId,
+            content: child.toolResult.content,
+            isError: child.toolResult.isError,
+            timestamp: child.timestamp,
+          }));
+        }
+      }
+
+      const replyMs = reply.timestamp ? Date.parse(reply.timestamp) : Date.now();
+      const durationMs = Number.isFinite(replyMs) && replyMs >= pending.startedAtMs
+        ? replyMs - pending.startedAtMs
+        : (details.startedAtMs !== null && details.finishedAtMs !== null && details.finishedAtMs >= details.startedAtMs
+          ? details.finishedAtMs - details.startedAtMs
+          : undefined);
+
+      out.push(createNormalizedMessage({
+        id: `${pending.toolId}_notification`,
+        sessionId: convId,
+        provider: PROVIDER,
+        kind: 'task_notification',
+        toolId: pending.toolId,
+        status: 'completed',
+        summary: reply.body || 'Subagent finished',
+        timestamp: reply.timestamp ?? new Date().toISOString(),
+        usage: {
+          toolUses: details.tools.length > 0 ? details.tools.length : undefined,
+          durationMs,
+        },
+      }));
+    }
   }
 
   private flushThinkingStep(
@@ -304,6 +634,7 @@ export class GeminiSessionsProvider implements IProviderSessions {
       state.emittedStepBudget = false;
       state.thinkingByStep.clear();
       state.emittedToolSteps.clear();
+      state.pendingSubagents.clear();
       if (convId) {
         return [createNormalizedMessage({
           kind: 'session_created',
@@ -389,6 +720,11 @@ export class GeminiSessionsProvider implements IProviderSessions {
         return out;
       }
 
+      if (stepType === 'system_message' && stepState === 'DONE') {
+        this.collectCompletedPendingSubagents(convId, state, out);
+        return out;
+      }
+
       if (stepType === 'tool' || stepType === 'subagent') {
         this.flushAllThinking(state, out, convId, convKey);
         this.flushTextStream(state, out, convId);
@@ -397,10 +733,25 @@ export class GeminiSessionsProvider implements IProviderSessions {
         const subagentInfo = readObjectRecord(step.subagent_info);
         const toolName = readOptionalString(step.tool_name)
           ?? readOptionalString(toolInfo?.name)
-          ?? (stepType === 'subagent' ? 'Agent' : 'Tool');
-        const toolInput = toolInfo?.parameters
-          ?? (subagentInfo ? { conversationId: subagentInfo.conversation_id, logUri: subagentInfo.log_uri } : {});
+          ?? (stepType === 'subagent' ? GEMINI_SUBAGENT_TOOL_NAME : 'Tool');
+        const isSubagent = stepType === 'subagent' || toolName === GEMINI_SUBAGENT_TOOL_NAME;
+        const rawParams = readObjectRecord(toolInfo?.parameters);
+        const toolInput = isSubagent
+          ? normalizeSubagentToolInput(rawParams, subagentInfo, state.model)
+          : (toolInfo?.parameters ?? {});
         const toolId = `agy_tool_${convKey}_${stepIndex >= 0 ? stepIndex : generateMessageId(PROVIDER)}`;
+        const subagentConvId = isSubagent ? (readOptionalString(toolInput.conversationId) ?? null) : null;
+        const subagentLogUri = isSubagent ? (readOptionalString(toolInput.logUri) ?? null) : null;
+
+        if (isSubagent && subagentConvId && !state.pendingSubagents.has(subagentConvId)) {
+          state.pendingSubagents.set(subagentConvId, {
+            toolId,
+            conversationId: subagentConvId,
+            logUri: subagentLogUri,
+            startedAtMs: Date.now(),
+            model: readOptionalString(toolInput.model) ?? state.model,
+          });
+        }
 
         if (stepState === 'ACTIVE') {
           if (stepIndex >= 0) {
@@ -432,10 +783,16 @@ export class GeminiSessionsProvider implements IProviderSessions {
           }
 
           const isError = stepState === 'ERROR';
+          if (isSubagent && isError && subagentConvId) {
+            state.pendingSubagents.delete(subagentConvId);
+          }
           const resultContent = isError
             ? (readToolErrorText(toolInfo?.error) || formatToolOutput(toolInfo?.output ?? toolInfo?.result) || 'Tool failed')
             : formatToolOutput(toolInfo?.output ?? toolInfo?.result ?? subagentInfo ?? '');
 
+          const subagentModel = isSubagent
+            ? (readOptionalString(toolInput.model) ?? state.model ?? PROVIDER)
+            : undefined;
           out.push(createNormalizedMessage({
             id: `${toolId}_result`,
             sessionId: convId,
@@ -444,6 +801,16 @@ export class GeminiSessionsProvider implements IProviderSessions {
             toolId,
             content: resultContent,
             isError,
+            ...(isSubagent && !isError
+              ? {
+                  toolUseResult: {
+                    isAsync: true,
+                    status: 'async_launched',
+                    resolvedModel: subagentModel,
+                    ...(subagentConvId ? { conversationId: subagentConvId } : {}),
+                  },
+                }
+              : {}),
           }));
         }
         return out;
@@ -460,6 +827,7 @@ export class GeminiSessionsProvider implements IProviderSessions {
       const out: NormalizedMessage[] = [];
 
       this.flushAllThinking(state, out, convId, convKey);
+      this.collectCompletedPendingSubagents(convId, state, out);
 
       const usage = readObjectRecord(result?.usage);
       // Prefer the last per-step occupancy emitted by `step_update`; `result.usage`
@@ -562,6 +930,12 @@ export class GeminiSessionsProvider implements IProviderSessions {
 
     const normalized: NormalizedMessage[] = [];
     const pendingTools: NormalizedMessage[] = [];
+    const launchedSubagents = new Map<string, {
+      toolId: string;
+      startedAtMs: number;
+      toolUses: number;
+    }>();
+    let lastParentModel: string | null = null;
     const providerId = options.providerSessionId || sessionId;
 
     for (const line of rawContent.split(/\r?\n/)) {
@@ -599,8 +973,38 @@ export class GeminiSessionsProvider implements IProviderSessions {
         continue;
       }
 
+      if (source === 'SYSTEM' && type === 'SYSTEM_MESSAGE' && typeof row.content === 'string') {
+        const parsed = parseSubagentMessage(row.content);
+        const launched = parsed ? launchedSubagents.get(parsed.sender) : undefined;
+        if (parsed && launched) {
+          launchedSubagents.delete(parsed.sender);
+          const replyTs = parsed.timestamp ?? timestamp;
+          const replyMs = Date.parse(replyTs);
+          const durationMs = Number.isFinite(replyMs) && replyMs >= launched.startedAtMs
+            ? replyMs - launched.startedAtMs
+            : undefined;
+          normalized.push(createNormalizedMessage({
+            id: `agy_hist_${sessionId}_${stepIndex}_subagent_done`,
+            sessionId,
+            timestamp: replyTs,
+            provider: PROVIDER,
+            kind: 'task_notification',
+            toolId: launched.toolId,
+            status: 'completed',
+            summary: parsed.body || 'Subagent finished',
+            usage: {
+              toolUses: launched.toolUses > 0 ? launched.toolUses : undefined,
+              durationMs,
+            },
+          }));
+        }
+        continue;
+      }
+
       if (source === 'MODEL' && type === 'PLANNER_RESPONSE') {
         pendingTools.length = 0;
+        const rowModel = readOptionalString(row.model);
+        if (rowModel) lastParentModel = rowModel;
 
         if (typeof row.thinking === 'string' && row.thinking.trim()) {
           normalized.push(createNormalizedMessage({
@@ -630,14 +1034,19 @@ export class GeminiSessionsProvider implements IProviderSessions {
             const call = readObjectRecord(rawCall);
             if (!call) return;
             const toolId = `agy_tool_${providerId}_${stepIndex}_${idx}`;
+            const toolName = readOptionalString(call.name) ?? 'Tool';
+            const rawInput = readObjectRecord(call.args ?? call.parameters);
+            const toolInput = toolName === GEMINI_SUBAGENT_TOOL_NAME
+              ? normalizeSubagentToolInput(rawInput, null, lastParentModel)
+              : (call.args ?? call.parameters ?? {});
             const toolMsg = createNormalizedMessage({
               id: `agy_hist_${sessionId}_${stepIndex}_tool_${idx}`,
               sessionId,
               timestamp,
               provider: PROVIDER,
               kind: 'tool_use',
-              toolName: readOptionalString(call.name) ?? 'Tool',
-              toolInput: call.args ?? call.parameters ?? {},
+              toolName,
+              toolInput,
               toolId,
             });
             normalized.push(toolMsg);
@@ -665,10 +1074,42 @@ export class GeminiSessionsProvider implements IProviderSessions {
           const rawResult = typeof row.content === 'string'
             ? stripGenericStepHeader(row.content)
             : formatToolOutput(row.error ?? '');
-          targetTool.toolResult = {
-            content: rawResult || (typeof row.error === 'string' ? row.error : ''),
-            isError,
-          };
+          const resultContent = rawResult || (typeof row.error === 'string' ? row.error : '');
+          if (targetTool.toolName === GEMINI_SUBAGENT_TOOL_NAME && !isError) {
+            const { conversationId, logUri } = parseSubagentLaunchFromGeneric(resultContent);
+            const details = readSubagentTranscriptDetails(conversationId, logUri);
+            const existingInput = readObjectRecord(targetTool.toolInput);
+            const resolvedModel = details.model
+              ?? normalizeSubagentModel(existingInput?.model)
+              ?? lastParentModel
+              ?? PROVIDER;
+            if (details.tools.length > 0) {
+              targetTool.subagentTools = details.tools;
+            }
+            targetTool.toolResult = {
+              content: resultContent,
+              isError: false,
+              toolUseResult: {
+                isAsync: true,
+                status: 'async_launched',
+                resolvedModel,
+                ...(conversationId ? { conversationId } : {}),
+              },
+            };
+            if (conversationId && targetTool.toolId) {
+              const startedMs = Date.parse(targetTool.timestamp ?? timestamp);
+              launchedSubagents.set(conversationId, {
+                toolId: targetTool.toolId,
+                startedAtMs: Number.isFinite(startedMs) ? startedMs : Date.now(),
+                toolUses: details.tools.length,
+              });
+            }
+          } else {
+            targetTool.toolResult = {
+              content: resultContent,
+              isError,
+            };
+          }
         }
       }
     }

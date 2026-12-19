@@ -299,9 +299,30 @@ test('the agent may pick Claude, Codex or a local model; the model must be an al
     assert.equal(local.model, 'local-qwen35-9b');
 
     finish(world, claude.threadId, { state: 'done' });
+    const gemini = await world.service.spawnThread(world.parentToken, { prompt: 'x', provider: 'gemini' });
+    assert.equal(gemini.provider, 'gemini');
+    assert.equal(gemini.model, 'gemini-4-neon');
+    assert.equal(sessionsDb.getSessionById(gemini.threadId)?.provider, 'gemini');
+
+    finish(world, gemini.threadId, { state: 'done' });
     await refused(world.service.spawnThread(world.parentToken, { prompt: 'x', provider: 'cursor' }), 'PROVIDER_NOT_ALLOWED');
     await refused(world.service.spawnThread(world.parentToken, { prompt: 'x', provider: 'grok', model: 'grok-3' }), 'MODEL_NOT_ALLOWED');
     await refused(world.service.spawnThread(world.parentToken, { prompt: 'x', provider: 'codex', model: 'gpt-5-mini' }), 'MODEL_NOT_ALLOWED');
+    await refused(world.service.spawnThread(world.parentToken, { prompt: 'x', provider: 'gemini', model: 'unknown-model' }), 'MODEL_NOT_ALLOWED');
+  });
+});
+
+test('a Gemini parent chat opens new threads on Gemini (inheriting its model) by default', async () => {
+  await withWorld(async (world) => {
+    const gemParentId = sessionsDb.createAppSession('gem-parent', 'gemini', world.projectA);
+    sessionsDb.updateSessionModel(gemParentId, 'gemini-4-hydrogen');
+    const gemToken = world.tokens.issue({ sessionId: gemParentId, userId: world.admin, permissionMode: 'bypassPermissions' });
+
+    const inherited = await world.service.spawnThread(gemToken, { prompt: 'Отдельная задача по TikTok' });
+    assert.equal(inherited.provider, 'gemini');
+    assert.equal(inherited.model, 'gemini-4-hydrogen');
+    assert.equal(sessionsDb.getSessionById(inherited.threadId)?.provider, 'gemini');
+    assert.equal(world.starts.at(-1)?.options.model, 'gemini-4-hydrogen');
   });
 });
 
