@@ -5,12 +5,15 @@ import { UI_PREFERENCES_SYNC_EVENT } from '../../hooks/uiPreferencesStore';
 
 import { moveIdInList } from './homeBoardModel';
 import {
+  clampCardRect,
   clampPulseWidth,
   normalizeHomeBoardConfig,
   readStoredHomeBoardConfig,
   subscribeHomeBoardConfig,
   writeStoredHomeBoardConfig,
   type BoardDensity,
+  type BoardLayoutMode,
+  type CardRect,
   type HomeBoardConfig,
   type PulsePersistedMode,
 } from './homeBoardStore';
@@ -74,6 +77,56 @@ export function useHomeBoardConfig(enabled: boolean) {
 
   const setShowPreview = useCallback((showPreview: boolean) => {
     persist((c) => ({ ...c, showPreview }));
+  }, [persist]);
+
+  const setLayoutMode = useCallback((layoutMode: BoardLayoutMode) => {
+    persist((c) => ({ ...c, layoutMode }));
+  }, [persist]);
+
+  const bringCardToFront = useCallback((projectId: string) => {
+    persist((c) => {
+      if (c.cardZOrder[c.cardZOrder.length - 1] === projectId) return c;
+      const cardZOrder = [...c.cardZOrder.filter((id) => id !== projectId), projectId];
+      return { ...c, cardZOrder };
+    });
+  }, [persist]);
+
+  const setCardRect = useCallback((projectId: string, rect: CardRect) => {
+    persist((c) => {
+      const clamped = clampCardRect(rect, rect);
+      const cardZOrder = [...c.cardZOrder.filter((id) => id !== projectId), projectId];
+      return {
+        ...c,
+        cardRects: {
+          ...c.cardRects,
+          [projectId]: clamped,
+        },
+        cardZOrder,
+      };
+    });
+  }, [persist]);
+
+  const resetCardRect = useCallback((projectId: string) => {
+    persist((c) => {
+      if (!(projectId in c.cardRects)) return c;
+      const nextRects = { ...c.cardRects };
+      delete nextRects[projectId];
+      return {
+        ...c,
+        cardRects: nextRects,
+        cardZOrder: c.cardZOrder.filter((id) => id !== projectId),
+      };
+    });
+  }, [persist]);
+
+  const resetAllCardRects = useCallback(() => {
+    persist((c) => ({
+      ...c,
+      cardRects: {},
+      cardZOrder: [],
+      projectOrder: [],
+      sessionOrderByProject: {},
+    }));
   }, [persist]);
 
   const togglePinProject = useCallback((projectId: string) => {
@@ -141,6 +194,11 @@ export function useHomeBoardConfig(enabled: boolean) {
     config,
     setDensity,
     setShowPreview,
+    setLayoutMode,
+    bringCardToFront,
+    setCardRect,
+    resetCardRect,
+    resetAllCardRects,
     togglePinProject,
     togglePinSession,
     reorderProjects,

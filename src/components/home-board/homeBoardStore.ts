@@ -1,9 +1,20 @@
 export type BoardDensity = 'compact' | 'normal' | 'spacious';
+export type BoardLayoutMode = 'freeform' | 'grid';
 export type PulsePersistedMode = 'pinned' | 'closed';
+
+export type CardRect = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
 
 export type HomeBoardConfig = {
   density: BoardDensity;
   showPreview: boolean;
+  layoutMode: BoardLayoutMode;
+  cardRects: Record<string, CardRect>;
+  cardZOrder: string[];
   projectOrder: string[];
   sessionOrderByProject: Record<string, string[]>;
   pinnedProjectIds: string[];
@@ -18,9 +29,18 @@ export const PULSE_MIN_WIDTH = 280;
 export const PULSE_MAX_WIDTH = 440;
 export const PULSE_DEFAULT_WIDTH = 332;
 
+export const CARD_MIN_W = 240;
+export const CARD_MAX_W = 820;
+export const CARD_MIN_H = 110;
+export const CARD_MAX_H = 760;
+export const CARD_SNAP = 8;
+
 export const DEFAULT_HOME_BOARD_CONFIG: HomeBoardConfig = {
   density: 'normal',
   showPreview: true,
+  layoutMode: 'freeform',
+  cardRects: {},
+  cardZOrder: [],
   projectOrder: [],
   sessionOrderByProject: {},
   pinnedProjectIds: [],
@@ -33,6 +53,26 @@ export function clampPulseWidth(value: unknown): number {
   const numeric = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(numeric)) return PULSE_DEFAULT_WIDTH;
   return Math.round(Math.min(PULSE_MAX_WIDTH, Math.max(PULSE_MIN_WIDTH, numeric)));
+}
+
+export function snapToGrid(value: number, step: number = CARD_SNAP): number {
+  if (!Number.isFinite(value)) return 0;
+  const safeStep = step > 0 ? step : 1;
+  return Math.round(value / safeStep) * safeStep;
+}
+
+export function clampCardRect(rect: Partial<CardRect>, fallback: CardRect): CardRect {
+  const rawX = typeof rect.x === 'number' && Number.isFinite(rect.x) ? rect.x : fallback.x;
+  const rawY = typeof rect.y === 'number' && Number.isFinite(rect.y) ? rect.y : fallback.y;
+  const rawW = typeof rect.w === 'number' && Number.isFinite(rect.w) ? rect.w : fallback.w;
+  const rawH = typeof rect.h === 'number' && Number.isFinite(rect.h) ? rect.h : fallback.h;
+
+  return {
+    x: Math.max(0, snapToGrid(rawX)),
+    y: Math.max(0, snapToGrid(rawY)),
+    w: Math.min(CARD_MAX_W, Math.max(CARD_MIN_W, snapToGrid(rawW))),
+    h: Math.min(CARD_MAX_H, Math.max(CARD_MIN_H, snapToGrid(rawH))),
+  };
 }
 
 function normalizeStringList(value: unknown): string[] {
@@ -61,6 +101,26 @@ function normalizeOrderMap(value: unknown): Record<string, string[]> {
   return out;
 }
 
+function normalizeCardRects(value: unknown): Record<string, CardRect> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out: Record<string, CardRect> = {};
+  const fallback: CardRect = { x: 0, y: 0, w: 328, h: 220 };
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (!key.trim() || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const raw = entry as Record<string, unknown>;
+    if (
+      typeof raw.x !== 'number' ||
+      typeof raw.y !== 'number' ||
+      typeof raw.w !== 'number' ||
+      typeof raw.h !== 'number'
+    ) {
+      continue;
+    }
+    out[key] = clampCardRect({ x: raw.x, y: raw.y, w: raw.w, h: raw.h }, fallback);
+  }
+  return out;
+}
+
 export function normalizeHomeBoardConfig(raw: unknown): HomeBoardConfig | null {
   let parsed: unknown = raw;
   if (typeof raw === 'string') {
@@ -79,6 +139,10 @@ export function normalizeHomeBoardConfig(raw: unknown): HomeBoardConfig | null {
     obj.density === 'compact' || obj.density === 'normal' || obj.density === 'spacious'
       ? obj.density
       : DEFAULT_HOME_BOARD_CONFIG.density;
+  const layoutMode: BoardLayoutMode =
+    obj.layoutMode === 'freeform' || obj.layoutMode === 'grid'
+      ? obj.layoutMode
+      : DEFAULT_HOME_BOARD_CONFIG.layoutMode;
   const pulseMode: PulsePersistedMode =
     obj.pulseMode === 'pinned' || obj.pulseMode === 'closed'
       ? obj.pulseMode
@@ -87,6 +151,9 @@ export function normalizeHomeBoardConfig(raw: unknown): HomeBoardConfig | null {
   return {
     density,
     showPreview: typeof obj.showPreview === 'boolean' ? obj.showPreview : DEFAULT_HOME_BOARD_CONFIG.showPreview,
+    layoutMode,
+    cardRects: normalizeCardRects(obj.cardRects),
+    cardZOrder: normalizeStringList(obj.cardZOrder),
     projectOrder: normalizeStringList(obj.projectOrder),
     sessionOrderByProject: normalizeOrderMap(obj.sessionOrderByProject),
     pinnedProjectIds: normalizeStringList(obj.pinnedProjectIds),
@@ -98,13 +165,13 @@ export function normalizeHomeBoardConfig(raw: unknown): HomeBoardConfig | null {
 
 export function readStoredHomeBoardConfig(): HomeBoardConfig {
   if (typeof window === 'undefined') {
-    return { ...DEFAULT_HOME_BOARD_CONFIG, sessionOrderByProject: {} };
+    return { ...DEFAULT_HOME_BOARD_CONFIG, cardRects: {}, sessionOrderByProject: {} };
   }
   try {
     const raw = window.localStorage.getItem(HOME_BOARD_STORAGE_KEY);
-    return normalizeHomeBoardConfig(raw) ?? { ...DEFAULT_HOME_BOARD_CONFIG, sessionOrderByProject: {} };
+    return normalizeHomeBoardConfig(raw) ?? { ...DEFAULT_HOME_BOARD_CONFIG, cardRects: {}, sessionOrderByProject: {} };
   } catch {
-    return { ...DEFAULT_HOME_BOARD_CONFIG, sessionOrderByProject: {} };
+    return { ...DEFAULT_HOME_BOARD_CONFIG, cardRects: {}, sessionOrderByProject: {} };
   }
 }
 

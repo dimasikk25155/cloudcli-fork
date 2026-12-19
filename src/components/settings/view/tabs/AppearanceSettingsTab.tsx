@@ -221,17 +221,17 @@ export default function AppearanceSettingsTab({
 
           <SettingsRow
             label={t('appearanceSettings.homeBoardLayout.label', {
-              defaultValue: 'Командная доска и Пульс (ПК)',
+              defaultValue: 'Командная доска и Пульс',
             })}
             description={t('appearanceSettings.homeBoardLayout.description', {
-              defaultValue: 'На «Домой» — блоки активных проектов без сайдбара, в чате — только текущий проект и закрепляемый «Пульс» справа',
+              defaultValue: 'На «Домой» — блоки активных проектов (на ПК со свободным столом, на телефоне — лентой), а «Пульс» с быстрым стартом всегда под рукой',
             })}
           >
             <SettingsToggle
               checked={preferences.homeBoardLayout}
               onChange={(checked) => setPreference('homeBoardLayout', checked)}
               ariaLabel={t('appearanceSettings.homeBoardLayout.label', {
-                defaultValue: 'Командная доска и Пульс (ПК)',
+                defaultValue: 'Командная доска и Пульс',
               })}
             />
           </SettingsRow>

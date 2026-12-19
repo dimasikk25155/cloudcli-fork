@@ -13,7 +13,7 @@ import { useProjectsState } from '../../hooks/useProjectsState';
 import { useUiPreferences } from '../../hooks/useUiPreferences';
 import { runLocalQueueMigration } from '../chat/queued/runLocalQueueMigration';
 import { useUiPreferencesSync } from '../../hooks/useUiPreferencesSync';
-import { useAttentionSync } from '../attention/useAttention';
+import { useAttentionSync, attentionStore } from '../attention/useAttention';
 import { useGoalsBoardSync } from '../goals-board/useGoalsBoard';
 import { api } from '../../utils/api';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -28,6 +28,8 @@ import { SidebarAutoHideContext, useSidebarAutoHide } from '../sidebar/hooks/use
 import { useRecentChats } from '../sidebar/hooks/useRecentChats';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 import HomeBoardView from '../home-board/HomeBoardView';
+import MobileHomeBoardView from '../home-board/MobileHomeBoardView';
+import MobilePulseSheet, { MobilePulseHeaderButton } from '../home-board/MobilePulseSheet';
 import PulsePanel, { PulseHeaderButton, type PulseEffectiveMode } from '../home-board/PulsePanel';
 import { computeBoardCounts, type BoardStatusFilter } from '../home-board/homeBoardModel';
 import { useHomeBoardConfig } from '../home-board/useHomeBoardConfig';
@@ -77,7 +79,9 @@ function AppContentInner() {
   const { t } = useTranslation('common');
   const { isMobile } = useDeviceSettings({ trackPWA: false });
   const { preferences } = useUiPreferences();
-  const isDesktopBoard = !isMobile && preferences.homeBoardLayout;
+  const boardEnabled = preferences.homeBoardLayout;
+  const isDesktopBoard = !isMobile && boardEnabled;
+  const isMobileBoard = isMobile && boardEnabled;
   // Панель проектов на компьютере прячется, пока курсор не у левого края.
   const sidebarAutoHide = useSidebarAutoHide(isMobile);
   const { ws, sendMessage, subscribe } = useWebSocket();
@@ -126,14 +130,15 @@ function AppContentInner() {
   const isHome = selectedProject === null;
   const onNavSurface = isMobile && (isHome || sidebarOpen);
 
-  // Desktop Command Board + pinnable Pulse state.
+  // Command Board + pinnable Pulse state (desktop freeform board + mobile feed/sheet).
   const [boardFilter, setBoardFilter] = useState<BoardStatusFilter>('all');
   const [boardQuery, setBoardQuery] = useState('');
   const [pulseFloatingOpen, setPulseFloatingOpen] = useState(false);
+  const [mobilePulseOpen, setMobilePulseOpen] = useState(false);
   const lastEscAtRef = useRef(0);
-  const homeBoard = useHomeBoardConfig(isDesktopBoard);
+  const homeBoard = useHomeBoardConfig(boardEnabled);
   const recentFeed = useRecentChats({
-    enabled: isDesktopBoard,
+    enabled: boardEnabled,
     projects,
     query: '',
     selectedSessionId: selectedSession?.id ?? null,
@@ -166,11 +171,13 @@ function AppContentInner() {
 
   const handleOpenBoardRow = useCallback((row: RecentChatRow) => {
     if (homeBoard.config.pulseMode !== 'pinned') setPulseFloatingOpen(false);
+    setMobilePulseOpen(false);
     navigate(`/session/${row.sessionId}`);
   }, [homeBoard.config.pulseMode, navigate]);
 
   const handlePulseFilterClick = useCallback((filter: BoardStatusFilter) => {
     setBoardFilter(filter);
+    setMobilePulseOpen(false);
     if (!isHome) goHome();
   }, [goHome, isHome]);
 
@@ -184,8 +191,34 @@ function AppContentInner() {
       }
     }
     if (homeBoard.config.pulseMode !== 'pinned') setPulseFloatingOpen(false);
+    setMobilePulseOpen(false);
     handleNewSession(project);
   }, [handleNewSession, homeBoard.config.pulseMode]);
+
+  const handleRenameBoardSession = useCallback(async (targetSessionId: string, nextTitle: string) => {
+    const response = await api.renameSession(targetSessionId, nextTitle);
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      const message = typeof payload?.error === 'string'
+        ? payload.error
+        : `Не удалось переименовать сессию (${response.status})`;
+      throw new Error(message);
+    }
+    await Promise.all([refreshProjectsSilently(), attentionStore.refresh()]);
+  }, [refreshProjectsSilently]);
+
+  const handleArchiveBoardSession = useCallback(async (row: RecentChatRow) => {
+    try {
+      const response = await api.deleteSession(row.sessionId, false);
+      if (!response.ok) {
+        console.warn('[AppContent] Failed to archive session:', response.status);
+        return;
+      }
+      await Promise.all([refreshProjectsSilently(), attentionStore.refresh()]);
+    } catch (error) {
+      console.warn('[AppContent] Failed to archive session:', error);
+    }
+  }, [refreshProjectsSilently]);
 
   useEffect(() => {
     if (!isDesktopBoard || isHome) return;
@@ -433,9 +466,15 @@ function AppContentInner() {
       waitingCount={boardCounts.waiting}
       onClick={handleTogglePulse}
     />
+  ) : isMobileBoard ? (
+    <MobilePulseHeaderButton
+      active={mobilePulseOpen}
+      waitingCount={boardCounts.waiting}
+      onClick={() => setMobilePulseOpen((open) => !open)}
+    />
   ) : undefined;
 
-  const desktopHomeBoardNode = isDesktopBoard ? (
+  const homeBoardNode = isDesktopBoard ? (
     <HomeBoardView
       projects={projects}
       rows={recentFeed.rows}
@@ -451,6 +490,11 @@ function AppContentInner() {
       onQueryChange={setBoardQuery}
       onDensityChange={homeBoard.setDensity}
       onShowPreviewChange={homeBoard.setShowPreview}
+      onLayoutModeChange={homeBoard.setLayoutMode}
+      onCardRectChange={homeBoard.setCardRect}
+      onResetCardRect={homeBoard.resetCardRect}
+      onBringCardToFront={homeBoard.bringCardToFront}
+      onResetAllLayout={homeBoard.resetAllCardRects}
       onTogglePinProject={homeBoard.togglePinProject}
       onTogglePinSession={homeBoard.togglePinSession}
       onReorderProjects={homeBoard.reorderProjects}
@@ -458,6 +502,8 @@ function AppContentInner() {
       onResetOrder={homeBoard.resetProjectOrder}
       onOpenSession={handleOpenBoardRow}
       onCloseChat={recentFeed.closeChat}
+      onRenameSession={handleRenameBoardSession}
+      onArchiveSession={handleArchiveBoardSession}
       onRestoreDismissed={recentFeed.restoreDismissed}
       onToggleExcludeProject={recentFeed.toggleExcludeProject}
       onResetFeed={recentFeed.resetFeed}
@@ -466,6 +512,31 @@ function AppContentInner() {
       onNewSession={handleNewSession}
       onToggleStarProject={handleToggleStar}
       onShowSettings={openSettingsDefault}
+    />
+  ) : isMobileBoard ? (
+    <MobileHomeBoardView
+      projects={projects}
+      rows={recentFeed.rows}
+      dismissedRows={recentFeed.dismissedRows}
+      excludedProjectIds={recentFeed.excludedProjectIds}
+      config={homeBoard.config}
+      filter={boardFilter}
+      query={navQuery}
+      undo={recentFeed.undo}
+      restoring={recentFeed.restoring}
+      onFilterChange={setBoardFilter}
+      onTogglePinProject={homeBoard.togglePinProject}
+      onTogglePinSession={homeBoard.togglePinSession}
+      onOpenSession={handleOpenBoardRow}
+      onCloseChat={recentFeed.closeChat}
+      onResetFeed={recentFeed.resetFeed}
+      onUndo={recentFeed.restoreLast}
+      onNewSession={handleNewSession}
+      onToggleExcludeProject={recentFeed.toggleExcludeProject}
+      onRenameSession={handleRenameBoardSession}
+      onArchiveSession={handleArchiveBoardSession}
+      onToggleStarProject={handleToggleStar}
+      onOpenPulse={() => setMobilePulseOpen(true)}
     />
   ) : undefined;
 
@@ -578,7 +649,7 @@ function AppContentInner() {
           onStartNewChat={handleNewSession}
           navQuery={isMobile ? navQuery : undefined}
           navSearchActive={isMobile && navSearchOpen}
-          desktopHomeBoard={desktopHomeBoardNode}
+          desktopHomeBoard={homeBoardNode}
           showComposerHomeButton={isDesktopBoard}
           pulseToggle={pulseToggleNode}
         />
@@ -603,6 +674,24 @@ function AppContentInner() {
           }}
           onTogglePin={handleTogglePinPulse}
           onWidthChange={homeBoard.setPulseWidth}
+          onFilterClick={handlePulseFilterClick}
+          onOpenSession={handleOpenBoardRow}
+          onTogglePinSession={homeBoard.togglePinSession}
+          onQuickStart={handleQuickStartFromPulse}
+          onHideSession={recentFeed.closeChat}
+          onRenameSession={handleRenameBoardSession}
+          onArchiveSession={handleArchiveBoardSession}
+        />
+      )}
+
+      {isMobileBoard && (
+        <MobilePulseSheet
+          open={mobilePulseOpen}
+          rows={recentFeed.rows}
+          projects={projects}
+          pinnedSessionIds={homeBoard.config.pinnedSessionIds}
+          activeFilter={boardFilter}
+          onClose={() => setMobilePulseOpen(false)}
           onFilterClick={handlePulseFilterClick}
           onOpenSession={handleOpenBoardRow}
           onTogglePinSession={homeBoard.togglePinSession}

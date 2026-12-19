@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Ban,
   EyeOff,
   GripVertical,
   Layers,
-  Pin,
+  LayoutGrid,
+  Move,
   Plus,
   RotateCcw,
   Search,
@@ -23,20 +24,34 @@ import HomeAllProjectsFolder from '../home/HomeAllProjectsFolder';
 import { isHomeJunkProject } from '../home/homeProjectsModel';
 import type { RecentChatRow, RecentChatsUndo } from '../sidebar/utils/recentChats';
 
+import BoardContextMenu, { type BoardContextMenuTarget } from './BoardContextMenu';
+import RenameSessionModal from './RenameSessionModal';
 import {
   computeBoardCounts,
+  computeDefaultCardRects,
   extractSessionPreview,
   formatCompactAge,
   groupRecentRowsByProject,
   type BoardStatusFilter,
   type HomeBoardProjectGroup,
 } from './homeBoardModel';
-import type { BoardDensity, HomeBoardConfig } from './homeBoardStore';
+import {
+  clampCardRect,
+  type BoardDensity,
+  type BoardLayoutMode,
+  type CardRect,
+  type HomeBoardConfig,
+} from './homeBoardStore';
 
 const DENSITY_OPTIONS: Array<{ value: BoardDensity; label: string }> = [
   { value: 'compact', label: 'Компакт' },
   { value: 'normal', label: 'Стандарт' },
   { value: 'spacious', label: 'Просторно' },
+];
+
+const LAYOUT_OPTIONS: Array<{ value: BoardLayoutMode; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { value: 'freeform', label: 'Свободный стол', icon: Move },
+  { value: 'grid', label: 'Сетка', icon: LayoutGrid },
 ];
 
 const MAX_VISIBLE_SESSIONS = 4;
@@ -55,6 +70,16 @@ const DENSITY_GRID_STYLE: Record<BoardDensity, React.CSSProperties> = {
 
 type OpenPopover = null | 'view' | 'excluded' | 'hidden';
 
+type ActiveCardDrag = {
+  projectId: string;
+  mode: 'move' | 'resize';
+  startClientX: number;
+  startClientY: number;
+  startRect: CardRect;
+  currentRect: CardRect;
+  moved: boolean;
+};
+
 export type HomeBoardViewProps = {
   projects: Project[];
   rows: RecentChatRow[];
@@ -70,6 +95,11 @@ export type HomeBoardViewProps = {
   onQueryChange: (query: string) => void;
   onDensityChange: (density: BoardDensity) => void;
   onShowPreviewChange: (show: boolean) => void;
+  onLayoutModeChange: (mode: BoardLayoutMode) => void;
+  onCardRectChange: (projectId: string, rect: CardRect) => void;
+  onResetCardRect: (projectId: string) => void;
+  onBringCardToFront: (projectId: string) => void;
+  onResetAllLayout: () => void;
   onTogglePinProject: (projectId: string) => void;
   onTogglePinSession: (sessionId: string) => void;
   onReorderProjects: (visibleIds: readonly string[], fromId: string, toId: string) => void;
@@ -77,6 +107,8 @@ export type HomeBoardViewProps = {
   onResetOrder: () => void;
   onOpenSession: (row: RecentChatRow) => void;
   onCloseChat: (row: RecentChatRow) => void;
+  onRenameSession: (sessionId: string, title: string) => Promise<void>;
+  onArchiveSession: (row: RecentChatRow) => void | Promise<void>;
   onRestoreDismissed: (sessionId: string) => void;
   onToggleExcludeProject: (projectId: string) => void;
   onResetFeed: () => void;
@@ -102,6 +134,11 @@ export default function HomeBoardView({
   onQueryChange,
   onDensityChange,
   onShowPreviewChange,
+  onLayoutModeChange,
+  onCardRectChange,
+  onResetCardRect,
+  onBringCardToFront,
+  onResetAllLayout,
   onTogglePinProject,
   onTogglePinSession,
   onReorderProjects,
@@ -109,6 +146,8 @@ export default function HomeBoardView({
   onResetOrder,
   onOpenSession,
   onCloseChat,
+  onRenameSession,
+  onArchiveSession,
   onRestoreDismissed,
   onToggleExcludeProject,
   onResetFeed,
@@ -120,13 +159,25 @@ export default function HomeBoardView({
 }: HomeBoardViewProps) {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const popoverRootRef = useRef<HTMLDivElement | null>(null);
+  const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const activeDragRef = useRef<ActiveCardDrag | null>(null);
+  const suppressClickUntilRef = useRef(0);
+
   const [popover, setPopover] = useState<OpenPopover>(null);
   const [folderOpen, setFolderOpen] = useState(false);
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
+  const [canvasWidth, setCanvasWidth] = useState(1080);
+  const [activeDrag, setActiveDrag] = useState<ActiveCardDrag | null>(null);
+  const [contextMenu, setContextMenu] = useState<BoardContextMenuTarget | null>(null);
+  const [renameTarget, setRenameTarget] = useState<{ sessionId: string; title: string } | null>(null);
+
+  // HTML5 drag state for grid mode & session reordering
   const [dragProjId, setDragProjId] = useState<string | null>(null);
   const [dragOverProjId, setDragOverProjId] = useState<string | null>(null);
   const [dragSess, setDragSess] = useState<{ projectId: string; sessionId: string } | null>(null);
   const [dragOverSessId, setDragOverSessId] = useState<string | null>(null);
+
+  const isFreeform = config.layoutMode === 'freeform';
 
   const counts = useMemo(() => computeBoardCounts(rows), [rows]);
   const groups = useMemo(
@@ -136,6 +187,37 @@ export default function HomeBoardView({
   const visibleProjectIds = useMemo(() => groups.map((g) => g.projectId), [groups]);
   const pinnedSessionSet = useMemo(() => new Set(config.pinnedSessionIds), [config.pinnedSessionIds]);
   const excludedSet = useMemo(() => new Set(excludedProjectIds), [excludedProjectIds]);
+
+  const defaultRects = useMemo(
+    () => computeDefaultCardRects(groups, canvasWidth, config.density),
+    [groups, canvasWidth, config.density],
+  );
+
+  const resolvedRects = useMemo(() => {
+    const out: Record<string, CardRect> = {};
+    for (const group of groups) {
+      if (activeDrag && activeDrag.projectId === group.projectId) {
+        out[group.projectId] = activeDrag.currentRect;
+      } else {
+        const stored = config.cardRects[group.projectId];
+        const fallback = defaultRects[group.projectId] ?? { x: 0, y: 0, w: 328, h: 220 };
+        out[group.projectId] = stored ? clampCardRect(stored, fallback) : fallback;
+      }
+    }
+    return out;
+  }, [groups, activeDrag, config.cardRects, defaultRects]);
+
+  const freeformBounds = useMemo(() => {
+    let maxRight = canvasWidth;
+    let maxBottom = 480;
+    for (const group of groups) {
+      const rect = resolvedRects[group.projectId];
+      if (!rect) continue;
+      maxRight = Math.max(maxRight, rect.x + rect.w + 24);
+      maxBottom = Math.max(maxBottom, rect.y + rect.h + 48);
+    }
+    return { minWidth: maxRight, minHeight: maxBottom };
+  }, [canvasWidth, groups, resolvedRects]);
 
   const sortableExclusionProjects = useMemo(() => {
     return projects
@@ -157,6 +239,21 @@ export default function HomeBoardView({
     () => groups.reduce((acc, g) => acc + g.rows.length, 0),
     [groups],
   );
+
+  // Track available canvas width for starter masonry coordinates in freeform mode
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const node = canvasHostRef.current;
+    if (!node) return undefined;
+    const update = () => {
+      const next = Math.max(320, Math.floor(node.clientWidth - 8));
+      if (next > 0) setCanvasWidth(next);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [isFreeform, groups.length]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -182,10 +279,408 @@ export default function HomeBoardView({
     return () => window.removeEventListener('mousedown', onPointerDown);
   }, [popover]);
 
+  // Pointer drag / resize lifecycle for freeform cards
+  const startCardInteraction = useCallback((
+    event: React.PointerEvent,
+    projectId: string,
+    mode: 'move' | 'resize',
+    startRect: CardRect,
+  ) => {
+    if (event.button !== 0) return;
+    if (mode === 'move') {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-card-action]') || target?.closest('[data-card-resize-handle]')) {
+        return;
+      }
+    } else {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+
+    onBringCardToFront(projectId);
+
+    const drag: ActiveCardDrag = {
+      projectId,
+      mode,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startRect,
+      currentRect: startRect,
+      moved: false,
+    };
+    activeDragRef.current = drag;
+    setActiveDrag(drag);
+
+    document.body.style.cursor = mode === 'resize' ? 'nwse-resize' : 'grabbing';
+    document.body.style.userSelect = 'none';
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const current = activeDragRef.current;
+      if (!current) return;
+      const dx = moveEvent.clientX - current.startClientX;
+      const dy = moveEvent.clientY - current.startClientY;
+      if (!current.moved && Math.hypot(dx, dy) < 4) return;
+
+      const nextRect = current.mode === 'move'
+        ? clampCardRect({
+            x: current.startRect.x + dx,
+            y: current.startRect.y + dy,
+            w: current.startRect.w,
+            h: current.startRect.h,
+          }, current.startRect)
+        : clampCardRect({
+            x: current.startRect.x,
+            y: current.startRect.y,
+            w: current.startRect.w + dx,
+            h: current.startRect.h + dy,
+          }, current.startRect);
+
+      const updated: ActiveCardDrag = { ...current, currentRect: nextRect, moved: true };
+      activeDragRef.current = updated;
+      setActiveDrag(updated);
+    };
+
+    const finish = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+
+      const finished = activeDragRef.current;
+      activeDragRef.current = null;
+      setActiveDrag(null);
+      if (finished?.moved) {
+        suppressClickUntilRef.current = Date.now() + 150;
+        onCardRectChange(finished.projectId, finished.currentRect);
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+  }, [onBringCardToFront, onCardRectChange]);
+
   const hasCustomOrder = config.projectOrder.length > 0 || Object.keys(config.sessionOrderByProject).length > 0;
+  const hasCustomLayout = hasCustomOrder || Object.keys(config.cardRects).length > 0;
 
   const togglePopover = (target: Exclude<OpenPopover, null>) => {
     setPopover((current) => (current === target ? null : target));
+  };
+
+  const openProjectContextMenu = (event: React.MouseEvent, group: HomeBoardProjectGroup) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setContextMenu({
+      kind: 'project',
+      x: event.clientX,
+      y: event.clientY,
+      projectId: group.projectId,
+      projectName: group.projectName,
+      project: group.project,
+      pinned: group.pinned,
+      hasCustomRect: Boolean(config.cardRects[group.projectId]),
+    });
+  };
+
+  const openSessionContextMenu = (event: React.MouseEvent, row: RecentChatRow, pinned: boolean) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setContextMenu({
+      kind: 'session',
+      x: event.clientX,
+      y: event.clientY,
+      row,
+      pinned,
+    });
+  };
+
+  const renderProjectCard = (group: HomeBoardProjectGroup) => {
+    const isExpanded = Boolean(expandedProjects[group.projectId]);
+    const visibleRows = isFreeform || isExpanded ? group.rows : group.rows.slice(0, MAX_VISIBLE_SESSIONS);
+    const extraCount = isFreeform ? 0 : group.rows.length - visibleRows.length;
+    const isDragging = !isFreeform && dragProjId === group.projectId;
+    const isDragOver = !isFreeform && dragOverProjId === group.projectId && dragProjId !== group.projectId;
+    const isActiveFreeformDrag = isFreeform && activeDrag?.projectId === group.projectId;
+    const cardPadding = config.density === 'compact' ? 'px-2.5 py-1.5' : config.density === 'spacious' ? 'px-3.5 py-2.5' : 'px-2.5 py-2';
+    const rect = isFreeform ? resolvedRects[group.projectId] : undefined;
+    const zIndex = isFreeform
+      ? (isActiveFreeformDrag ? 50 : 1 + Math.max(0, config.cardZOrder.indexOf(group.projectId) + 1))
+      : undefined;
+
+    return (
+      <section
+        key={group.projectId}
+        draggable={!isFreeform}
+        data-home-board-project={group.projectId}
+        onMouseDown={isFreeform ? () => onBringCardToFront(group.projectId) : undefined}
+        onDragStart={!isFreeform ? (event) => {
+          setDragProjId(group.projectId);
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData('text/plain', group.projectId);
+        } : undefined}
+        onDragOver={!isFreeform ? (event) => {
+          if (!dragProjId || dragSess) return;
+          if (dragProjId !== group.projectId) {
+            event.preventDefault();
+            setDragOverProjId(group.projectId);
+          }
+        } : undefined}
+        onDrop={!isFreeform ? (event) => {
+          if (!dragProjId || dragSess) return;
+          event.preventDefault();
+          if (dragProjId !== group.projectId) {
+            onReorderProjects(visibleProjectIds, dragProjId, group.projectId);
+          }
+          setDragProjId(null);
+          setDragOverProjId(null);
+        } : undefined}
+        onDragEnd={!isFreeform ? () => {
+          setDragProjId(null);
+          setDragOverProjId(null);
+        } : undefined}
+        style={isFreeform && rect ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex } : undefined}
+        className={cn(
+          'glass-surface overflow-hidden rounded-ui-lg border transition-colors',
+          isFreeform && 'absolute flex flex-col shadow-lg',
+          isActiveFreeformDrag && 'ring-2 ring-primary/45 shadow-2xl',
+          group.pinned
+            ? 'border-primary/45 shadow-[inset_0_2px_0_hsl(var(--primary))]'
+            : group.waitingCount > 0
+              ? 'border-warning/40'
+              : group.workingCount > 0
+                ? 'border-primary/35'
+                : 'border-border',
+          isDragging && 'opacity-45',
+          isDragOver && 'border-primary ring-2 ring-primary/30',
+        )}
+      >
+        {/* Card header */}
+        <div
+          onPointerDown={isFreeform && rect ? (event) => startCardInteraction(event, group.projectId, 'move', rect) : undefined}
+          onContextMenu={(event) => openProjectContextMenu(event, group)}
+          className={cn(
+            'flex flex-shrink-0 items-center gap-1.5 border-b border-border/70 bg-muted/40',
+            isFreeform && 'cursor-grab select-none active:cursor-grabbing',
+            cardPadding,
+          )}
+        >
+          <span
+            title="Перетащить блок мышкой"
+            className="inline-flex h-5 w-4 flex-shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground/60 hover:bg-accent hover:text-primary active:cursor-grabbing"
+          >
+            <GripVertical className="h-3.5 w-3.5" />
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              if (Date.now() < suppressClickUntilRef.current) return;
+              if (group.project) onProjectSelect(group.project);
+            }}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          >
+            {group.project ? (
+              <ProjectIcon project={group.project} size="sm" />
+            ) : (
+              <span className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded bg-muted text-[10px] font-bold">
+                {group.projectName.slice(0, 2).toUpperCase()}
+              </span>
+            )}
+            <span className="truncate text-[13px] font-bold text-foreground">
+              {group.projectName}
+            </span>
+          </button>
+
+          <div className="flex flex-shrink-0 items-center gap-1">
+            {group.waitingCount > 0 && (
+              <span
+                title={`Ждут ответа: ${group.waitingCount}`}
+                className="inline-flex items-center gap-1 rounded border border-warning/25 bg-warning/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-warning" />
+                {group.waitingCount}
+              </span>
+            )}
+            {group.workingCount > 0 && (
+              <span
+                title={`Работают: ${group.workingCount}`}
+                className="inline-flex items-center gap-1 rounded border border-primary/25 bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                {group.workingCount}
+              </span>
+            )}
+            <span className="rounded bg-background/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+              {group.rows.length}
+            </span>
+          </div>
+
+          {group.project && (
+            <button
+              type="button"
+              data-card-action="new"
+              onClick={(event) => {
+                event.stopPropagation();
+                onNewSession(group.project!);
+              }}
+              title={`Новая сессия в «${group.projectName}»`}
+              aria-label={`Новая сессия в ${group.projectName}`}
+              className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded border border-border bg-background/70 text-primary transition-colors hover:border-primary/50 hover:bg-accent"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Sessions inside project */}
+        <div className={cn(isFreeform && 'min-h-0 flex-1 overflow-y-auto')}>
+          {visibleRows.map((row) => {
+            const isPinnedSess = pinnedSessionSet.has(row.sessionId);
+            const preview = config.showPreview ? extractSessionPreview(row.item) : null;
+            const age = formatCompactAge(row.activityAt);
+            const isDragSessOver =
+              dragSess?.projectId === group.projectId &&
+              dragOverSessId === row.sessionId &&
+              dragSess.sessionId !== row.sessionId;
+            const isDraggingThisSess = dragSess?.sessionId === row.sessionId;
+
+            return (
+              <div
+                key={row.sessionId}
+                draggable
+                onContextMenu={(event) => openSessionContextMenu(event, row, isPinnedSess)}
+                onDragStart={(event) => {
+                  event.stopPropagation();
+                  setDragSess({ projectId: group.projectId, sessionId: row.sessionId });
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', row.sessionId);
+                }}
+                onDragOver={(event) => {
+                  if (dragSess && dragSess.projectId === group.projectId) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setDragOverSessId(row.sessionId);
+                  }
+                }}
+                onDrop={(event) => {
+                  if (dragSess && dragSess.projectId === group.projectId) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const allIds = group.rows.map((r) => r.sessionId);
+                    onReorderSessions(group.projectId, allIds, dragSess.sessionId, row.sessionId);
+                  }
+                  setDragSess(null);
+                  setDragOverSessId(null);
+                }}
+                onDragEnd={() => {
+                  setDragSess(null);
+                  setDragOverSessId(null);
+                }}
+                className={cn(
+                  'group relative border-t border-border/55 first:border-t-0',
+                  row.state === 'waiting' && 'bg-warning/[0.045] shadow-[inset_2px_0_0_hsl(var(--warning))]',
+                  row.state === 'working' && 'bg-primary/[0.04] shadow-[inset_2px_0_0_hsl(var(--primary))]',
+                  isDraggingThisSess && 'opacity-35',
+                  isDragSessOver && 'before:absolute before:inset-x-0 before:-top-px before:h-0.5 before:bg-primary',
+                )}
+              >
+                <div
+                  onClick={() => onOpenSession(row)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      onOpenSession(row);
+                    }
+                  }}
+                  className={cn(
+                    'flex cursor-pointer items-center gap-2 transition-colors hover:bg-muted/45',
+                    config.density === 'compact' ? 'min-h-[30px] px-2.5 py-1' : config.density === 'spacious' ? 'min-h-[38px] px-3.5 py-2' : 'min-h-[34px] px-2.5 py-1.5',
+                  )}
+                >
+                  <AttentionStatusDot item={row.item} />
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] text-foreground">
+                    {row.title || 'Новая сессия'}
+                  </span>
+                  {age && (
+                    <span
+                      className={cn(
+                        'flex-shrink-0 font-mono text-[10px]',
+                        row.state === 'waiting'
+                          ? 'text-warning'
+                          : row.state === 'working'
+                            ? 'text-primary'
+                            : 'text-muted-foreground',
+                      )}
+                    >
+                      {age}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onCloseChat(row);
+                    }}
+                    title="Скрыть с доски (не удаляет)"
+                    aria-label="Скрыть с доски"
+                    className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/15 hover:text-destructive group-hover:opacity-100 focus:opacity-100"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+                {preview && (
+                  <div
+                    onClick={() => onOpenSession(row)}
+                    className={cn(
+                      'cursor-pointer truncate pb-1.5 pl-6 pr-3 text-[11.2px]',
+                      preview.kind === 'waiting'
+                        ? 'text-warning/90'
+                        : 'font-mono text-[10.8px] text-primary/90',
+                    )}
+                  >
+                    {preview.kind === 'waiting' ? `↳ ${preview.text}` : preview.text}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {!isFreeform && extraCount > 0 ? (
+          <button
+            type="button"
+            onClick={() => setExpandedProjects((prev) => ({ ...prev, [group.projectId]: true }))}
+            className="flex w-full items-center justify-between border-t border-border/60 bg-background/45 px-3 py-1.5 text-[11px] font-medium text-primary hover:bg-accent/50"
+          >
+            <span>Показать ещё {extraCount}</span>
+            <span className="font-mono text-[10px] opacity-80">всего {group.rows.length}</span>
+          </button>
+        ) : !isFreeform && group.rows.length > MAX_VISIBLE_SESSIONS && isExpanded ? (
+          <button
+            type="button"
+            onClick={() => setExpandedProjects((prev) => ({ ...prev, [group.projectId]: false }))}
+            className="flex w-full items-center border-t border-border/60 bg-background/45 px-3 py-1.5 text-[11px] text-primary hover:bg-accent/50"
+          >
+            Свернуть до {MAX_VISIBLE_SESSIONS}
+          </button>
+        ) : null}
+
+        {isFreeform && rect && (
+          <div
+            data-card-resize-handle={group.projectId}
+            title="Потяни, чтобы изменить размер блока"
+            onPointerDown={(event) => startCardInteraction(event, group.projectId, 'resize', rect)}
+            className="group/rz absolute bottom-0 right-0 z-10 flex h-5 w-5 cursor-nwse-resize items-end justify-end p-1 text-muted-foreground/45 hover:text-primary"
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M9 1L1 9M9 5L5 9M9 8.5L8.5 9" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+            </svg>
+          </div>
+        )}
+      </section>
+    );
   };
 
   return (
@@ -267,7 +762,7 @@ export default function HomeBoardView({
           <button
             type="button"
             onClick={() => togglePopover('view')}
-            title="Вид доски (плотность и превью)"
+            title="Вид доски (раскладка, плотность и превью)"
             aria-label="Вид доски"
             className={cn(
               'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs transition-colors',
@@ -341,6 +836,31 @@ export default function HomeBoardView({
               className="absolute right-0 top-9 z-40 w-64 rounded-lg border border-border bg-popover p-3 shadow-xl"
             >
               <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Раскладка
+              </div>
+              <div className="mb-3 grid grid-cols-2 gap-1 rounded-md border border-border bg-background/60 p-1">
+                {LAYOUT_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => onLayoutModeChange(opt.value)}
+                      className={cn(
+                        'inline-flex h-7 items-center justify-center gap-1 rounded text-[11px] transition-colors',
+                        config.layoutMode === opt.value
+                          ? 'bg-accent font-semibold text-primary'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      <Icon className="h-3 w-3" />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Плотность карточек
               </div>
               <div className="grid grid-cols-3 gap-1 rounded-md border border-border bg-background/60 p-1">
@@ -375,7 +895,20 @@ export default function HomeBoardView({
                   {config.showPreview ? 'Вкл' : 'Выкл'}
                 </button>
               </div>
-              {hasCustomOrder && (
+              {hasCustomLayout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetAllLayout();
+                    setPopover(null);
+                  }}
+                  className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-md border border-border py-1.5 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Выровнять блоки
+                </button>
+              )}
+              {!isFreeform && hasCustomOrder && !hasCustomLayout && (
                 <button
                   type="button"
                   onClick={() => {
@@ -484,25 +1017,29 @@ export default function HomeBoardView({
         </div>
       )}
 
-      {/* Main centered board area */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
-        <div className={cn('mx-auto w-full', DENSITY_CONTAINER_CLASS[config.density])}>
+      {/* Main board area */}
+      <div className={cn('min-h-0 flex-1 px-5 py-5', isFreeform ? 'overflow-auto' : 'overflow-y-auto')}>
+        <div
+          ref={canvasHostRef}
+          className={cn('mx-auto w-full', !isFreeform && DENSITY_CONTAINER_CLASS[config.density])}
+        >
           <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-baseline gap-2.5">
               <h1 className="text-[15px] font-bold tracking-tight text-foreground">Командная доска</h1>
               <span className="text-xs text-muted-foreground">
                 {groups.length} проектов · {totalShownSessions} открытых сессий
+                {isFreeform && ' · ПКМ для меню'}
               </span>
             </div>
             <div className="flex items-center gap-2">
-              {hasCustomOrder && (
+              {hasCustomLayout && (
                 <button
                   type="button"
-                  onClick={onResetOrder}
+                  onClick={onResetAllLayout}
                   className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                 >
                   <RotateCcw className="h-3 w-3" />
-                  Сбросить порядок
+                  Выровнять
                 </button>
               )}
               {rows.length > 0 && (
@@ -554,295 +1091,21 @@ export default function HomeBoardView({
                 </button>
               </div>
             </div>
+          ) : isFreeform ? (
+            <div
+              className="relative"
+              style={{ minWidth: freeformBounds.minWidth, minHeight: freeformBounds.minHeight }}
+              data-home-board-freeform={config.density}
+            >
+              {groups.map((group) => renderProjectCard(group))}
+            </div>
           ) : (
             <div
               className="grid items-start justify-center"
               style={DENSITY_GRID_STYLE[config.density]}
               data-home-board-grid={config.density}
             >
-              {groups.map((group: HomeBoardProjectGroup) => {
-                const isExpanded = Boolean(expandedProjects[group.projectId]);
-                const visibleRows = isExpanded ? group.rows : group.rows.slice(0, MAX_VISIBLE_SESSIONS);
-                const extraCount = group.rows.length - visibleRows.length;
-                const isDragging = dragProjId === group.projectId;
-                const isDragOver = dragOverProjId === group.projectId && dragProjId !== group.projectId;
-                const cardPadding = config.density === 'compact' ? 'px-2.5 py-1.5' : config.density === 'spacious' ? 'px-3.5 py-2.5' : 'px-2.5 py-2';
-
-                return (
-                  <section
-                    key={group.projectId}
-                    draggable
-                    data-home-board-project={group.projectId}
-                    onDragStart={(event) => {
-                      setDragProjId(group.projectId);
-                      event.dataTransfer.effectAllowed = 'move';
-                      event.dataTransfer.setData('text/plain', group.projectId);
-                    }}
-                    onDragOver={(event) => {
-                      if (!dragProjId || dragSess) return;
-                      if (dragProjId !== group.projectId) {
-                        event.preventDefault();
-                        setDragOverProjId(group.projectId);
-                      }
-                    }}
-                    onDrop={(event) => {
-                      if (!dragProjId || dragSess) return;
-                      event.preventDefault();
-                      if (dragProjId !== group.projectId) {
-                        onReorderProjects(visibleProjectIds, dragProjId, group.projectId);
-                      }
-                      setDragProjId(null);
-                      setDragOverProjId(null);
-                    }}
-                    onDragEnd={() => {
-                      setDragProjId(null);
-                      setDragOverProjId(null);
-                    }}
-                    className={cn(
-                      'glass-surface overflow-hidden rounded-ui-lg border transition-colors',
-                      group.pinned
-                        ? 'border-primary/45 shadow-[inset_0_2px_0_hsl(var(--primary))]'
-                        : group.waitingCount > 0
-                          ? 'border-warning/40'
-                          : group.workingCount > 0
-                            ? 'border-primary/35'
-                            : 'border-border',
-                      isDragging && 'opacity-45',
-                      isDragOver && 'border-primary ring-2 ring-primary/30',
-                    )}
-                  >
-                    {/* Card header */}
-                    <div className={cn('flex items-center gap-1.5 border-b border-border/70 bg-muted/40', cardPadding)}>
-                      <span
-                        title="Перетащить блок мышкой"
-                        className="inline-flex h-5 w-4 flex-shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground/60 hover:bg-accent hover:text-primary active:cursor-grabbing"
-                      >
-                        <GripVertical className="h-3.5 w-3.5" />
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => group.project && onProjectSelect(group.project)}
-                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                      >
-                        {group.project ? (
-                          <ProjectIcon project={group.project} size="sm" />
-                        ) : (
-                          <span className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded bg-muted text-[10px] font-bold">
-                            {group.projectName.slice(0, 2).toUpperCase()}
-                          </span>
-                        )}
-                        <span className="truncate text-[13px] font-bold text-foreground">
-                          {group.projectName}
-                        </span>
-                      </button>
-
-                      <div className="flex flex-shrink-0 items-center gap-1">
-                        {group.waitingCount > 0 && (
-                          <span
-                            title={`Ждут ответа: ${group.waitingCount}`}
-                            className="inline-flex items-center gap-1 rounded border border-warning/25 bg-warning/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning"
-                          >
-                            <span className="h-1.5 w-1.5 rounded-full bg-warning" />
-                            {group.waitingCount}
-                          </span>
-                        )}
-                        {group.workingCount > 0 && (
-                          <span
-                            title={`Работают: ${group.workingCount}`}
-                            className="inline-flex items-center gap-1 rounded border border-primary/25 bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary"
-                          >
-                            <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                            {group.workingCount}
-                          </span>
-                        )}
-                        <span className="rounded bg-background/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                          {group.rows.length}
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => onTogglePinProject(group.projectId)}
-                        title={group.pinned ? 'Открепить проект' : 'Закрепить проект наверху'}
-                        aria-label={group.pinned ? 'Открепить проект' : 'Закрепить проект'}
-                        className={cn(
-                          'inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded transition-colors',
-                          group.pinned
-                            ? 'bg-primary/15 text-primary'
-                            : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-                        )}
-                      >
-                        <Pin className="h-3 w-3" />
-                      </button>
-
-                      {group.project && (
-                        <button
-                          type="button"
-                          onClick={() => onNewSession(group.project!)}
-                          title={`Новая сессия в «${group.projectName}»`}
-                          aria-label={`Новая сессия в ${group.projectName}`}
-                          className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded border border-border bg-background/70 text-primary transition-colors hover:border-primary/50 hover:bg-accent"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Sessions inside project */}
-                    <div>
-                      {visibleRows.map((row) => {
-                        const isPinnedSess = pinnedSessionSet.has(row.sessionId);
-                        const preview = config.showPreview ? extractSessionPreview(row.item) : null;
-                        const age = formatCompactAge(row.activityAt);
-                        const isDragSessOver =
-                          dragSess?.projectId === group.projectId &&
-                          dragOverSessId === row.sessionId &&
-                          dragSess.sessionId !== row.sessionId;
-                        const isDraggingThisSess = dragSess?.sessionId === row.sessionId;
-
-                        return (
-                          <div
-                            key={row.sessionId}
-                            draggable
-                            onDragStart={(event) => {
-                              event.stopPropagation();
-                              setDragSess({ projectId: group.projectId, sessionId: row.sessionId });
-                              event.dataTransfer.effectAllowed = 'move';
-                              event.dataTransfer.setData('text/plain', row.sessionId);
-                            }}
-                            onDragOver={(event) => {
-                              if (dragSess && dragSess.projectId === group.projectId) {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                setDragOverSessId(row.sessionId);
-                              }
-                            }}
-                            onDrop={(event) => {
-                              if (dragSess && dragSess.projectId === group.projectId) {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                const allIds = group.rows.map((r) => r.sessionId);
-                                onReorderSessions(group.projectId, allIds, dragSess.sessionId, row.sessionId);
-                              }
-                              setDragSess(null);
-                              setDragOverSessId(null);
-                            }}
-                            onDragEnd={() => {
-                              setDragSess(null);
-                              setDragOverSessId(null);
-                            }}
-                            className={cn(
-                              'group relative border-t border-border/55 first:border-t-0',
-                              row.state === 'waiting' && 'bg-warning/[0.045] shadow-[inset_2px_0_0_hsl(var(--warning))]',
-                              row.state === 'working' && 'bg-primary/[0.04] shadow-[inset_2px_0_0_hsl(var(--primary))]',
-                              isDraggingThisSess && 'opacity-35',
-                              isDragSessOver && 'before:absolute before:inset-x-0 before:-top-px before:h-0.5 before:bg-primary',
-                            )}
-                          >
-                            <div
-                              onClick={() => onOpenSession(row)}
-                              role="button"
-                              tabIndex={0}
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter' || event.key === ' ') {
-                                  event.preventDefault();
-                                  onOpenSession(row);
-                                }
-                              }}
-                              className={cn(
-                                'flex cursor-pointer items-center gap-2 transition-colors hover:bg-muted/45',
-                                config.density === 'compact' ? 'min-h-[30px] px-2.5 py-1' : config.density === 'spacious' ? 'min-h-[38px] px-3.5 py-2' : 'min-h-[34px] px-2.5 py-1.5',
-                              )}
-                            >
-                              <AttentionStatusDot item={row.item} />
-                              <span className="min-w-0 flex-1 truncate text-[12.5px] text-foreground">
-                                {row.title || 'Новая сессия'}
-                              </span>
-                              {age && (
-                                <span
-                                  className={cn(
-                                    'flex-shrink-0 font-mono text-[10px]',
-                                    row.state === 'waiting'
-                                      ? 'text-warning'
-                                      : row.state === 'working'
-                                        ? 'text-primary'
-                                        : 'text-muted-foreground',
-                                  )}
-                                >
-                                  {age}
-                                </span>
-                              )}
-                              <div className="flex flex-shrink-0 items-center gap-0.5">
-                                <button
-                                  type="button"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    onTogglePinSession(row.sessionId);
-                                  }}
-                                  title={isPinnedSess ? 'Открепить сессию' : 'Закрепить в блоке и в Пульсе'}
-                                  aria-label={isPinnedSess ? 'Открепить сессию' : 'Закрепить сессию'}
-                                  className={cn(
-                                    'inline-flex h-5 w-5 items-center justify-center rounded transition-opacity',
-                                    isPinnedSess
-                                      ? 'text-primary opacity-100'
-                                      : 'text-muted-foreground opacity-0 hover:bg-muted hover:text-foreground group-hover:opacity-100',
-                                  )}
-                                >
-                                  <Pin className="h-2.5 w-2.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    onCloseChat(row);
-                                  }}
-                                  title="Скрыть с доски (не удаляет)"
-                                  aria-label="Скрыть с доски"
-                                  className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/15 hover:text-destructive group-hover:opacity-100"
-                                >
-                                  <X className="h-3 w-3" />
-                                </button>
-                              </div>
-                            </div>
-                            {preview && (
-                              <div
-                                onClick={() => onOpenSession(row)}
-                                className={cn(
-                                  'cursor-pointer truncate pb-1.5 pl-6 pr-3 text-[11.2px]',
-                                  preview.kind === 'waiting'
-                                    ? 'text-warning/90'
-                                    : 'font-mono text-[10.8px] text-primary/90',
-                                )}
-                              >
-                                {preview.kind === 'waiting' ? `↳ ${preview.text}` : preview.text}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {extraCount > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => setExpandedProjects((prev) => ({ ...prev, [group.projectId]: true }))}
-                        className="flex w-full items-center justify-between border-t border-border/60 bg-background/45 px-3 py-1.5 text-[11px] font-medium text-primary hover:bg-accent/50"
-                      >
-                        <span>Показать ещё {extraCount}</span>
-                        <span className="font-mono text-[10px] opacity-80">всего {group.rows.length}</span>
-                      </button>
-                    ) : group.rows.length > MAX_VISIBLE_SESSIONS && isExpanded ? (
-                      <button
-                        type="button"
-                        onClick={() => setExpandedProjects((prev) => ({ ...prev, [group.projectId]: false }))}
-                        className="flex w-full items-center border-t border-border/60 bg-background/45 px-3 py-1.5 text-[11px] text-primary hover:bg-accent/50"
-                      >
-                        Свернуть до {MAX_VISIBLE_SESSIONS}
-                      </button>
-                    ) : null}
-                  </section>
-                );
-              })}
+              {groups.map((group) => renderProjectCard(group))}
             </div>
           )}
         </div>
@@ -856,6 +1119,28 @@ export default function HomeBoardView({
           onToggleStarProject={onToggleStarProject}
         />
       )}
+
+      <BoardContextMenu
+        target={contextMenu}
+        onClose={() => setContextMenu(null)}
+        onOpenSession={onOpenSession}
+        onRequestRename={(row) => setRenameTarget({ sessionId: row.sessionId, title: row.title || '' })}
+        onTogglePinSession={onTogglePinSession}
+        onHideSession={onCloseChat}
+        onArchiveSession={onArchiveSession}
+        onNewSession={onNewSession}
+        onOpenProject={onProjectSelect}
+        onTogglePinProject={onTogglePinProject}
+        onResetCardRect={onResetCardRect}
+        onExcludeProject={onToggleExcludeProject}
+      />
+
+      <RenameSessionModal
+        sessionId={renameTarget?.sessionId ?? null}
+        initialTitle={renameTarget?.title ?? ''}
+        onClose={() => setRenameTarget(null)}
+        onSubmit={onRenameSession}
+      />
     </div>
   );
 }

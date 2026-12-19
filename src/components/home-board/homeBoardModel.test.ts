@@ -7,12 +7,13 @@ import type { RecentChatRow } from '../sidebar/utils/recentChats.js';
 
 import {
   computeBoardCounts,
+  computeDefaultCardRects,
   extractSessionPreview,
   formatCompactAge,
   groupRecentRowsByProject,
   moveIdInList,
 } from './homeBoardModel.js';
-import { DEFAULT_HOME_BOARD_CONFIG } from './homeBoardStore.js';
+import { CARD_MIN_H, CARD_SNAP, DEFAULT_HOME_BOARD_CONFIG } from './homeBoardStore.js';
 
 const makeProject = (id: string, name: string): Project => ({
   projectId: id,
@@ -143,4 +144,46 @@ test('computeBoardCounts, moveIdInList, and formatCompactAge behave deterministi
   assert.equal(formatCompactAge(now - 5 * 60_000, now), '5 мин');
   assert.equal(formatCompactAge(now - 3 * 3600_000, now), '3 ч');
   assert.equal(formatCompactAge(now - 2 * 86400_000, now), '2 дн');
+});
+
+test('computeDefaultCardRects places cards on 8px grid without column overlap', () => {
+  const rows = [
+    makeRow('a1', 'pa', 'Alpha', 'waiting', 5000),
+    makeRow('a2', 'pa', 'Alpha', 'done', 4000),
+    makeRow('b1', 'pb', 'Beta', 'working', 3000),
+    makeRow('c1', 'pc', 'Gamma', 'done', 2000),
+    makeRow('d1', 'pd', 'Delta', 'done', 1000),
+  ];
+  const groups = groupRecentRowsByProject({
+    rows,
+    projects: rows.map((r) => r.project!),
+    config: DEFAULT_HOME_BOARD_CONFIG,
+    filter: 'all',
+  });
+  const rects = computeDefaultCardRects(groups, 1080, 'normal');
+  assert.equal(Object.keys(rects).length, 4);
+
+  for (const rect of Object.values(rects)) {
+    assert.equal(rect.x % CARD_SNAP, 0);
+    assert.equal(rect.y % CARD_SNAP, 0);
+    assert.equal(rect.w % CARD_SNAP, 0);
+    assert.equal(rect.h % CARD_SNAP, 0);
+    assert.ok(rect.h >= CARD_MIN_H && rect.h <= 360);
+    assert.ok(rect.x >= 0 && rect.y >= 0);
+  }
+
+  // The fourth card stacks below the shortest card in its column (no overlap).
+  const placed = Object.values(rects);
+  const byX = new Map<number, typeof placed>();
+  for (const rect of placed) {
+    const list = byX.get(rect.x) ?? [];
+    list.push(rect);
+    byX.set(rect.x, list);
+  }
+  for (const column of byX.values()) {
+    const sorted = column.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < sorted.length; i++) {
+      assert.ok(sorted[i].y >= sorted[i - 1].y + sorted[i - 1].h);
+    }
+  }
 });

@@ -2,7 +2,14 @@ import type { Project } from '../../types/app';
 import type { AttentionItem } from '../attention/types';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 
-import type { HomeBoardConfig } from './homeBoardStore';
+import {
+  CARD_MIN_H,
+  CARD_SNAP,
+  snapToGrid,
+  type BoardDensity,
+  type CardRect,
+  type HomeBoardConfig,
+} from './homeBoardStore';
 
 export type BoardStatusFilter = 'all' | 'waiting' | 'working' | 'done';
 
@@ -175,4 +182,51 @@ export function groupRecentRowsByProject(input: {
   });
 
   return groups;
+}
+
+/**
+ * Computes tidy non-overlapping starter rects for freeform cards using a
+ * shortest-column masonry layout.
+ */
+export function computeDefaultCardRects(
+  groups: readonly HomeBoardProjectGroup[],
+  containerWidth: number,
+  density: BoardDensity,
+): Record<string, CardRect> {
+  const gap = density === 'compact' ? 12 : 16;
+  const preferredW = density === 'compact' ? 280 : density === 'spacious' ? 368 : 328;
+  const headerH = density === 'compact' ? 40 : density === 'spacious' ? 50 : 44;
+  const rowH = density === 'compact' ? 32 : density === 'spacious' ? 40 : 36;
+  const safeWidth = Math.max(preferredW, containerWidth || 1080);
+
+  const cols = Math.max(1, Math.min(3, Math.floor((safeWidth + gap) / (preferredW + gap))));
+  const cardW = snapToGrid(Math.min(preferredW, (safeWidth - gap * (cols - 1)) / cols));
+  const totalRowW = cols * cardW + (cols - 1) * gap;
+  const startX = Math.max(0, snapToGrid((safeWidth - totalRowW) / 2));
+
+  const colHeights = new Array<number>(cols).fill(0);
+  const out: Record<string, CardRect> = {};
+
+  for (const group of groups) {
+    let bestCol = 0;
+    for (let i = 1; i < cols; i++) {
+      if (colHeights[i] < colHeights[bestCol]) bestCol = i;
+    }
+
+    const previewBonus = group.waitingCount > 0 || group.workingCount > 0 ? 22 : 0;
+    const rawH = headerH + Math.max(1, Math.min(6, group.rows.length)) * rowH + previewBonus + 18;
+    const minSnappedH = Math.ceil(CARD_MIN_H / CARD_SNAP) * CARD_SNAP;
+    const cardH = Math.max(minSnappedH, Math.min(360, snapToGrid(rawH)));
+
+    out[group.projectId] = {
+      x: snapToGrid(startX + bestCol * (cardW + gap)),
+      y: snapToGrid(colHeights[bestCol]),
+      w: cardW,
+      h: cardH,
+    };
+
+    colHeights[bestCol] += cardH + gap;
+  }
+
+  return out;
 }

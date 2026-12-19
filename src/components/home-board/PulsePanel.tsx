@@ -7,6 +7,8 @@ import AttentionStatusDot from '../attention/view/AttentionStatusDot';
 import { isHomeJunkProject } from '../home/homeProjectsModel';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 
+import BoardContextMenu, { type BoardContextMenuTarget } from './BoardContextMenu';
+import RenameSessionModal from './RenameSessionModal';
 import {
   computeBoardCounts,
   extractSessionPreview,
@@ -32,6 +34,9 @@ export type PulsePanelProps = {
   onOpenSession: (row: RecentChatRow) => void;
   onTogglePinSession: (sessionId: string) => void;
   onQuickStart: (project: Project, text: string) => void;
+  onHideSession?: (row: RecentChatRow) => void;
+  onRenameSession?: (sessionId: string, title: string) => Promise<void>;
+  onArchiveSession?: (row: RecentChatRow) => void | Promise<void>;
 };
 
 export function PulseHeaderButton({
@@ -67,6 +72,9 @@ export function PulseHeaderButton({
   );
 }
 
+const noop = () => undefined;
+const noopAsync = async () => undefined;
+
 export default function PulsePanel({
   mode,
   width,
@@ -82,18 +90,24 @@ export default function PulsePanel({
   onOpenSession,
   onTogglePinSession,
   onQuickStart,
+  onHideSession,
+  onRenameSession,
+  onArchiveSession,
 }: PulsePanelProps) {
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const dragWidthRef = useRef<number | null>(null);
   const [quickProjectId, setQuickProjectId] = useState<string>('');
   const [quickText, setQuickText] = useState('');
+  const [contextMenu, setContextMenu] = useState<BoardContextMenuTarget | null>(null);
+  const [renameTarget, setRenameTarget] = useState<{ sessionId: string; title: string } | null>(null);
 
   const counts = useMemo(() => computeBoardCounts(rows), [rows]);
   const waitingRows = useMemo(() => rows.filter((r) => r.state === 'waiting'), [rows]);
-  const pinnedRows = useMemo(() => {
-    const pinnedSet = new Set(pinnedSessionIds);
-    return rows.filter((r) => pinnedSet.has(r.sessionId));
-  }, [rows, pinnedSessionIds]);
+  const pinnedSet = useMemo(() => new Set(pinnedSessionIds), [pinnedSessionIds]);
+  const pinnedRows = useMemo(
+    () => rows.filter((r) => pinnedSet.has(r.sessionId)),
+    [rows, pinnedSet],
+  );
 
   const quickProjects = useMemo(() => {
     const seen = new Set<string>();
@@ -155,6 +169,18 @@ export default function PulsePanel({
       onWidthChange(final);
     }
   }, [onWidthChange, width]);
+
+  const openSessionContextMenu = (event: React.MouseEvent, row: RecentChatRow) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setContextMenu({
+      kind: 'session',
+      x: event.clientX,
+      y: event.clientY,
+      row,
+      pinned: pinnedSet.has(row.sessionId),
+    });
+  };
 
   const submitQuickStart = () => {
     if (!selectedQuickProject) return;
@@ -332,6 +358,7 @@ export default function PulsePanel({
                       key={row.sessionId}
                       type="button"
                       onClick={() => onOpenSession(row)}
+                      onContextMenu={(event) => openSessionContextMenu(event, row)}
                       className="block w-full rounded-md border border-warning/30 bg-warning/[0.06] px-2.5 py-2 text-left transition-colors hover:border-warning/55 hover:bg-warning/10"
                     >
                       <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-warning">
@@ -361,13 +388,14 @@ export default function PulsePanel({
             </div>
             {pinnedRows.length === 0 ? (
               <div className="rounded-md border border-dashed border-border px-2.5 py-2 text-[11.2px] leading-snug text-muted-foreground">
-                Наведи на любую сессию на доске и нажми булавку — она закрепится здесь.
+                Кликни правой кнопкой по любой сессии на доске → «Закрепить сессию» — она появится здесь.
               </div>
             ) : (
               <div className="space-y-1">
                 {pinnedRows.map((row) => (
                   <div
                     key={row.sessionId}
+                    onContextMenu={(event) => openSessionContextMenu(event, row)}
                     className="group flex items-center gap-2 rounded-md border border-border bg-background/50 px-2 py-1.5 hover:border-primary/40"
                   >
                     <button
@@ -386,9 +414,9 @@ export default function PulsePanel({
                       onClick={() => onTogglePinSession(row.sessionId)}
                       title="Открепить"
                       aria-label="Открепить сессию"
-                      className="text-primary opacity-75 hover:opacity-100"
+                      className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 focus:opacity-100"
                     >
-                      <Pin className="h-3 w-3" />
+                      <X className="h-3 w-3" />
                     </button>
                   </div>
                 ))}
@@ -457,6 +485,23 @@ export default function PulsePanel({
           <span className="font-mono">{shownWidth}px</span>
         </div>
       </aside>
+
+      <BoardContextMenu
+        target={contextMenu}
+        onClose={() => setContextMenu(null)}
+        onOpenSession={onOpenSession}
+        onRequestRename={(row) => setRenameTarget({ sessionId: row.sessionId, title: row.title || '' })}
+        onTogglePinSession={onTogglePinSession}
+        onHideSession={onHideSession ?? noop}
+        onArchiveSession={onArchiveSession ?? noop}
+      />
+
+      <RenameSessionModal
+        sessionId={renameTarget?.sessionId ?? null}
+        initialTitle={renameTarget?.title ?? ''}
+        onClose={() => setRenameTarget(null)}
+        onSubmit={onRenameSession ?? noopAsync}
+      />
     </>
   );
 }
