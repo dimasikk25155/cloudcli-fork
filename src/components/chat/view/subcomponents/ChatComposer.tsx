@@ -11,7 +11,7 @@ import type {
   RefObject,
   TouchEvent,
 } from 'react';
-import { Plus, XIcon, Loader2, ChevronDown, Check, ArrowUpIcon } from 'lucide-react';
+import { Plus, XIcon, Loader2, ChevronDown, Check, ArrowUpIcon, ArrowLeft } from 'lucide-react';
 
 import { useVoiceInput } from '../../hooks/useVoiceInput';
 import { clampMenuLeft } from '../../utils/menuPosition';
@@ -154,6 +154,10 @@ interface ChatComposerProps {
   memorySessionId?: string | null;
   /** «Перенести в новый чат» band (src/components/relay); it decides its own visibility. */
   relayBand?: ReactNode;
+  /** Return to Home screen (Command Board). */
+  onGoHome?: () => void;
+  /** Show desktop «← Домой» button directly left of the composer. */
+  showHomeButton?: boolean;
 }
 
 export default function ChatComposer({
@@ -227,6 +231,8 @@ export default function ChatComposer({
   isTextareaExpanded,
   memorySessionId = null,
   relayBand = null,
+  onGoHome,
+  showHomeButton = false,
 }: ChatComposerProps) {
   const { t } = useTranslation('chat');
   const commandMenuPosition = useMemo(() => {
@@ -608,6 +614,24 @@ export default function ChatComposer({
           frequentCommands={frequentCommands}
         />
 
+        <div className={showHomeButton && onGoHome ? 'flex items-stretch gap-2.5' : undefined}>
+          {showHomeButton && onGoHome && (
+            <button
+              type="button"
+              onClick={onGoHome}
+              data-composer-home-button
+              title="Вернуться на Командную доску (Esc×2)"
+              aria-label="Домой"
+              className="hidden min-h-[58px] flex-shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-primary/35 bg-card/90 px-3 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent md:inline-flex"
+            >
+              <span className="inline-flex items-center gap-1">
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Домой</span>
+              </span>
+              <span className="font-mono text-[9.5px] font-normal text-muted-foreground">Esc×2</span>
+            </button>
+          )}
+          <div className={showHomeButton && onGoHome ? 'min-w-0 flex-1' : undefined}>
         <PromptInput
           onSubmit={onSubmit as (event: FormEvent<HTMLFormElement>) => void}
           status={isLoading ? 'streaming' : 'ready'}
@@ -983,6 +1007,8 @@ export default function ChatComposer({
           </div>
         </PromptInputFooter>
       </PromptInput>
+          </div>
+        </div>
       </div>}
     </div>
   );

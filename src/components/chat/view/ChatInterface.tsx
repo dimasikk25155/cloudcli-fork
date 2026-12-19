@@ -72,6 +72,8 @@ function ChatInterface({
   externalMessageUpdate,
   newSessionTrigger,
   onStartNewChat,
+  onGoHome,
+  showComposerHomeButton = false,
 }: ChatInterfaceProps) {
   const { subscribe, isConnected, getLastFrameAt, forceReconnect, hasPendingSend } = useWebSocket();
   const { t } = useTranslation('chat');
@@ -831,6 +833,8 @@ function ChatInterface({
             </div>
           )}
           <ChatComposer
+          onGoHome={isEmbedded ? undefined : onGoHome}
+          showHomeButton={Boolean(showComposerHomeButton && !isEmbedded)}
           key={voiceRecoveryScope(user?.id ?? 'unavailable', selectedProject.projectId, currentSessionId || selectedSession?.id)}
           voiceRecoveryScope={voiceRecoveryScope(user?.id ?? 'unavailable', selectedProject.projectId, currentSessionId || selectedSession?.id)}
           pendingPermissionRequests={pendingPermissionRequests}

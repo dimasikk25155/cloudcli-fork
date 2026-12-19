@@ -14,10 +14,14 @@ export default function MainContentStateView({
   onNavigateToSession,
   navQuery,
   navSearchActive,
+  desktopHomeBoard,
 }: MainContentStateViewProps) {
   const { t } = useTranslation();
 
   if (mode === 'empty') {
+    if (desktopHomeBoard) {
+      return <>{desktopHomeBoard}</>;
+    }
     return (
       <HomeLauncher
         projects={projects}

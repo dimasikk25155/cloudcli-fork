@@ -21,6 +21,8 @@ type BasePreferences = {
   sidebarVisible: boolean;
   /** Two-column sidebar layout: Projects rail + Sessions inbox list. */
   sidebarInboxLayout: boolean;
+  /** Desktop Command Board («Домой» active-project blocks + pinnable Pulse panel). */
+  homeBoardLayout: boolean;
   voiceEnabled: boolean;
   /** «Авто-перенос» is switched on in every new chat (server reads it on create). */
   autoRelayNewChats: boolean;
@@ -42,6 +44,7 @@ export const DEFAULT_UI_PREFERENCES: Readonly<UiPreferences> = {
   sendByDoubleEnter: false,
   sidebarVisible: true,
   sidebarInboxLayout: false,
+  homeBoardLayout: true,
   // On by default so the mic button appears out of the box wherever a voice
   // backend is configured. useVoiceAvailable still gates it on a healthy
   // backend, so a deployment with no backend simply shows nothing.

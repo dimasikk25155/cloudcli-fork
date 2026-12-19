@@ -197,6 +197,10 @@ export interface ChatInterfaceProps {
    * a session belongs to one CLI, so the switch has to happen in a new chat.
    */
   onStartNewChat?: () => void;
+  /** Return to Home screen (Command Board). */
+  onGoHome?: () => void;
+  /** Show the desktop «← Домой» button next to the composer. */
+  showComposerHomeButton?: boolean;
   onTaskClick?: (...args: unknown[]) => void;
   onShowAllTasks?: (() => void) | null;
 }

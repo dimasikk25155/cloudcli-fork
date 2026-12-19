@@ -38,6 +38,12 @@ export type MainContentProps = {
   navQuery?: string;
   /** Phone: the bottom bar's search field is open. */
   navSearchActive?: boolean;
+  /** Desktop Command Board rendered on Home instead of HomeLauncher. */
+  desktopHomeBoard?: ReactNode;
+  /** Show the «← Домой» button next to the chat composer (desktop Command Board). */
+  showComposerHomeButton?: boolean;
+  /** Toggle button for the right-side Pulse panel in the chat header. */
+  pulseToggle?: ReactNode;
 };
 
 export type MainContentHeaderProps = {
@@ -54,6 +60,8 @@ export type MainContentHeaderProps = {
   workbenchToggle?: ReactNode;
   /** Workbench on: no tab switcher in the header, the chat is the only main view. */
   workbenchOn?: boolean;
+  /** Toggle button for the right-side Pulse panel. */
+  pulseToggle?: ReactNode;
 };
 
 export type MainContentStateViewProps = {
@@ -69,6 +77,8 @@ export type MainContentStateViewProps = {
   /** Phone: the bottom bar's search query and whether its field is open. */
   navQuery?: string;
   navSearchActive?: boolean;
+  /** Desktop Command Board rendered instead of HomeLauncher when provided. */
+  desktopHomeBoard?: ReactNode;
 };
 
 export type MobileMenuButtonProps = {

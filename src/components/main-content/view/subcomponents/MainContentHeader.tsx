@@ -25,6 +25,7 @@ export default function MainContentHeader({
   onGoHome,
   workbenchToggle,
   workbenchOn = false,
+  pulseToggle,
 }: MainContentHeaderProps) {
   const { t } = useTranslation('sidebar');
   // «Где мой код» off in «Встроенные моды»: no chip, so no code-status request.
@@ -102,6 +103,7 @@ export default function MainContentHeader({
         {/* RIGHT: bot health + overdue bell + tabs, pinned to the corner */}
         <div className={`flex items-center gap-1.5 ${workbenchOn ? 'flex-shrink-0' : 'min-w-0 flex-shrink sm:flex-shrink-0'}`}>
           {(workbenchOn || activeTab === 'chat') && workbenchToggle}
+          {pulseToggle}
           {codeStatusOn && activeTab === 'chat' && <CodeStatusChip projectId={selectedProject.projectId} />}
           <GoalsBoardChip
             currentProject={selectedProject.projectId ? { projectId: selectedProject.projectId, name: selectedProject.displayName } : null}

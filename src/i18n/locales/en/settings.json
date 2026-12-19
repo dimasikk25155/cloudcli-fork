@@ -238,6 +238,10 @@
       "label": "Two-column sidebar (Projects → Sessions)",
       "description": "Projects rail with counters on the left, mail-style session list with previews beside it"
     },
+    "homeBoardLayout": {
+      "label": "Command Board & Pulse (desktop)",
+      "description": "Active-project cards on Home without a sidebar; focused project list and pinnable Pulse panel inside chat"
+    },
     "uiScale": {
       "title": "Readability",
       "label": "Interface scale",

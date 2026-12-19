@@ -1,0 +1,178 @@
+import type { Project } from '../../types/app';
+import type { AttentionItem } from '../attention/types';
+import type { RecentChatRow } from '../sidebar/utils/recentChats';
+
+import type { HomeBoardConfig } from './homeBoardStore';
+
+export type BoardStatusFilter = 'all' | 'waiting' | 'working' | 'done';
+
+export type BoardCounts = {
+  working: number;
+  waiting: number;
+  done: number;
+  failed: number;
+};
+
+export type HomeBoardProjectGroup = {
+  projectId: string;
+  projectName: string;
+  project: Project | null;
+  pinned: boolean;
+  waitingCount: number;
+  workingCount: number;
+  latestActivityAt: number;
+  rows: RecentChatRow[];
+};
+
+export function extractSessionPreview(
+  item: AttentionItem,
+): { kind: 'waiting' | 'working'; text: string } | null {
+  const detail = item.detail;
+  if (!detail) return null;
+
+  if (item.state === 'waiting') {
+    const raw =
+      detail.question?.trim() ||
+      detail.questions?.[0]?.question?.trim() ||
+      detail.excerpt?.trim() ||
+      '';
+    if (!raw) return null;
+    return { kind: 'waiting', text: raw.replace(/\s+/g, ' ') };
+  }
+
+  if (item.state === 'working') {
+    const raw = detail.excerpt?.trim() || detail.toolName?.trim() || '';
+    if (!raw) return null;
+    return { kind: 'working', text: raw.replace(/\s+/g, ' ') };
+  }
+
+  return null;
+}
+
+export function formatCompactAge(timestampMs: number, nowMs: number = Date.now()): string {
+  if (!Number.isFinite(timestampMs) || timestampMs <= 0) return '';
+  const diffSec = Math.max(0, Math.floor((nowMs - timestampMs) / 1000));
+  if (diffSec < 60) return 'сейчас';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} мин`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours} ч`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `${diffDays} дн`;
+}
+
+export function moveIdInList(ids: readonly string[], fromId: string, toId: string): string[] {
+  const fromIdx = ids.indexOf(fromId);
+  const toIdx = ids.indexOf(toId);
+  if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return [...ids];
+  const next = [...ids];
+  const [moved] = next.splice(fromIdx, 1);
+  next.splice(toIdx, 0, moved);
+  return next;
+}
+
+export function computeBoardCounts(rows: readonly RecentChatRow[]): BoardCounts {
+  let working = 0;
+  let waiting = 0;
+  let done = 0;
+  let failed = 0;
+  for (const row of rows) {
+    if (row.state === 'working') working++;
+    else if (row.state === 'waiting') waiting++;
+    else if (row.state === 'failed') failed++;
+    else done++;
+  }
+  return { working, waiting, done, failed };
+}
+
+function matchesStatusFilter(row: RecentChatRow, filter: BoardStatusFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'waiting') return row.state === 'waiting';
+  if (filter === 'working') return row.state === 'working';
+  return row.state === 'done' || row.state === 'failed';
+}
+
+export function groupRecentRowsByProject(input: {
+  rows: readonly RecentChatRow[];
+  projects: readonly Project[];
+  config: HomeBoardConfig;
+  filter: BoardStatusFilter;
+  query?: string;
+}): HomeBoardProjectGroup[] {
+  const { rows, projects, config, filter } = input;
+  const query = (input.query ?? '').trim().toLowerCase();
+  const projectById = new Map(projects.map((p) => [p.projectId, p]));
+  const pinnedProjects = new Set(config.pinnedProjectIds);
+  const pinnedSessions = new Set(config.pinnedSessionIds);
+  const projectOrderIndex = new Map(config.projectOrder.map((id, idx) => [id, idx]));
+
+  const buckets = new Map<string, RecentChatRow[]>();
+  for (const row of rows) {
+    if (!matchesStatusFilter(row, filter)) continue;
+    if (query) {
+      const hitTitle = row.title.toLowerCase().includes(query);
+      const hitProject = row.projectName.toLowerCase().includes(query);
+      if (!hitTitle && !hitProject) continue;
+    }
+    const existing = buckets.get(row.projectId);
+    if (existing) existing.push(row);
+    else buckets.set(row.projectId, [row]);
+  }
+
+  const groups: HomeBoardProjectGroup[] = [];
+  for (const [projectId, projectRows] of buckets.entries()) {
+    const project = projectById.get(projectId) ?? projectRows[0]?.project ?? null;
+    const sessionOrder = config.sessionOrderByProject[projectId] ?? [];
+    const sessionOrderIndex = new Map(sessionOrder.map((id, idx) => [id, idx]));
+
+    const sortedRows = [...projectRows].sort((a, b) => {
+      const aPin = pinnedSessions.has(a.sessionId) ? 0 : 1;
+      const bPin = pinnedSessions.has(b.sessionId) ? 0 : 1;
+      if (aPin !== bPin) return aPin - bPin;
+
+      const aOrd = sessionOrderIndex.get(a.sessionId);
+      const bOrd = sessionOrderIndex.get(b.sessionId);
+      if (aOrd !== undefined && bOrd !== undefined) return aOrd - bOrd;
+      if (aOrd !== undefined) return -1;
+      if (bOrd !== undefined) return 1;
+
+      return b.activityAt - a.activityAt || a.sessionId.localeCompare(b.sessionId);
+    });
+
+    const waitingCount = sortedRows.filter((r) => r.state === 'waiting').length;
+    const workingCount = sortedRows.filter((r) => r.state === 'working').length;
+    const latestActivityAt = sortedRows.reduce((max, r) => Math.max(max, r.activityAt), 0);
+
+    groups.push({
+      projectId,
+      projectName: project?.displayName || projectRows[0]?.projectName || projectId,
+      project,
+      pinned: pinnedProjects.has(projectId),
+      waitingCount,
+      workingCount,
+      latestActivityAt,
+      rows: sortedRows,
+    });
+  }
+
+  const hasCustomProjectOrder = config.projectOrder.length > 0;
+  groups.sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+
+    if (hasCustomProjectOrder) {
+      const aOrd = projectOrderIndex.get(a.projectId);
+      const bOrd = projectOrderIndex.get(b.projectId);
+      if (aOrd !== undefined && bOrd !== undefined) return aOrd - bOrd;
+      if (aOrd !== undefined) return -1;
+      if (bOrd !== undefined) return 1;
+    }
+
+    const aScore = (a.waitingCount > 0 ? 2 : 0) + (a.workingCount > 0 ? 1 : 0);
+    const bScore = (b.waitingCount > 0 ? 2 : 0) + (b.workingCount > 0 ? 1 : 0);
+    if (aScore !== bScore) return bScore - aScore;
+
+    return b.latestActivityAt - a.latestActivityAt || a.projectName.localeCompare(b.projectName);
+  });
+
+  return groups;
+}

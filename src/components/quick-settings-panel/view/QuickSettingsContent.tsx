@@ -1,4 +1,4 @@
-import { ArrowRightLeft, Columns2, Image as ImageIcon, Palette, Sparkles, Type } from 'lucide-react';
+import { ArrowRightLeft, Columns2, Image as ImageIcon, LayoutGrid, Palette, Sparkles, Type } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUiPreferences } from '../../../hooks/useUiPreferences';
 import { useSidebarFontScale } from '../../sidebar/hooks/useSidebarFontScale';
@@ -166,6 +166,14 @@ export default function QuickSettingsContent({
           icon={Columns2}
           checked={uiPreferences.sidebarInboxLayout}
           onCheckedChange={(checked) => setUiPreference('sidebarInboxLayout', checked)}
+        />
+        <QuickSettingsToggleRow
+          label={t('appearanceSettings.homeBoardLayout.label', {
+            defaultValue: 'Командная доска и Пульс',
+          })}
+          icon={LayoutGrid}
+          checked={uiPreferences.homeBoardLayout}
+          onCheckedChange={(checked) => setUiPreference('homeBoardLayout', checked)}
         />
         <div className="space-y-2 rounded-lg border border-transparent bg-muted/60 p-3">
           <div className="flex items-center justify-between gap-2 text-sm text-foreground">

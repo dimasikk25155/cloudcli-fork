@@ -37,6 +37,10 @@ const ALLOWED_KEYS = new Set([
   'sidebarVisible',
   // Two-column sidebar layout: Projects rail + Sessions inbox list.
   'sidebarInboxLayout',
+  // Desktop Command Board («Домой» grid of active projects + pinnable Pulse panel).
+  'homeBoardLayout',
+  // JSON string with density, preview toggle, pinned/ordered IDs and Pulse state/width.
+  'homeBoardConfig',
   // JSON-строка настроек вкладки «Все сессии»: sinceAt, excludedProjectIds, dismissed.
   'recentFeedConfig',
   'voiceEnabled',

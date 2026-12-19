@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import type { Project } from '../../types/app.js';
+import type { AttentionItem } from '../attention/types.js';
+import type { RecentChatRow } from '../sidebar/utils/recentChats.js';
+
+import {
+  computeBoardCounts,
+  extractSessionPreview,
+  formatCompactAge,
+  groupRecentRowsByProject,
+  moveIdInList,
+} from './homeBoardModel.js';
+import { DEFAULT_HOME_BOARD_CONFIG } from './homeBoardStore.js';
+
+const makeProject = (id: string, name: string): Project => ({
+  projectId: id,
+  displayName: name,
+  fullPath: `/tmp/${id}`,
+  path: `/tmp/${id}`,
+  sessions: [],
+});
+
+const makeRow = (
+  sessionId: string,
+  projectId: string,
+  projectName: string,
+  state: AttentionItem['state'],
+  activityAt: number,
+  title = sessionId,
+  detail: AttentionItem['detail'] = null,
+): RecentChatRow => {
+  const item: AttentionItem = {
+    sessionId,
+    projectId,
+    projectName,
+    provider: 'claude',
+    title,
+    state,
+    reason: state === 'waiting' ? 'ask' : null,
+    detail,
+    updatedAt: new Date(activityAt).toISOString(),
+    unread: state === 'waiting',
+  };
+  return {
+    sessionId,
+    projectId,
+    projectName,
+    title,
+    provider: 'claude',
+    state,
+    unread: item.unread,
+    activityAt,
+    project: makeProject(projectId, projectName),
+    item,
+  };
+};
+
+test('groupRecentRowsByProject puts pinned and waiting projects first', () => {
+  const rows = [
+    makeRow('s-done', 'p-done', 'Done Project', 'done', 5000),
+    makeRow('s-work', 'p-work', 'Work Project', 'working', 3000),
+    makeRow('s-wait', 'p-wait', 'Wait Project', 'waiting', 2000),
+    makeRow('s-pin', 'p-pin', 'Pinned Project', 'done', 1000),
+  ];
+  const groups = groupRecentRowsByProject({
+    rows,
+    projects: rows.map((r) => r.project!),
+    config: { ...DEFAULT_HOME_BOARD_CONFIG, pinnedProjectIds: ['p-pin'] },
+    filter: 'all',
+  });
+  assert.deepEqual(groups.map((g) => g.projectId), ['p-pin', 'p-wait', 'p-work', 'p-done']);
+});
+
+test('groupRecentRowsByProject honours manual projectOrder and sessionOrder', () => {
+  const rows = [
+    makeRow('a1', 'pa', 'Alpha', 'done', 1000),
+    makeRow('a2', 'pa', 'Alpha', 'done', 2000),
+    makeRow('a3', 'pa', 'Alpha', 'done', 3000),
+    makeRow('b1', 'pb', 'Beta', 'waiting', 4000),
+  ];
+  const groups = groupRecentRowsByProject({
+    rows,
+    projects: [makeProject('pa', 'Alpha'), makeProject('pb', 'Beta')],
+    config: {
+      ...DEFAULT_HOME_BOARD_CONFIG,
+      projectOrder: ['pa', 'pb'],
+      sessionOrderByProject: { pa: ['a1', 'a3', 'a2'] },
+    },
+    filter: 'all',
+  });
+  assert.deepEqual(groups.map((g) => g.projectId), ['pa', 'pb']);
+  assert.deepEqual(groups[0].rows.map((r) => r.sessionId), ['a1', 'a3', 'a2']);
+});
+
+test('groupRecentRowsByProject filters by status and query', () => {
+  const rows = [
+    makeRow('s1', 'p1', 'Dolphin Anty', 'waiting', 2000, 'Прокси слот'),
+    makeRow('s2', 'p1', 'Dolphin Anty', 'done', 3000, 'Старый чат'),
+    makeRow('s3', 'p2', 'TikTok Ads', 'working', 4000, 'Ролик Казахстан'),
+  ];
+  const waitingOnly = groupRecentRowsByProject({
+    rows,
+    projects: [makeProject('p1', 'Dolphin Anty'), makeProject('p2', 'TikTok Ads')],
+    config: DEFAULT_HOME_BOARD_CONFIG,
+    filter: 'waiting',
+  });
+  assert.equal(waitingOnly.length, 1);
+  assert.deepEqual(waitingOnly[0].rows.map((r) => r.sessionId), ['s1']);
+
+  const searched = groupRecentRowsByProject({
+    rows,
+    projects: [makeProject('p1', 'Dolphin Anty'), makeProject('p2', 'TikTok Ads')],
+    config: DEFAULT_HOME_BOARD_CONFIG,
+    filter: 'all',
+    query: 'казахстан',
+  });
+  assert.equal(searched.length, 1);
+  assert.equal(searched[0].projectId, 'p2');
+});
+
+test('extractSessionPreview returns question for waiting and tool/excerpt for working', () => {
+  const waitRow = makeRow('w1', 'p1', 'A', 'waiting', 1000, 'T', { question: 'Оставить режим?' });
+  const workRow = makeRow('r1', 'p1', 'A', 'working', 1000, 'T', { excerpt: 'Собираю сборку' });
+  const doneRow = makeRow('d1', 'p1', 'A', 'done', 1000, 'T', { excerpt: 'Готово' });
+  assert.deepEqual(extractSessionPreview(waitRow.item), { kind: 'waiting', text: 'Оставить режим?' });
+  assert.deepEqual(extractSessionPreview(workRow.item), { kind: 'working', text: 'Собираю сборку' });
+  assert.equal(extractSessionPreview(doneRow.item), null);
+});
+
+test('computeBoardCounts, moveIdInList, and formatCompactAge behave deterministically', () => {
+  const rows = [
+    makeRow('1', 'p1', 'A', 'working', 1000),
+    makeRow('2', 'p1', 'A', 'waiting', 1000),
+    makeRow('3', 'p1', 'A', 'done', 1000),
+    makeRow('4', 'p1', 'A', 'failed', 1000),
+  ];
+  assert.deepEqual(computeBoardCounts(rows), { working: 1, waiting: 1, done: 1, failed: 1 });
+  assert.deepEqual(moveIdInList(['a', 'b', 'c'], 'c', 'a'), ['c', 'a', 'b']);
+  const now = 10 * 86400_000;
+  assert.equal(formatCompactAge(now - 20_000, now), 'сейчас');
+  assert.equal(formatCompactAge(now - 5 * 60_000, now), '5 мин');
+  assert.equal(formatCompactAge(now - 3 * 3600_000, now), '3 ч');
+  assert.equal(formatCompactAge(now - 2 * 86400_000, now), '2 дн');
+});

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -10,6 +10,7 @@ import { PaletteOpsProvider, usePaletteOpsRegister } from '../../contexts/Palett
 import { useDeviceSettings } from '../../hooks/useDeviceSettings';
 import { useSessionProtection } from '../../hooks/useSessionProtection';
 import { useProjectsState } from '../../hooks/useProjectsState';
+import { useUiPreferences } from '../../hooks/useUiPreferences';
 import { runLocalQueueMigration } from '../chat/queued/runLocalQueueMigration';
 import { useUiPreferencesSync } from '../../hooks/useUiPreferencesSync';
 import { useAttentionSync } from '../attention/useAttention';
@@ -24,6 +25,15 @@ import { usePlannerAttention } from '../consigliere/usePlannerAttention';
 import ToolPanelsHost from '../tools/ToolPanelsHost';
 import { getOpenSidebarProject, onProjectSessionsRequest } from '../sidebar/utils/openProjectSessions';
 import { SidebarAutoHideContext, useSidebarAutoHide } from '../sidebar/hooks/useSidebarAutoHide';
+import { useRecentChats } from '../sidebar/hooks/useRecentChats';
+import type { RecentChatRow } from '../sidebar/utils/recentChats';
+import HomeBoardView from '../home-board/HomeBoardView';
+import ProjectFocusedSidebar from '../home-board/ProjectFocusedSidebar';
+import PulsePanel, { PulseHeaderButton, type PulseEffectiveMode } from '../home-board/PulsePanel';
+import { computeBoardCounts, type BoardStatusFilter } from '../home-board/homeBoardModel';
+import { useHomeBoardConfig } from '../home-board/useHomeBoardConfig';
+import { draftStorageKey } from '../chat/utils/chatInstance';
+import type { Project } from '../../types/app';
 
 import { computeKeyboardInsets } from './keyboard-insets';
 
@@ -66,6 +76,8 @@ function AppContentInner() {
   const { sessionId } = useParams<{ sessionId?: string }>();
   const { t } = useTranslation('common');
   const { isMobile } = useDeviceSettings({ trackPWA: false });
+  const { preferences } = useUiPreferences();
+  const isDesktopBoard = !isMobile && preferences.homeBoardLayout;
   // Панель проектов на компьютере прячется, пока курсор не у левого края.
   const sidebarAutoHide = useSidebarAutoHide(isMobile);
   const { ws, sendMessage, subscribe } = useWebSocket();
@@ -113,6 +125,90 @@ function AppContentInner() {
   const { items: plannerAttention } = usePlannerAttention();
   const isHome = selectedProject === null;
   const onNavSurface = isMobile && (isHome || sidebarOpen);
+
+  // Desktop Command Board + pinnable Pulse state.
+  const [boardFilter, setBoardFilter] = useState<BoardStatusFilter>('all');
+  const [boardQuery, setBoardQuery] = useState('');
+  const [pulseFloatingOpen, setPulseFloatingOpen] = useState(false);
+  const lastEscAtRef = useRef(0);
+  const homeBoard = useHomeBoardConfig(isDesktopBoard);
+  const recentFeed = useRecentChats({
+    enabled: isDesktopBoard,
+    projects,
+    query: '',
+    selectedSessionId: selectedSession?.id ?? null,
+  });
+
+  const effectivePulseMode: PulseEffectiveMode =
+    homeBoard.config.pulseMode === 'pinned' ? 'pinned' : (pulseFloatingOpen ? 'open' : 'closed');
+  const boardCounts = useMemo(() => computeBoardCounts(recentFeed.rows), [recentFeed.rows]);
+
+  const handleTogglePulse = useCallback(() => {
+    if (effectivePulseMode === 'closed') {
+      setPulseFloatingOpen(true);
+    } else if (homeBoard.config.pulseMode === 'pinned') {
+      homeBoard.setPulseMode('closed');
+      setPulseFloatingOpen(false);
+    } else {
+      setPulseFloatingOpen(false);
+    }
+  }, [effectivePulseMode, homeBoard]);
+
+  const handleTogglePinPulse = useCallback(() => {
+    if (homeBoard.config.pulseMode === 'pinned') {
+      homeBoard.setPulseMode('closed');
+      setPulseFloatingOpen(true);
+    } else {
+      homeBoard.setPulseMode('pinned');
+      setPulseFloatingOpen(false);
+    }
+  }, [homeBoard]);
+
+  const handleOpenBoardRow = useCallback((row: RecentChatRow) => {
+    if (homeBoard.config.pulseMode !== 'pinned') setPulseFloatingOpen(false);
+    navigate(`/session/${row.sessionId}`);
+  }, [homeBoard.config.pulseMode, navigate]);
+
+  const handlePulseFilterClick = useCallback((filter: BoardStatusFilter) => {
+    setBoardFilter(filter);
+    if (!isHome) goHome();
+  }, [goHome, isHome]);
+
+  const handleQuickStartFromPulse = useCallback((project: Project, text: string) => {
+    const trimmed = text.trim();
+    if (trimmed) {
+      try {
+        localStorage.setItem(draftStorageKey(project.projectId, null), trimmed);
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+    if (homeBoard.config.pulseMode !== 'pinned') setPulseFloatingOpen(false);
+    handleNewSession(project);
+  }, [handleNewSession, homeBoard.config.pulseMode]);
+
+  useEffect(() => {
+    if (!isDesktopBoard || isHome) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (document.querySelector('[role="dialog"]')) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) {
+        const value = (target as HTMLInputElement | HTMLTextAreaElement).value;
+        if (value && value.length > 0) return;
+      }
+      const now = Date.now();
+      if (now - lastEscAtRef.current < 450) {
+        lastEscAtRef.current = 0;
+        goHome();
+      } else {
+        lastEscAtRef.current = now;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [goHome, isDesktopBoard, isHome]);
 
   // Ушли с «Домой» и из шторки (открыли чат, расширили окно) — поиск кончился:
   // вернувшись, человек видит все проекты, а не остаток прошлого запроса.
@@ -331,11 +427,65 @@ function AppContentInner() {
     />
   ) : null;
 
+  const pulseToggleNode = isDesktopBoard ? (
+    <PulseHeaderButton
+      active={effectivePulseMode !== 'closed'}
+      waitingCount={boardCounts.waiting}
+      onClick={handleTogglePulse}
+    />
+  ) : undefined;
+
+  const desktopHomeBoardNode = isDesktopBoard ? (
+    <HomeBoardView
+      projects={projects}
+      rows={recentFeed.rows}
+      dismissedRows={recentFeed.dismissedRows}
+      excludedProjectIds={recentFeed.excludedProjectIds}
+      config={homeBoard.config}
+      filter={boardFilter}
+      query={boardQuery}
+      undo={recentFeed.undo}
+      restoring={recentFeed.restoring}
+      pulseToggle={pulseToggleNode}
+      onFilterChange={setBoardFilter}
+      onQueryChange={setBoardQuery}
+      onDensityChange={homeBoard.setDensity}
+      onShowPreviewChange={homeBoard.setShowPreview}
+      onTogglePinProject={homeBoard.togglePinProject}
+      onTogglePinSession={homeBoard.togglePinSession}
+      onReorderProjects={homeBoard.reorderProjects}
+      onReorderSessions={homeBoard.reorderSessions}
+      onResetOrder={homeBoard.resetProjectOrder}
+      onOpenSession={handleOpenBoardRow}
+      onCloseChat={recentFeed.closeChat}
+      onRestoreDismissed={recentFeed.restoreDismissed}
+      onToggleExcludeProject={recentFeed.toggleExcludeProject}
+      onResetFeed={recentFeed.resetFeed}
+      onUndo={recentFeed.restoreLast}
+      onProjectSelect={handleProjectSelect}
+      onNewSession={handleNewSession}
+      onToggleStarProject={handleToggleStar}
+      onShowSettings={openSettingsDefault}
+    />
+  ) : undefined;
+
   return (
     <SidebarAutoHideContext.Provider value={sidebarAutoHide.control}>
     <div className="app-shell fixed inset-0 flex">
       {isMobile && themeBackground}
-      {!isMobile && sidebarAutoHide.active ? (
+      {isDesktopBoard ? (
+        !isHome && selectedProject ? (
+          <ProjectFocusedSidebar
+            project={selectedProject}
+            selectedSessionId={selectedSession?.id ?? null}
+            onSessionSelect={sidebarSharedProps.onSessionSelect}
+            onNewSession={handleNewSession}
+            onLoadMoreSessions={sidebarSharedProps.onLoadMoreSessions}
+            onGoHome={goHome}
+            onShowSettings={openSettingsDefault}
+          />
+        ) : null
+      ) : !isMobile && sidebarAutoHide.active ? (
         <>
           {/* Автоскрытие: панель всегда в DOM и выезжает поверх чата
               transform'ом — колонка чата не перестраивается. Полоска у
@@ -440,8 +590,33 @@ function AppContentInner() {
           onStartNewChat={handleNewSession}
           navQuery={isMobile ? navQuery : undefined}
           navSearchActive={isMobile && navSearchOpen}
+          desktopHomeBoard={desktopHomeBoardNode}
+          showComposerHomeButton={isDesktopBoard}
+          pulseToggle={pulseToggleNode}
         />
       </div>
+
+      {isDesktopBoard && (
+        <PulsePanel
+          mode={effectivePulseMode}
+          width={homeBoard.config.pulseWidth}
+          rows={recentFeed.rows}
+          projects={projects}
+          pinnedSessionIds={homeBoard.config.pinnedSessionIds}
+          activeFilter={boardFilter}
+          onOpen={() => setPulseFloatingOpen(true)}
+          onClose={() => {
+            if (homeBoard.config.pulseMode === 'pinned') homeBoard.setPulseMode('closed');
+            setPulseFloatingOpen(false);
+          }}
+          onTogglePin={handleTogglePinPulse}
+          onWidthChange={homeBoard.setPulseWidth}
+          onFilterClick={handlePulseFilterClick}
+          onOpenSession={handleOpenBoardRow}
+          onTogglePinSession={homeBoard.togglePinSession}
+          onQuickStart={handleQuickStartFromPulse}
+        />
+      )}
 
       <BottomBar
         isMobile={isMobile}
