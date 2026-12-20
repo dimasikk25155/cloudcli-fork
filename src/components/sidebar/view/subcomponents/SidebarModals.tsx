@@ -1,9 +1,10 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { AlertTriangle, EyeOff, Trash2 } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import { Button } from '../../../../shared/view/ui';
 import Settings from '../../../settings/view/Settings';
+import { SessionDeleteIdeasSection } from '../../../improvement-ideas/SessionIdeasReviewModal';
 import type { Project } from '../../../../types/app';
 import type { ReleaseInfo } from '../../../../types/sharedTypes';
 import type { InstallMode } from '../../../../hooks/useVersionCheck';
@@ -31,6 +32,7 @@ type SidebarModalsProps = {
   sessionDeleteConfirmation: SessionDeleteConfirmation | null;
   onCancelDeleteSession: () => void;
   onConfirmDeleteSession: (hardDelete?: boolean) => void;
+  onOpenSessionFromDelete?: (sessionId: string) => void;
   t: TFunction;
 };
 
@@ -61,8 +63,13 @@ export default function SidebarModals({
   sessionDeleteConfirmation,
   onCancelDeleteSession,
   onConfirmDeleteSession,
+  onOpenSessionFromDelete,
   t,
 }: SidebarModalsProps) {
+  const [deleteModalHasIdeas, setDeleteModalHasIdeas] = useState(false);
+  useEffect(() => {
+    if (!sessionDeleteConfirmation) setDeleteModalHasIdeas(false);
+  }, [sessionDeleteConfirmation]);
   // Settings expects project identity/path fields to be present for dropdown labels and local-scope MCP config.
   const settingsProjects = useMemo(
     () => projects.map(normalizeProjectForSettings),
@@ -148,7 +155,11 @@ export default function SidebarModals({
       {sessionDeleteConfirmation &&
         ReactDOM.createPortal(
           <div className={CONFIRM_OVERLAY}>
-            <div className="w-full max-w-md overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
+            <div
+              className={`flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl transition-[max-width] ${
+                deleteModalHasIdeas ? 'max-w-xl' : 'max-w-md'
+              }`}
+            >
               <div className="p-6">
                 <div className="flex items-start gap-4">
                   <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-destructive/15">
@@ -173,6 +184,16 @@ export default function SidebarModals({
                   </div>
                 </div>
               </div>
+              <SessionDeleteIdeasSection
+                key={sessionDeleteConfirmation.sessionId}
+                sessionId={sessionDeleteConfirmation.sessionId}
+                disabled={sessionDeleteConfirmation.isArchived}
+                onHasIdeasChange={setDeleteModalHasIdeas}
+                onImplemented={(sessionId) => {
+                  onOpenSessionFromDelete?.(sessionId);
+                  onCancelDeleteSession();
+                }}
+              />
               <div className="flex flex-col gap-2 border-t border-border bg-muted/30 p-4">
                 {!sessionDeleteConfirmation.isArchived && (
                   <Button

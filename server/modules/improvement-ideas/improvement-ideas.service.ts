@@ -8,7 +8,7 @@ import { isAdminUser, canUserAccessSession } from '@/shared/project-access.js';
 import { isModOn } from '@/shared/mods.js';
 
 import { detectSecrets } from '../../../shared/secret-detect.js';
-import type { ImprovementIdea } from '../../../shared/improvement-ideas.js';
+import type { ImprovementIdea, ImprovementIdeaDecision } from '../../../shared/improvement-ideas.js';
 
 import { extractImprovementIdeas } from './idea-parser.js';
 import { writeIdeasVault } from './idea-vault.js';
@@ -108,11 +108,28 @@ export function createImprovementIdeasService(deps: {
       await syncProject(userId, ready[0].project_path);
       return rows.map(row => item(improvementIdeasDb.get(row.id)!));
     },
-    async decide(userId: number, id: number, action: 'implement' | 'later') {
+    async skipBatch(userId: number, sessionId: string, ids: number[]) {
+      check(userId, sessionId);
+      if (!Array.isArray(ids) || !ids.length || ids.some(id => !Number.isSafeInteger(id) || id < 1)) {
+        throw new IdeaError(400, 'Нужен список идей');
+      }
+      const rows = [...new Set(ids)].map(id => owned(userId, id));
+      if (rows.some(row => row.session_id !== sessionId)) throw new IdeaError(400, 'Все идеи должны быть из текущего чата');
+      const ready = rows.filter(row => row.status === 'proposed' || row.status === 'later');
+      if (!ready.length) return rows.map(item);
+      if (!improvementIdeasDb.transitionBatch(ready, 'skipped')) throw new IdeaError(409, 'Список идей изменился. Обнови его и повтори.');
+      await syncProject(userId, ready[0].project_path);
+      return rows.map(row => item(improvementIdeasDb.get(row.id)!));
+    },
+    async decide(userId: number, id: number, action: ImprovementIdeaDecision) {
       const row = owned(userId, id);
       if (row.status === 'started' || row.status === 'starting') return item(row);
       if (action === 'later') {
-        improvementIdeasDb.transition(id, row.status, 'later');
+        if (row.status !== 'later') improvementIdeasDb.transition(id, row.status, 'later');
+      } else if (action === 'skip') {
+        if (row.status !== 'skipped') improvementIdeasDb.transition(id, row.status, 'skipped');
+      } else if (action === 'restore') {
+        if (row.status !== 'proposed') improvementIdeasDb.transition(id, row.status, 'proposed');
       } else {
         if (!control) throw new IdeaError(503, 'Запуск пока недоступен');
         if (!improvementIdeasDb.transition(id, row.status, 'starting')) return item(improvementIdeasDb.get(id)!);

@@ -214,3 +214,56 @@ test('batch database claim is atomic on a stale status', async () => {
   assert.equal(improvementIdeasDb.get(ids[0])!.status, 'proposed');
   assert.equal(improvementIdeasDb.get(ids[1])!.status, 'later');
 });
+
+test('skip, restore, and skipBatch update statuses, vault text, and exclude skipped from implementBatch', async () => {
+  const skipVault = path.join(directory, 'vault-skip');
+  await mkdir(skipVault, { recursive: true });
+  const skipProject = path.join(directory, 'skip-project');
+  projectsDb.createProjectPath(skipProject);
+  const skipService = createImprovementIdeasService({ vaultDir: () => skipVault, enabled: () => true });
+  const sessionId = 'batch-skip-flow';
+  sessionsDb.createAppSession(sessionId, 'codex', skipProject);
+  await skipService.capture(sessionId, admin, ['💡 Что можно улучшить дальше: First skip-flow.', '💡 Что можно улучшить дальше: Second skip-flow.']);
+  const rows = skipService.list(admin, sessionId).filter(row => row.sessionId === sessionId);
+  const ids = rows.map(row => row.id);
+
+  const skipped = await skipService.decide(admin, rows[0].id, 'skip');
+  assert.equal(skipped.status, 'skipped');
+  const vaultText = await readFile(path.join(skipVault, skipped.vaultPath!), 'utf8');
+  assert.match(vaultText, /Статус: Пропущено/);
+
+  let startedContent = '';
+  skipService.setRunControl({ start: input => { startedContent = input.content; return true; } });
+  const implemented = await skipService.implementBatch(admin, sessionId, ids);
+  assert.equal(implemented.find(r => r.id === rows[0].id)?.status, 'skipped');
+  assert.equal(implemented.find(r => r.id === rows[1].id)?.status, 'started');
+  assert.ok(!startedContent.includes(rows[0].text));
+  assert.ok(startedContent.includes(rows[1].text));
+
+  const restored = await skipService.decide(admin, rows[0].id, 'restore');
+  assert.equal(restored.status, 'proposed');
+
+  const restSession = 'batch-skip-rest';
+  sessionsDb.createAppSession(restSession, 'codex', skipProject);
+  await skipService.capture(restSession, admin, ['💡 Что можно улучшить дальше: Third skip-rest.', '💡 Что можно улучшить дальше: Fourth skip-rest.']);
+  const restIds = skipService.list(admin, restSession).filter(row => row.sessionId === restSession).map(row => row.id);
+  const app = express(); app.use(express.json());
+  app.use((req, _res, next) => { (req as unknown as { user: unknown }).user = { id: admin, role: 'admin' }; next(); });
+  app.use('/ideas', createImprovementIdeasRouter(skipService));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    const response = await fetch(`${origin}/ideas/skip-batch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: restSession, ids: restIds }),
+    });
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as { ideas: Array<{ status: string }> };
+    assert.equal(body.ideas.length, 2);
+    assert.ok(body.ideas.every(item => item.status === 'skipped'));
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});

@@ -23,6 +23,8 @@ import BottomBar from '../bottom-bar/BottomBar';
 import { pickNewChatProject, settingsTabForAttention } from '../bottom-bar/bottomBarModel';
 import { usePlannerAttention } from '../consigliere/usePlannerAttention';
 import ToolPanelsHost from '../tools/ToolPanelsHost';
+import { SessionIdeasReviewHost } from '../improvement-ideas/SessionIdeasReviewModal';
+import { sessionIdeasGate } from '../improvement-ideas/sessionIdeasGate';
 import { getOpenSidebarProject, onProjectSessionsRequest } from '../sidebar/utils/openProjectSessions';
 import { SidebarAutoHideContext, useSidebarAutoHide } from '../sidebar/hooks/useSidebarAutoHide';
 import { useRecentChats } from '../sidebar/hooks/useRecentChats';
@@ -207,17 +209,33 @@ function AppContentInner() {
     await Promise.all([refreshProjectsSilently(), attentionStore.refresh()]);
   }, [refreshProjectsSilently]);
 
-  const handleArchiveBoardSession = useCallback(async (row: RecentChatRow) => {
-    try {
-      const response = await api.deleteSession(row.sessionId, false);
-      if (!response.ok) {
-        console.warn('[AppContent] Failed to archive session:', response.status);
-        return;
-      }
-      await Promise.all([refreshProjectsSilently(), attentionStore.refresh()]);
-    } catch (error) {
-      console.warn('[AppContent] Failed to archive session:', error);
-    }
+  const handleCloseBoardChat = useCallback((row: RecentChatRow) => {
+    void sessionIdeasGate.guardClose({
+      sessionId: row.sessionId,
+      sessionTitle: row.title || row.item.title || 'Чат',
+      actionKind: 'hide',
+      proceed: () => recentFeed.closeChat(row),
+    });
+  }, [recentFeed]);
+
+  const handleArchiveBoardSession = useCallback((row: RecentChatRow) => {
+    void sessionIdeasGate.guardClose({
+      sessionId: row.sessionId,
+      sessionTitle: row.title || row.item.title || 'Чат',
+      actionKind: 'archive',
+      proceed: async () => {
+        try {
+          const response = await api.deleteSession(row.sessionId, false);
+          if (!response.ok) {
+            console.warn('[AppContent] Failed to archive session:', response.status);
+            return;
+          }
+          await Promise.all([refreshProjectsSilently(), attentionStore.refresh()]);
+        } catch (error) {
+          console.warn('[AppContent] Failed to archive session:', error);
+        }
+      },
+    });
   }, [refreshProjectsSilently]);
 
   useEffect(() => {
@@ -501,7 +519,7 @@ function AppContentInner() {
       onReorderSessions={homeBoard.reorderSessions}
       onResetOrder={homeBoard.resetProjectOrder}
       onOpenSession={handleOpenBoardRow}
-      onCloseChat={recentFeed.closeChat}
+      onCloseChat={handleCloseBoardChat}
       onRenameSession={handleRenameBoardSession}
       onArchiveSession={handleArchiveBoardSession}
       onRestoreDismissed={recentFeed.restoreDismissed}
@@ -528,7 +546,7 @@ function AppContentInner() {
       onTogglePinProject={homeBoard.togglePinProject}
       onTogglePinSession={homeBoard.togglePinSession}
       onOpenSession={handleOpenBoardRow}
-      onCloseChat={recentFeed.closeChat}
+      onCloseChat={handleCloseBoardChat}
       onResetFeed={recentFeed.resetFeed}
       onUndo={recentFeed.restoreLast}
       onNewSession={handleNewSession}
@@ -678,7 +696,7 @@ function AppContentInner() {
           onOpenSession={handleOpenBoardRow}
           onTogglePinSession={homeBoard.togglePinSession}
           onQuickStart={handleQuickStartFromPulse}
-          onHideSession={recentFeed.closeChat}
+          onHideSession={handleCloseBoardChat}
           onRenameSession={handleRenameBoardSession}
           onArchiveSession={handleArchiveBoardSession}
         />
@@ -717,6 +735,8 @@ function AppContentInner() {
       {/* Экраны «Инструментов»: открываются ссылкой, уведомлением и кнопками
           из любого места, в том числе при свёрнутой шторке. */}
       <ToolPanelsHost onOpenSettings={openSettingsDefault} />
+
+      <SessionIdeasReviewHost onOpenSession={(targetSessionId) => navigate(`/session/${targetSessionId}`)} />
 
       <CommandPalette
         selectedProject={selectedProject}

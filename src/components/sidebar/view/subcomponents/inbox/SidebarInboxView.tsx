@@ -42,6 +42,7 @@ import { api } from '../../../../../utils/api';
 import { cn } from '../../../../../lib/utils';
 import type { SessionActivityMap } from '../../../../../hooks/useSessionProtection';
 import { useModEnabled } from '../../../../../hooks/useModEnabled';
+import { sessionIdeasGate } from '../../../../improvement-ideas/sessionIdeasGate';
 import type { LLMProvider, Project, ProjectSession } from '../../../../../types/app';
 import { attentionStore, useAttention } from '../../../../attention/useAttention';
 import ProjectIcon from '../../../../app-icon/ProjectIcon';
@@ -437,7 +438,7 @@ export default function SidebarInboxView({
     onSessionSelect(session, project.projectId);
   };
 
-  const handleQuickArchive = (session: SessionWithProvider, title: string) => {
+  const executeQuickArchive = (session: SessionWithProvider, title: string) => {
     const id = String(session.id);
     setArchiveError(null);
     setClosedIds((prev) => {
@@ -470,6 +471,15 @@ export default function SidebarInboxView({
         setArchiveError('Не удалось архивировать чат');
       }
     })();
+  };
+
+  const handleQuickArchive = (session: SessionWithProvider, title: string) => {
+    void sessionIdeasGate.guardClose({
+      sessionId: String(session.id),
+      sessionTitle: title,
+      actionKind: 'archive',
+      proceed: () => executeQuickArchive(session, title),
+    });
   };
 
   const handleUndoArchive = () => {

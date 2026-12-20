@@ -19,6 +19,7 @@ import type { LLMProvider } from '../../../types/app';
 import type { RecentChatRow } from '../utils/recentChats';
 import AttentionHub from '../../attention/view/AttentionHub';
 import { knownProvider } from '../../attention/utils/provider';
+import { sessionIdeasGate } from '../../improvement-ideas/sessionIdeasGate';
 import type { SessionWithProvider, SidebarProps } from '../types/types';
 
 import SidebarCollapsed from './subcomponents/SidebarCollapsed';
@@ -243,7 +244,14 @@ function Sidebar({
     onRestoreDismissed: recentChats.restoreDismissed,
     onResetFeed: recentChats.resetFeed,
     onOpen: openRecentChat,
-    onClose: recentChats.closeChat,
+    onClose: (row: RecentChatRow) => {
+      void sessionIdeasGate.guardClose({
+        sessionId: row.sessionId,
+        sessionTitle: row.title || row.item.title || 'Чат',
+        actionKind: 'hide',
+        proceed: () => recentChats.closeChat(row),
+      });
+    },
     onUndo: recentChats.restoreLast,
     t,
   };
@@ -332,6 +340,18 @@ function Sidebar({
         sessionDeleteConfirmation={sessionDeleteConfirmation}
         onCancelDeleteSession={() => setSessionDeleteConfirmation(null)}
         onConfirmDeleteSession={confirmDeleteSession}
+        onOpenSessionFromDelete={(targetSessionId) => {
+          if (sessionDeleteConfirmation) {
+            openChatById({
+              sessionId: targetSessionId,
+              projectId: sessionDeleteConfirmation.projectId ?? '',
+              provider: sessionDeleteConfirmation.provider,
+              title: sessionDeleteConfirmation.sessionTitle || null,
+            });
+          } else {
+            onSessionSelect({ id: targetSessionId });
+          }
+        }}
         t={t}
       />
 

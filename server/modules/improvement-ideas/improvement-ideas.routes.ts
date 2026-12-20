@@ -26,13 +26,18 @@ export function createImprovementIdeasRouter(service: ImprovementIdeasService = 
         if (typeof sessionId !== 'string' || !sessionId.trim()) throw new IdeaError(400, 'Нужен чат');
         res.json({ ideas: await service.implementBatch(userId, sessionId, ids) }); return;
       }
+      if (req.method === 'POST' && req.path === '/skip-batch') {
+        const { sessionId, ids } = req.body ?? {};
+        if (typeof sessionId !== 'string' || !sessionId.trim()) throw new IdeaError(400, 'Нужен чат');
+        res.json({ ideas: await service.skipBatch(userId, sessionId, ids) }); return;
+      }
       const match = /^\/(\d+)\/(decision|sync)$/.exec(req.path);
       if (!match || req.method !== 'POST') { next(); return; }
       const id = Number(match[1]);
       if (!Number.isSafeInteger(id) || id < 1) throw new IdeaError(400, 'Неверная идея');
       if (match[2] === 'sync') { res.json({ idea: await service.sync(userId, id) }); return; }
       const action = req.body?.action;
-      if (action !== 'implement' && action !== 'later') throw new IdeaError(400, 'Неверное действие');
+      if (action !== 'implement' && action !== 'later' && action !== 'skip' && action !== 'restore') throw new IdeaError(400, 'Неверное действие');
       res.json({ idea: await service.decide(userId, id, action) });
     } catch (error) {
       if (error instanceof IdeaError) { res.status(error.statusCode).json({ error: error.message }); return; }

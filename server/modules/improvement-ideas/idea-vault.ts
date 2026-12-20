@@ -6,7 +6,13 @@ import type { IdeaRow } from '@/modules/database/index.js';
 
 const START = '<!-- neo3-ideas:start -->';
 const END = '<!-- neo3-ideas:end -->';
-const statuses = { proposed: 'Предложено', later: 'Позже', starting: 'Запуск не подтверждён; проверь исходный чат', started: 'Запущено (результат см. в чате)' };
+const statuses = {
+  proposed: 'Предложено',
+  later: 'Позже',
+  skipped: 'Пропущено',
+  starting: 'Запуск не подтверждён; проверь исходный чат',
+  started: 'Запущено (результат см. в чате)',
+};
 
 /** Dedicated managed section: human additions outside it survive every sync. */
 export async function writeIdeasVault(root: string, projectPath: string, userId: number, rows: IdeaRow[]): Promise<string> {
