@@ -7,6 +7,12 @@ import {
 import { getKimiUsage } from '../shared/kimi-usage.js';
 import { getSessionUsageHistory } from '../shared/session-usage.js';
 import { getProjectStats } from '../shared/project-stats.js';
+import { isAdminUser } from '../shared/project-access.js';
+import {
+  getUsageBreakdown,
+  getUsageHistoryFromAudit,
+  parseBreakdownRange,
+} from '../shared/usage-breakdown.js';
 import { projectsDb, userProjectAccessDb } from '../modules/database/index.js';
 import { getCodexUsage, getGeminiUsage } from '../modules/providers/index.js';
 
@@ -83,14 +89,38 @@ export function filterUsageHistoryForPaths(days, paths) {
 
 router.get('/history', async (req, res) => {
   try {
-    const all = await getSessionUsageHistory();
-    const days = !req.user || req.user.role === 'admin'
+    // Prefer the millisecond SQL audit log (covers Gemini, Claude, Grok, Codex);
+    // fall back to scanning disk transcripts only on an empty audit table.
+    const fromAudit = getUsageHistoryFromAudit();
+    const all = fromAudit.length > 0 ? fromAudit : await getSessionUsageHistory();
+    const days = !req.user || isAdminUser(req.user)
       ? all
       : filterUsageHistoryForPaths(all, accessibleProjectPaths(req.user));
     res.json({ ok: true, days });
   } catch (error) {
     console.error('Error building usage history:', error);
     res.status(500).json({ ok: false, error: 'Failed to build usage history' });
+  }
+});
+
+// Drill-down User -> Project -> Session breakdown with API USD estimates and
+// calibrated share of the live Antigravity weekly subscription limit.
+// Admins see every user; teammates see only their own runs in granted projects.
+router.get('/breakdown', async (req, res) => {
+  try {
+    const range = parseBreakdownRange(req.query.range);
+    const forceLimitsRefresh = req.query.refresh === '1';
+    const admin = !req.user || isAdminUser(req.user);
+    const data = await getUsageBreakdown({
+      range,
+      forceLimitsRefresh,
+      restrictToUserId: admin ? null : req.user.id,
+      allowedProjectPaths: admin ? null : accessibleProjectPaths(req.user),
+    });
+    res.json({ ok: true, ...data });
+  } catch (error) {
+    console.error('Error building usage breakdown:', error);
+    res.status(500).json({ ok: false, error: 'Failed to build usage breakdown' });
   }
 });
 

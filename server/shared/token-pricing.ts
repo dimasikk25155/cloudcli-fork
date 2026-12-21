@@ -81,6 +81,16 @@ const MODEL_RATES: Array<[prefix: string, rates: ModelRates | null, window: numb
   ['k2', null, 256_000],
   ['gpt-', null, 400_000],
   ['o3', null, 200_000],
+  // Google Gemini 4 — published paid-tier API rates (ai.google.dev, Dec 2026),
+  // USD per 1M tokens (input / output incl. thoughts / cached input read).
+  // Orchestrator routes through Neon or Carbon; longer prefix wins.
+  ['gemini-4-carbon', { input: 4, output: 20, contextWindow: 1_000_000, cacheRead: 0.20 }, 1_000_000],
+  ['gemini-pro-orchestrator-neon', { input: 3, output: 15, contextWindow: 1_000_000, cacheRead: 0.15 }, 1_000_000],
+  ['gemini-pro-orchestrator', { input: 4, output: 20, contextWindow: 1_000_000, cacheRead: 0.20 }, 1_000_000],
+  ['gemini-4-neon', { input: 3, output: 15, contextWindow: 1_000_000, cacheRead: 0.15 }, 1_000_000],
+  ['gemini-4-hydrogen', { input: 1.5, output: 7.5, contextWindow: 1_000_000, cacheRead: 0.075 }, 1_000_000],
+  ['gemini-4-helium', { input: 1.5, output: 7.5, contextWindow: 1_000_000, cacheRead: 0.075 }, 1_000_000],
+  ['gemini-helium', { input: 1.5, output: 7.5, contextWindow: 1_000_000, cacheRead: 0.075 }, 1_000_000],
   ['gemini', null, 1_000_000],
   // Grok — published API rates (docs.x.ai/developers/pricing, 24.08.2026;
   // 4.7 announced 21.09.2026 at the same $2/$6 as 4.6; the CLI's model cache

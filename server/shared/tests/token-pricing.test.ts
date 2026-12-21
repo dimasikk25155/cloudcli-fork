@@ -213,3 +213,20 @@ test('Fable 5.2 is billed at $8/$40, Fable 5.1 keeps $10/$50, and `fable` means 
   const cached = estimateCostUsd({ ...EMPTY_BREAKDOWN, cacheReadTokens: MILLION }, 'claude-fable-5-2');
   assert.ok(Math.abs((cached?.totalUsd ?? 0) - 0.2) < 1e-9);
 });
+
+test('Gemini 4 family uses published paid-tier API rates and orchestrator prefixes resolve cleanly', () => {
+  const oneM = { ...EMPTY_BREAKDOWN, inputTokens: MILLION, outputTokens: MILLION, cacheReadTokens: MILLION };
+  // Carbon: 4 + 20 + 0.20 = 24.20
+  assert.ok(Math.abs((estimateCostUsd(oneM, 'gemini-4-carbon')?.totalUsd ?? 0) - 24.2) < 1e-9);
+  assert.ok(Math.abs((estimateCostUsd(oneM, 'gemini-pro-orchestrator')?.totalUsd ?? 0) - 24.2) < 1e-9);
+  // Neon: 3 + 15 + 0.15 = 18.15
+  assert.ok(Math.abs((estimateCostUsd(oneM, 'gemini-4-neon')?.totalUsd ?? 0) - 18.15) < 1e-9);
+  assert.ok(Math.abs((estimateCostUsd(oneM, 'gemini-4-neon-high')?.totalUsd ?? 0) - 18.15) < 1e-9);
+  assert.ok(Math.abs((estimateCostUsd(oneM, 'gemini-pro-orchestrator-neon')?.totalUsd ?? 0) - 18.15) < 1e-9);
+  // Hydrogen / Helium: 1.5 + 7.5 + 0.075 = 9.075
+  assert.ok(Math.abs((estimateCostUsd(oneM, 'gemini-4-hydrogen')?.totalUsd ?? 0) - 9.075) < 1e-9);
+  assert.ok(Math.abs((estimateCostUsd(oneM, 'gemini-helium')?.totalUsd ?? 0) - 9.075) < 1e-9);
+  assert.equal(getContextWindow('gemini-4-neon'), 1_000_000);
+  // Unknown legacy/generic gemini id stays unpriced
+  assert.equal(estimateCostUsd(oneM, 'gemini-unknown-experimental'), null);
+});
