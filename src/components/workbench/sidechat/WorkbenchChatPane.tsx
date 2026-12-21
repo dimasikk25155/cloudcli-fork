@@ -11,9 +11,10 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import { useWebSocket } from '../../../contexts/WebSocketContext';
+import { shouldReplaceForLocation } from '../../../hooks/projectRouteState';
 import { useUiPreferences } from '../../../hooks/useUiPreferences';
 import { useAttentionItem } from '../../attention/useAttention';
 import ChatInterface from '../../chat/view/ChatInterface';
@@ -40,6 +41,7 @@ export default function WorkbenchChatPane({ tab, sessionId, context }: Workbench
   const { ws, sendMessage } = useWebSocket();
   const { preferences } = useUiPreferences();
   const { showRawParameters, showThinking, sendByCtrlEnter, sendByDoubleEnter } = preferences;
+  const location = useLocation();
   const navigate = useNavigate();
   const attention = useAttentionItem(sessionId);
   const runtime = context.chatRuntime;
@@ -77,7 +79,10 @@ export default function WorkbenchChatPane({ tab, sessionId, context }: Workbench
     isVisible: context.isActive,
   }), [context.sessionId, onRetarget, context.isActive]);
 
-  const openWhole = useCallback(() => navigate(`/session/${sessionId}`), [navigate, sessionId]);
+  const openWhole = useCallback(
+    () => navigate(`/session/${sessionId}`, { replace: shouldReplaceForLocation(location) }),
+    [location, navigate, sessionId],
+  );
 
   const running = Boolean(runtime?.processingSessions?.has(sessionId));
   const state = running ? 'working' : attention?.state ?? null;

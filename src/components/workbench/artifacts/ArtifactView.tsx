@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Bot, GitCompare, History, Loader2, MessageSquarePlus, MessagesSquare, PenTool, RefreshCw, RotateCcw, Send, SquareDashedMousePointer, X } from 'lucide-react';
 
 import {
@@ -12,6 +12,7 @@ import {
   type ArtifactVersion,
 } from '../../../../shared/artifacts';
 import { useModEnabled } from '../../../hooks/useModEnabled';
+import { shouldReplaceForLocation } from '../../../hooks/projectRouteState';
 import { sendToComposer } from '../../../utils/composerDraft';
 import { Markdown } from '../../chat/view/subcomponents/Markdown';
 import CodeEditorHtmlPreview from '../../code-editor/view/subcomponents/CodeEditorHtmlPreview';
@@ -56,6 +57,7 @@ type AskRegionDraft = { rect: FractionRect; file: File | null; pixels: PixelRect
 /** One artifact, large: preview of the chosen version, versions, comments to a region or a quote. */
 export default function ArtifactView({ artifactId, context }: { artifactId: string; context: WorkbenchRenderContext }) {
   const projectId = context.project.projectId;
+  const location = useLocation();
   const navigate = useNavigate();
   const [detail, setDetail] = useState<ArtifactDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -299,7 +301,7 @@ export default function ArtifactView({ artifactId, context }: { artifactId: stri
 
   const openSourceChat = (sessionId: string) => {
     if (artifact) openWorkbenchTab(sessionId, { kind: 'artifact', ref: artifact.id, title: artifact.title });
-    navigate(`/session/${encodeURIComponent(sessionId)}`);
+    navigate(`/session/${encodeURIComponent(sessionId)}`, { replace: shouldReplaceForLocation(location) });
   };
 
   // An ordinary message in the artifact's source chat — the same for Claude, Codex and Grok.

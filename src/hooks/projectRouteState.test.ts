@@ -9,9 +9,13 @@ import {
   createProjectRouteState,
   hasPriorHistoryEntry,
   isProjectRouteState,
+  isSessionPathname,
   readProjectRouteId,
   resolveRootRouteSelection,
   seedHomeHistoryEntry,
+  shouldRedirectPopBackToHome,
+  shouldReplaceForLocation,
+  shouldReplaceInSessionNavigation,
 } from './projectRouteState';
 
 const projectA: Project = {
@@ -77,6 +81,127 @@ test('createProjectRouteState / readProjectRouteId round-trips and rejects inval
   assert.equal(isProjectRouteState(null), false);
 });
 
+test('shouldReplaceInSessionNavigation pushes from Desktop and replaces between sessions/drafts', () => {
+  // Leaving Desktop -> push so Back returns to Desktop.
+  assert.equal(
+    shouldReplaceInSessionNavigation({ currentSessionId: undefined, currentLocationState: null, hasPriorEntry: true }),
+    false,
+  );
+
+  // Switching session A -> session B replaces so Back skips session A and goes straight to Desktop.
+  assert.equal(
+    shouldReplaceInSessionNavigation({ currentSessionId: 'sess-a', currentLocationState: null, hasPriorEntry: true }),
+    true,
+  );
+
+  // Leaving a project draft (with Desktop underneath) replaces so Back skips empty draft.
+  assert.equal(
+    shouldReplaceInSessionNavigation({
+      currentSessionId: undefined,
+      currentLocationState: createProjectRouteState('proj-a'),
+      hasPriorEntry: true,
+    }),
+    true,
+  );
+
+  // Single-project user who landed at idx 0 with auto-selected draft still pushes once.
+  assert.equal(
+    shouldReplaceInSessionNavigation({
+      currentSessionId: undefined,
+      currentLocationState: createProjectRouteState('proj-a'),
+      hasPriorEntry: false,
+    }),
+    false,
+  );
+});
+
+test('isSessionPathname / shouldReplaceForLocation detects root vs session routes including basename', () => {
+  assert.equal(isSessionPathname('/'), false);
+  assert.equal(isSessionPathname('/session/'), false);
+  assert.equal(isSessionPathname('/session/abc-123'), true);
+  assert.equal(isSessionPathname('/ai/session/abc-123'), true);
+
+  assert.equal(shouldReplaceForLocation({ pathname: '/', state: null }, true), false);
+  assert.equal(shouldReplaceForLocation({ pathname: '/session/abc-123', state: null }, true), true);
+  assert.equal(
+    shouldReplaceForLocation({ pathname: '/', state: createProjectRouteState('proj-a') }, true),
+    true,
+  );
+});
+
+test('shouldRedirectPopBackToHome forces Back from a session directly to Desktop even on stacked history', () => {
+  // Old tab had [Desktop, sess-1, sess-2, sess-3]; Back from sess-3 lands on sess-2 -> force Desktop!
+  assert.equal(
+    shouldRedirectPopBackToHome({
+      navigationType: 'POP',
+      previous: { awayFromHome: true, historyIdx: 3 },
+      currentAwayFromHome: true,
+      currentHistoryIdx: 2,
+    }),
+    true,
+  );
+
+  // Back already landed on Desktop -> no extra redirect needed.
+  assert.equal(
+    shouldRedirectPopBackToHome({
+      navigationType: 'POP',
+      previous: { awayFromHome: true, historyIdx: 1 },
+      currentAwayFromHome: false,
+      currentHistoryIdx: 0,
+    }),
+    false,
+  );
+
+  // Forward from Desktop to session -> must NOT be redirected.
+  assert.equal(
+    shouldRedirectPopBackToHome({
+      navigationType: 'POP',
+      previous: { awayFromHome: false, historyIdx: 0 },
+      currentAwayFromHome: true,
+      currentHistoryIdx: 1,
+    }),
+    false,
+  );
+
+  // Forward between sessions, initial load, same index (re-render), or PUSH/REPLACE -> never redirect.
+  assert.equal(
+    shouldRedirectPopBackToHome({
+      navigationType: 'POP',
+      previous: { awayFromHome: true, historyIdx: 1 },
+      currentAwayFromHome: true,
+      currentHistoryIdx: 2,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldRedirectPopBackToHome({
+      navigationType: 'POP',
+      previous: null,
+      currentAwayFromHome: true,
+      currentHistoryIdx: 1,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldRedirectPopBackToHome({
+      navigationType: 'POP',
+      previous: { awayFromHome: true, historyIdx: 1 },
+      currentAwayFromHome: true,
+      currentHistoryIdx: 1,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldRedirectPopBackToHome({
+      navigationType: 'REPLACE',
+      previous: { awayFromHome: true, historyIdx: 2 },
+      currentAwayFromHome: true,
+      currentHistoryIdx: 1,
+    }),
+    false,
+  );
+});
+
 test('navigating Back from a session to `/` (Home) clears selectedProject and selectedSession', () => {
   const next = resolveRootRouteSelection({
     locationState: null,
@@ -109,7 +234,6 @@ test('project-draft route restores the matching project and clears session (Back
 
   assert.deepEqual(next, { project: projectB, session: null });
 
-  // Once already synced to proj-b with no session, it becomes a no-op.
   const synced = resolveRootRouteSelection({
     locationState: createProjectRouteState('proj-b'),
     projects: [projectA, projectB],

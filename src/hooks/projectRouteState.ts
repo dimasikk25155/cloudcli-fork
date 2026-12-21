@@ -5,6 +5,13 @@ export type ProjectRouteState = {
   projectId: string;
 };
 
+export type RouteNavigationType = 'POP' | 'PUSH' | 'REPLACE';
+
+export type LastNavSnapshot = {
+  awayFromHome: boolean;
+  historyIdx: number | null;
+};
+
 export const HOME_SEED_KEY = 'neo3-home-seed';
 export const SESSION_SEED_KEY = 'neo3-session-seed';
 
@@ -30,14 +37,85 @@ export function isProjectRouteState(state: unknown): boolean {
   return readProjectRouteId(state) !== null;
 }
 
+export function isSessionPathname(pathname: string): boolean {
+  return /(?:^|\/)session\/.+/.test(pathname);
+}
+
 type HistoryLike = Pick<History, 'state' | 'replaceState' | 'pushState'>;
 type LocationLike = Pick<Location, 'pathname' | 'search' | 'hash'>;
+
+export function readHistoryIndex(
+  win: { history: Pick<History, 'state'> } | undefined = typeof window !== 'undefined' ? window : undefined,
+): number | null {
+  const rawState = win?.history?.state as { idx?: unknown } | null | undefined;
+  return typeof rawState?.idx === 'number' ? rawState.idx : null;
+}
 
 export function hasPriorHistoryEntry(
   win: { history: Pick<History, 'state'> } | undefined = typeof window !== 'undefined' ? window : undefined,
 ): boolean {
-  const rawState = win?.history?.state as { idx?: unknown } | null | undefined;
-  return typeof rawState?.idx === 'number' && rawState.idx > 0;
+  const idx = readHistoryIndex(win);
+  return idx !== null && idx > 0;
+}
+
+/**
+ * Whether navigating into a session or project draft should replace the
+ * current history entry instead of pushing a new one.
+ *
+ * We keep a flat 2-level history (`Desktop -> current session/draft`) so
+ * pressing browser/mouse Back from ANY session always lands directly on the
+ * Desktop («Рабочий стол») in one click rather than cycling through prior
+ * chats. Only transitions leaving Desktop push a new entry.
+ */
+export function shouldReplaceInSessionNavigation(args: {
+  currentSessionId?: string | null;
+  currentLocationState?: unknown;
+  hasPriorEntry?: boolean;
+}): boolean {
+  const alreadyAwayFromHome = Boolean(args.currentSessionId) || isProjectRouteState(args.currentLocationState);
+  if (!alreadyAwayFromHome) {
+    return false;
+  }
+  if (!args.currentSessionId && args.hasPriorEntry === false) {
+    return false;
+  }
+  return true;
+}
+
+export function shouldReplaceForLocation(
+  location: { pathname: string; state?: unknown },
+  hasPriorEntry = hasPriorHistoryEntry(),
+): boolean {
+  return shouldReplaceInSessionNavigation({
+    currentSessionId: isSessionPathname(location.pathname) ? 'active' : null,
+    currentLocationState: location.state,
+    hasPriorEntry,
+  });
+}
+
+/**
+ * Safety net for tabs that already hold older stacked session entries (e.g.
+ * an already-open tab after F5, or any third-party push): if the user pressed
+ * Back (`POP` with strictly decreasing history index) while inside a session
+ * or draft and landed on another session/draft instead of Desktop, redirect
+ * straight to Desktop (`/`). Forward (`idx` increased) is untouched.
+ */
+export function shouldRedirectPopBackToHome(args: {
+  navigationType: RouteNavigationType;
+  previous: LastNavSnapshot | null;
+  currentAwayFromHome: boolean;
+  currentHistoryIdx: number | null;
+}): boolean {
+  if (args.navigationType !== 'POP' || !args.previous) {
+    return false;
+  }
+  if (!args.previous.awayFromHome || !args.currentAwayFromHome) {
+    return false;
+  }
+  if (args.previous.historyIdx === null || args.currentHistoryIdx === null) {
+    return false;
+  }
+  return args.currentHistoryIdx < args.previous.historyIdx;
 }
 
 /**

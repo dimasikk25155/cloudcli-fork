@@ -1,4 +1,6 @@
 import { requestHubPanel } from '../components/hub/hubPanels';
+import { isProjectRouteState, isSessionPathname } from '../hooks/projectRouteState';
+
 import { authenticatedFetch } from './api';
 
 const ENABLED_KEY = 'neo3_live_desktop_push_enabled';
@@ -124,7 +126,13 @@ function showBrowserNotification(payload: IncomingPayload): void {
         requestHubPanel('consigliere');
       } else if (typeof payload.data?.urlPath === 'string' && payload.data.urlPath.startsWith('/')) {
         if (window.location.pathname !== payload.data.urlPath) {
-          window.history.pushState({}, '', payload.data.urlPath);
+          const currentState = window.history.state as { idx?: number; usr?: unknown } | null;
+          const replace = isSessionPathname(window.location.pathname) || isProjectRouteState(currentState?.usr);
+          if (replace) {
+            window.history.replaceState(currentState ?? {}, '', payload.data.urlPath);
+          } else {
+            window.history.pushState({}, '', payload.data.urlPath);
+          }
           window.dispatchEvent(new PopStateEvent('popstate'));
         }
       }

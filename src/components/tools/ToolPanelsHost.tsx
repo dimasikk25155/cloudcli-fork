@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Car,
@@ -15,6 +15,7 @@ import {
   Workflow,
 } from 'lucide-react';
 
+import { shouldReplaceForLocation } from '../../hooks/projectRouteState';
 import AgentQueuePanel from '../agent-queue/AgentQueuePanel';
 import AgentWorkspacePanel from '../agent-workspace/AgentWorkspacePanel';
 import AgentsPanel from '../agents/AgentsPanel';
@@ -55,6 +56,7 @@ type ToolPanelsHostProps = {
  */
 export default function ToolPanelsHost({ onOpenSettings }: ToolPanelsHostProps) {
   const { t } = useTranslation('sidebar');
+  const location = useLocation();
   const navigate = useNavigate();
   const access = useToolPanelAccess();
   const [openPanel, setOpenPanel] = useState<ToolPanelKey | null>(null);
@@ -100,7 +102,7 @@ export default function ToolPanelsHost({ onOpenSettings }: ToolPanelsHostProps) 
   // Созданный чат открываем сразу, экран при этом уходит.
   const openChat = (sessionId: string) => {
     close();
-    navigate(`/session/${sessionId}`);
+    navigate(`/session/${sessionId}`, { replace: shouldReplaceForLocation(location) });
   };
   const title = toolPanelFor(openPanel).label;
 

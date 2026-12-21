@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronUp, Pin, PinOff, Target, X } from 'lucide-react';
+
+import { shouldReplaceForLocation } from '../../hooks/projectRouteState';
 
 import GoalsBoardPanel from './GoalsBoardPanel';
 import {
@@ -96,6 +98,7 @@ function useWideScreen(): boolean {
  */
 export default function GoalsBoardChip({ currentProject, currentSession }: GoalsBoardChipProps) {
   const { enabled, board } = useGoalsBoard();
+  const location = useLocation();
   const navigate = useNavigate();
   const wide = useWideScreen();
   const [open, setOpen] = useState(false);
@@ -331,7 +334,7 @@ export default function GoalsBoardChip({ currentProject, currentSession }: Goals
                   currentSession={currentSession}
                   onOpenChat={(sessionId) => {
                     setOpen(false);
-                    navigate(`/session/${encodeURIComponent(sessionId)}`);
+                    navigate(`/session/${encodeURIComponent(sessionId)}`, { replace: shouldReplaceForLocation(location) });
                   }}
                 />
               </div>

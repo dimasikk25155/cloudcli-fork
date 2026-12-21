@@ -15,14 +15,22 @@ import type {
 import { preserveProjectSessionsCreatedAt, preserveSessionCreatedAt } from '../components/sidebar/utils/utils';
 import {
   createProjectRouteState,
+  hasPriorHistoryEntry,
+  isProjectRouteState,
+  readHistoryIndex,
   readProjectRouteId,
   resolveRootRouteSelection,
+  shouldRedirectPopBackToHome,
+  shouldReplaceInSessionNavigation,
+  type LastNavSnapshot,
+  type RouteNavigationType,
 } from './projectRouteState';
 import type { SessionActivityMap } from './useSessionProtection';
 
 type UseProjectsStateArgs = {
   sessionId?: string;
   locationState?: unknown;
+  navigationType?: RouteNavigationType;
   navigate: NavigateFunction;
   /** Subscription to the unified websocket event stream. */
   subscribe: (listener: (event: ServerEvent) => void) => () => void;
@@ -349,6 +357,7 @@ const readPersistedTab = (): AppTab => {
 export function useProjectsState({
   sessionId,
   locationState,
+  navigationType = 'POP',
   navigate,
   subscribe,
   isMobile,
@@ -692,7 +701,30 @@ export function useProjectsState({
     };
   }, []);
 
+  const lastNavRef = useRef<LastNavSnapshot | null>(null);
+
   useEffect(() => {
+    const currentAwayFromHome = Boolean(sessionId) || isProjectRouteState(locationState);
+    const currentHistoryIdx = readHistoryIndex();
+    const previousNav = lastNavRef.current;
+
+    if (
+      shouldRedirectPopBackToHome({
+        navigationType,
+        previous: previousNav,
+        currentAwayFromHome,
+        currentHistoryIdx,
+      })
+    ) {
+      lastNavRef.current = { awayFromHome: false, historyIdx: currentHistoryIdx };
+      setSelectedProject(null);
+      setSelectedSession(null);
+      navigate('/', { replace: true });
+      return;
+    }
+
+    lastNavRef.current = { awayFromHome: currentAwayFromHome, historyIdx: currentHistoryIdx };
+
     if (!sessionId) {
       const next = resolveRootRouteSelection({
         locationState,
@@ -754,11 +786,15 @@ export function useProjectsState({
       __projectId: selectedProject.projectId,
       summary: '',
     });
-  }, [sessionId, locationState, projects, selectedProject, selectedSession]);
+  }, [sessionId, locationState, navigationType, navigate, projects, selectedProject, selectedSession]);
 
   const handleProjectSelect = useCallback(
     (project: Project) => {
-      const replace = !sessionId && readProjectRouteId(locationState) === project.projectId;
+      const replace = shouldReplaceInSessionNavigation({
+        currentSessionId: sessionId,
+        currentLocationState: locationState,
+        hasPriorEntry: hasPriorHistoryEntry(),
+      });
       setSelectedProject(project);
       setSelectedSession(null);
       navigate('/', { state: createProjectRouteState(project.projectId), replace });
@@ -834,15 +870,24 @@ export function useProjectsState({
       }
 
       if (sessionId !== session.id) {
-        navigate(`/session/${session.id}`);
+        const replace = shouldReplaceInSessionNavigation({
+          currentSessionId: sessionId,
+          currentLocationState: locationState,
+          hasPriorEntry: hasPriorHistoryEntry(),
+        });
+        navigate(`/session/${session.id}`, { replace });
       }
     },
-    [activeTab, isMobile, navigate, selectedProject?.projectId, sessionId],
+    [activeTab, isMobile, locationState, navigate, selectedProject?.projectId, sessionId],
   );
 
   const handleNewSession = useCallback(
     (project: Project) => {
-      const replace = !sessionId && readProjectRouteId(locationState) === project.projectId;
+      const replace = shouldReplaceInSessionNavigation({
+        currentSessionId: sessionId,
+        currentLocationState: locationState,
+        hasPriorEntry: hasPriorHistoryEntry(),
+      });
       setSelectedProject(project);
       setSelectedSession(null);
       setActiveTab('chat');

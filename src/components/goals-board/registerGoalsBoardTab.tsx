@@ -4,10 +4,11 @@
  * Импортируется один раз из `workbench/index.ts`.
  */
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Target } from 'lucide-react';
 
 import { displayChatTitle } from '../../../shared/relay-rules';
+import { shouldReplaceForLocation } from '../../hooks/projectRouteState';
 import { registerWorkbenchTabKind, type WorkbenchRenderContext } from '../workbench/workbenchTabs';
 
 import GoalsBoardPanel from './GoalsBoardPanel';
@@ -15,6 +16,7 @@ import { goalsBoardStore, useGoalsBoard } from './useGoalsBoard';
 
 function GoalsBoardTab({ context }: { context: WorkbenchRenderContext }) {
   const { enabled, board } = useGoalsBoard();
+  const location = useLocation();
   const navigate = useNavigate();
   if (!enabled) {
     return <p className="p-4 text-sm text-muted-foreground">«Доска целей» выключена в Настройки → Моды.</p>;
@@ -28,7 +30,7 @@ function GoalsBoardTab({ context }: { context: WorkbenchRenderContext }) {
         actions={goalsBoardStore}
         currentProject={context.project?.projectId ? { projectId: context.project.projectId, name: context.project.displayName } : null}
         currentSession={session?.id ? { id: session.id, title: displayChatTitle(String(session.summary ?? session.name ?? '')) } : null}
-        onOpenChat={(sessionId) => navigate(`/session/${encodeURIComponent(sessionId)}`)}
+        onOpenChat={(sessionId) => navigate(`/session/${encodeURIComponent(sessionId)}`, { replace: shouldReplaceForLocation(location) })}
       />
     </div>
   );
