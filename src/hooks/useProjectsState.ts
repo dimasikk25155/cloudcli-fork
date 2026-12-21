@@ -13,10 +13,16 @@ import type {
 } from '../types/app';
 
 import { preserveProjectSessionsCreatedAt, preserveSessionCreatedAt } from '../components/sidebar/utils/utils';
+import {
+  createProjectRouteState,
+  readProjectRouteId,
+  resolveRootRouteSelection,
+} from './projectRouteState';
 import type { SessionActivityMap } from './useSessionProtection';
 
 type UseProjectsStateArgs = {
   sessionId?: string;
+  locationState?: unknown;
   navigate: NavigateFunction;
   /** Subscription to the unified websocket event stream. */
   subscribe: (listener: (event: ServerEvent) => void) => () => void;
@@ -342,6 +348,7 @@ const readPersistedTab = (): AppTab => {
 
 export function useProjectsState({
   sessionId,
+  locationState,
   navigate,
   subscribe,
   isMobile,
@@ -514,12 +521,23 @@ export function useProjectsState({
     void fetchProjects();
   }, [fetchProjects]);
 
+  const didAutoSelectSingleProjectRef = useRef(false);
+
   // Auto-select the project when there is only one, so the user lands on the new session page
   useEffect(() => {
-    if (!isLoadingProjects && projects.length === 1 && !selectedProject && !sessionId) {
+    if (
+      !didAutoSelectSingleProjectRef.current
+      && !isLoadingProjects
+      && projects.length === 1
+      && !selectedProject
+      && !sessionId
+      && readProjectRouteId(locationState) === null
+    ) {
+      didAutoSelectSingleProjectRef.current = true;
       setSelectedProject(projects[0]);
+      navigate('/', { state: createProjectRouteState(projects[0].projectId), replace: true });
     }
-  }, [isLoadingProjects, projects, selectedProject, sessionId]);
+  }, [isLoadingProjects, locationState, navigate, projects, selectedProject, sessionId]);
 
   // Realtime sidebar updates. The backend pushes per-session deltas
   // (`session_upserted`) instead of full project snapshots, so each event is
@@ -658,7 +676,7 @@ export function useProjectsState({
       });
 
       if (sessionId === aliasedSelectedSessionId) {
-        navigate(`/session/${upsert.sessionId}`);
+        navigate(`/session/${upsert.sessionId}`, { replace: true });
       }
     };
 
@@ -675,7 +693,21 @@ export function useProjectsState({
   }, []);
 
   useEffect(() => {
-    if (!sessionId || projects.length === 0) {
+    if (!sessionId) {
+      const next = resolveRootRouteSelection({
+        locationState,
+        projects,
+        selectedProject,
+        selectedSession,
+      });
+      if (next) {
+        setSelectedProject(next.project);
+        setSelectedSession(next.session);
+      }
+      return;
+    }
+
+    if (projects.length === 0) {
       return;
     }
 
@@ -722,26 +754,29 @@ export function useProjectsState({
       __projectId: selectedProject.projectId,
       summary: '',
     });
-  }, [sessionId, projects, selectedProject, selectedSession?.id, selectedSession?.__provider]);
+  }, [sessionId, locationState, projects, selectedProject, selectedSession]);
 
   const handleProjectSelect = useCallback(
     (project: Project) => {
+      const replace = !sessionId && readProjectRouteId(locationState) === project.projectId;
       setSelectedProject(project);
       setSelectedSession(null);
-      navigate('/');
+      navigate('/', { state: createProjectRouteState(project.projectId), replace });
 
       if (isMobile) {
         setSidebarOpen(false);
       }
     },
-    [isMobile, navigate],
+    [isMobile, locationState, navigate, sessionId],
   );
 
   const goHome = useCallback(() => {
     setSelectedProject(null);
     setSelectedSession(null);
-    navigate('/');
-  }, [navigate]);
+    if (sessionId || readProjectRouteId(locationState) !== null) {
+      navigate('/');
+    }
+  }, [locationState, navigate, sessionId]);
 
   const handleToggleStar = useCallback((projectId: string) => {
     let previousStar = false;
@@ -798,24 +833,27 @@ export function useProjectsState({
         }
       }
 
-      navigate(`/session/${session.id}`);
+      if (sessionId !== session.id) {
+        navigate(`/session/${session.id}`);
+      }
     },
-    [activeTab, isMobile, navigate, selectedProject?.projectId],
+    [activeTab, isMobile, navigate, selectedProject?.projectId, sessionId],
   );
 
   const handleNewSession = useCallback(
     (project: Project) => {
+      const replace = !sessionId && readProjectRouteId(locationState) === project.projectId;
       setSelectedProject(project);
       setSelectedSession(null);
       setActiveTab('chat');
       setNewSessionTrigger((previous) => previous + 1);
-      navigate('/');
+      navigate('/', { state: createProjectRouteState(project.projectId), replace });
 
       if (isMobile) {
         setSidebarOpen(false);
       }
     },
-    [isMobile, navigate],
+    [isMobile, locationState, navigate, sessionId],
   );
 
   useEffect(() => {
@@ -831,14 +869,19 @@ export function useProjectsState({
     (sessionIdToDelete: string) => {
       if (selectedSession?.id === sessionIdToDelete) {
         setSelectedSession(null);
-        navigate('/');
+        navigate(
+          '/',
+          selectedProject
+            ? { state: createProjectRouteState(selectedProject.projectId), replace: true }
+            : { replace: true },
+        );
       }
 
       setProjects((prevProjects) =>
         prevProjects.map((project) => removeSessionFromProject(project, sessionIdToDelete)),
       );
     },
-    [navigate, selectedSession?.id],
+    [navigate, selectedProject, selectedSession?.id],
   );
 
   const handleSidebarRefresh = useCallback(async () => {
@@ -944,7 +987,7 @@ export function useProjectsState({
       if (selectedProject?.projectId === projectId) {
         setSelectedProject(null);
         setSelectedSession(null);
-        navigate('/');
+        navigate('/', { replace: true });
       }
 
       setProjects((prevProjects) => prevProjects.filter((project) => project.projectId !== projectId));

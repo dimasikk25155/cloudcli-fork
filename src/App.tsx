@@ -7,6 +7,7 @@ import { WebSocketProvider } from './contexts/WebSocketContext';
 import { PluginsProvider } from './contexts/PluginsContext';
 import AppContent from './components/app/AppContent';
 import ErrorBoundary from './components/main-content/view/ErrorBoundary';
+import { seedHomeHistoryEntry } from './hooks/projectRouteState';
 import i18n from './i18n/config.js';
 
 const DEPLOYMENT_ASSET_DIRECTORIES = new Set(['assets', 'static', 'icons', 'images']);
@@ -99,8 +100,15 @@ function detectRouterBasename() {
   return detectedBasename;
 }
 
+let didSeedInitialHistory = false;
+
 export default function App() {
   const routerBasename = detectRouterBasename();
+
+  if (!didSeedInitialHistory) {
+    didSeedInitialHistory = true;
+    seedHomeHistoryEntry(routerBasename);
+  }
 
   return (
     <I18nextProvider i18n={i18n}>

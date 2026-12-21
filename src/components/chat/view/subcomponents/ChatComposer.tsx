@@ -620,7 +620,7 @@ export default function ChatComposer({
               type="button"
               onClick={onGoHome}
               data-composer-home-button
-              title="Вернуться на рабочий стол (Esc×2)"
+              title="Вернуться на рабочий стол (Esc×2 или кнопка «Назад»)"
               aria-label="Рабочий стол"
               className="hidden min-h-[58px] flex-shrink-0 flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-primary/35 bg-card/90 px-3 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent md:inline-flex"
             >

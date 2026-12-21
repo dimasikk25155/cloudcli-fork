@@ -255,7 +255,7 @@ function ChatInterface({
       return;
     }
     workbenchStore.moveDraftTabs(sessionId); // canvas tabs of the new chat follow it
-    onNavigateToSession?.(sessionId);
+    onNavigateToSession?.(sessionId, { replace: true });
   }, [setCurrentSessionId, commitPermissionModeToSession, commitWorkModeToSession, commitSessionModelAndEffort, onSessionEstablished, onNavigateToSession, embedded]);
 
   // Every "go to another chat" of this instance: the route for the main chat,

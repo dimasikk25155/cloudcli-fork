@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
 import Sidebar from '../sidebar/view/Sidebar';
@@ -11,6 +11,7 @@ import { useAuth } from '../auth/context/AuthContext';
 import { useDeviceSettings } from '../../hooks/useDeviceSettings';
 import { useSessionProtection } from '../../hooks/useSessionProtection';
 import { useProjectsState } from '../../hooks/useProjectsState';
+import { hasPriorHistoryEntry, isProjectRouteState } from '../../hooks/projectRouteState';
 import { useUiPreferences } from '../../hooks/useUiPreferences';
 import { runLocalQueueMigration } from '../chat/queued/runLocalQueueMigration';
 import { useUiPreferencesSync } from '../../hooks/useUiPreferencesSync';
@@ -76,6 +77,7 @@ export default function AppContent() {
 }
 
 function AppContentInner() {
+  const location = useLocation();
   const navigate = useNavigate();
   const { sessionId } = useParams<{ sessionId?: string }>();
   const { t } = useTranslation('common');
@@ -120,6 +122,7 @@ function AppContentInner() {
     projects,
   } = useProjectsState({
     sessionId,
+    locationState: location.state,
     navigate,
     subscribe,
     isMobile,
@@ -156,8 +159,10 @@ function AppContentInner() {
 
   const handleOpenBoardRow = useCallback((row: RecentChatRow) => {
     setMobilePulseOpen(false);
-    navigate(`/session/${row.sessionId}`);
-  }, [navigate]);
+    if (sessionId !== row.sessionId) {
+      navigate(`/session/${row.sessionId}`);
+    }
+  }, [navigate, sessionId]);
 
   const handlePulseFilterClick = useCallback((filter: BoardStatusFilter) => {
     setBoardFilter(filter);
@@ -606,9 +611,11 @@ function AppContentInner() {
           onSessionProcessing={markSessionProcessing}
           onSessionIdle={markSessionIdle}
           processingSessions={processingSessions}
-          onNavigateToSession={(targetSessionId: string, options) =>
-            navigate(`/session/${targetSessionId}`, { replace: Boolean(options?.replace) })
-          }
+          onNavigateToSession={(targetSessionId: string, options) => {
+            const replace = targetSessionId === sessionId
+              || (Boolean(options?.replace) && (!isProjectRouteState(location.state) || hasPriorHistoryEntry()));
+            navigate(`/session/${targetSessionId}`, { replace });
+          }}
           onSessionEstablished={(targetSessionId, context) =>
             registerOptimisticSession({ sessionId: targetSessionId, ...context })
           }
