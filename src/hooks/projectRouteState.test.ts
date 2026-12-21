@@ -7,10 +7,15 @@ import {
   HOME_SEED_KEY,
   SESSION_SEED_KEY,
   createProjectRouteState,
+  decideOverlayHistoryAction,
+  hasOverlayState,
   hasPriorHistoryEntry,
   isProjectRouteState,
   isSessionPathname,
+  pushOverlayState,
+  readOverlayStack,
   readProjectRouteId,
+  removeOverlayState,
   resolveRootRouteSelection,
   seedHomeHistoryEntry,
   shouldRedirectPopBackToHome,
@@ -81,11 +86,96 @@ test('createProjectRouteState / readProjectRouteId round-trips and rejects inval
   assert.equal(isProjectRouteState(null), false);
 });
 
-test('shouldReplaceInSessionNavigation pushes from Desktop and replaces between sessions/drafts', () => {
+test('overlay state helpers preserve project draft state, deduplicate, and clean up to null', () => {
+  assert.deepEqual(readOverlayStack(null), []);
+  assert.equal(hasOverlayState(null), false);
+
+  const draft = createProjectRouteState('proj-a');
+  const withSidebar = pushOverlayState(draft, 'sidebar');
+  assert.equal(readProjectRouteId(withSidebar), 'proj-a');
+  assert.deepEqual(readOverlayStack(withSidebar), ['sidebar']);
+  assert.equal(hasOverlayState(withSidebar), true);
+
+  const withSettings = pushOverlayState(withSidebar, 'settings');
+  assert.deepEqual(readOverlayStack(withSettings), ['sidebar', 'settings']);
+
+  // Removing out-of-order keeps settings and project draft intact.
+  const withoutSidebar = removeOverlayState(withSettings, 'sidebar');
+  assert.equal(readProjectRouteId(withoutSidebar), 'proj-a');
+  assert.deepEqual(readOverlayStack(withoutSidebar), ['settings']);
+
+  // Removing the last overlay from a plain state collapses back to null.
+  const plainOverlay = pushOverlayState(null, 'canvas');
+  assert.equal(removeOverlayState(plainOverlay, 'canvas'), null);
+
+  // Unknown overlay ids are ignored.
+  assert.deepEqual(readOverlayStack({ overlays: ['canvas', 'bogus', 'canvas', 42] }), ['canvas']);
+});
+
+test('decideOverlayHistoryAction handles open, Back close, X close, out-of-order close, and session navigation', () => {
+  // 1. Fresh open -> push history entry.
+  assert.deepEqual(
+    decideOverlayHistoryAction({ id: 'canvas', isOpen: true, phase: 'idle', overlayStack: [] }),
+    { kind: 'push', nextPhase: 'pushing' },
+  );
+
+  // 2. Intermediate re-render before navigate commits -> no duplicate push.
+  assert.deepEqual(
+    decideOverlayHistoryAction({ id: 'canvas', isOpen: true, phase: 'pushing', overlayStack: [] }),
+    { kind: 'none', nextPhase: 'pushing' },
+  );
+
+  // 3. History committed -> synced.
+  assert.deepEqual(
+    decideOverlayHistoryAction({ id: 'canvas', isOpen: true, phase: 'pushing', overlayStack: ['canvas'] }),
+    { kind: 'none', nextPhase: 'synced' },
+  );
+
+  // 4. User swipes Back -> overlay vanished from location.state -> close UI.
+  assert.deepEqual(
+    decideOverlayHistoryAction({ id: 'canvas', isOpen: true, phase: 'synced', overlayStack: [] }),
+    { kind: 'close_ui', nextPhase: 'idle' },
+  );
+
+  // 5. User clicks X while overlay is on top -> pop history (-1).
+  assert.deepEqual(
+    decideOverlayHistoryAction({ id: 'canvas', isOpen: false, phase: 'synced', overlayStack: ['canvas'] }),
+    { kind: 'pop_history', nextPhase: 'idle' },
+  );
+
+  // 6. Out-of-order close while Settings is above Sidebar -> strip in place without popping Settings.
+  assert.deepEqual(
+    decideOverlayHistoryAction({
+      id: 'sidebar',
+      isOpen: false,
+      phase: 'synced',
+      overlayStack: ['sidebar', 'settings'],
+    }),
+    { kind: 'strip_overlay', nextPhase: 'idle' },
+  );
+
+  // 7. Closed because user picked a session (route already cleared overlays) -> no-op (must NOT navigate(-1)).
+  assert.deepEqual(
+    decideOverlayHistoryAction({ id: 'sidebar', isOpen: false, phase: 'synced', overlayStack: [] }),
+    { kind: 'none', nextPhase: 'idle' },
+  );
+});
+
+test('shouldReplaceInSessionNavigation pushes from Desktop and replaces between sessions/drafts/overlays', () => {
   // Leaving Desktop -> push so Back returns to Desktop.
   assert.equal(
     shouldReplaceInSessionNavigation({ currentSessionId: undefined, currentLocationState: null, hasPriorEntry: true }),
     false,
+  );
+
+  // Opening a session from Desktop while mobile Projects/Pulse sheet is open replaces the overlay entry.
+  assert.equal(
+    shouldReplaceInSessionNavigation({
+      currentSessionId: undefined,
+      currentLocationState: pushOverlayState(null, 'sidebar'),
+      hasPriorEntry: true,
+    }),
+    true,
   );
 
   // Switching session A -> session B replaces so Back skips session A and goes straight to Desktop.
@@ -127,14 +217,29 @@ test('isSessionPathname / shouldReplaceForLocation detects root vs session route
     shouldReplaceForLocation({ pathname: '/', state: createProjectRouteState('proj-a') }, true),
     true,
   );
+  assert.equal(
+    shouldReplaceForLocation({ pathname: '/', state: pushOverlayState(null, 'pulse') }, true),
+    true,
+  );
 });
 
-test('shouldRedirectPopBackToHome forces Back from a session directly to Desktop even on stacked history', () => {
-  // Old tab had [Desktop, sess-1, sess-2, sess-3]; Back from sess-3 lands on sess-2 -> force Desktop!
+test('shouldRedirectPopBackToHome keeps session when closing an overlay and forces Desktop on session Back', () => {
+  // Closing Canvas/Settings/Projects overlay inside a session -> MUST stay in the session!
   assert.equal(
     shouldRedirectPopBackToHome({
       navigationType: 'POP',
-      previous: { awayFromHome: true, historyIdx: 3 },
+      previous: { awayFromHome: true, historyIdx: 2, hasOverlay: true },
+      currentAwayFromHome: true,
+      currentHistoryIdx: 1,
+    }),
+    false,
+  );
+
+  // Old tab had [Desktop, sess-1, sess-2, sess-3]; Back from sess-3 (no overlay) -> force Desktop!
+  assert.equal(
+    shouldRedirectPopBackToHome({
+      navigationType: 'POP',
+      previous: { awayFromHome: true, historyIdx: 3, hasOverlay: false },
       currentAwayFromHome: true,
       currentHistoryIdx: 2,
     }),
@@ -145,7 +250,7 @@ test('shouldRedirectPopBackToHome forces Back from a session directly to Desktop
   assert.equal(
     shouldRedirectPopBackToHome({
       navigationType: 'POP',
-      previous: { awayFromHome: true, historyIdx: 1 },
+      previous: { awayFromHome: true, historyIdx: 1, hasOverlay: false },
       currentAwayFromHome: false,
       currentHistoryIdx: 0,
     }),
@@ -156,7 +261,7 @@ test('shouldRedirectPopBackToHome forces Back from a session directly to Desktop
   assert.equal(
     shouldRedirectPopBackToHome({
       navigationType: 'POP',
-      previous: { awayFromHome: false, historyIdx: 0 },
+      previous: { awayFromHome: false, historyIdx: 0, hasOverlay: false },
       currentAwayFromHome: true,
       currentHistoryIdx: 1,
     }),
@@ -167,7 +272,7 @@ test('shouldRedirectPopBackToHome forces Back from a session directly to Desktop
   assert.equal(
     shouldRedirectPopBackToHome({
       navigationType: 'POP',
-      previous: { awayFromHome: true, historyIdx: 1 },
+      previous: { awayFromHome: true, historyIdx: 1, hasOverlay: false },
       currentAwayFromHome: true,
       currentHistoryIdx: 2,
     }),
@@ -185,7 +290,7 @@ test('shouldRedirectPopBackToHome forces Back from a session directly to Desktop
   assert.equal(
     shouldRedirectPopBackToHome({
       navigationType: 'POP',
-      previous: { awayFromHome: true, historyIdx: 1 },
+      previous: { awayFromHome: true, historyIdx: 1, hasOverlay: false },
       currentAwayFromHome: true,
       currentHistoryIdx: 1,
     }),
@@ -194,7 +299,7 @@ test('shouldRedirectPopBackToHome forces Back from a session directly to Desktop
   assert.equal(
     shouldRedirectPopBackToHome({
       navigationType: 'REPLACE',
-      previous: { awayFromHome: true, historyIdx: 2 },
+      previous: { awayFromHome: true, historyIdx: 2, hasOverlay: false },
       currentAwayFromHome: true,
       currentHistoryIdx: 1,
     }),

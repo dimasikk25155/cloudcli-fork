@@ -25,6 +25,7 @@ import EditorSidebar from '../../code-editor/view/EditorSidebar';
 import FolderModal from '../../file-browser/FolderModal';
 import MissingFileModal, { type PathMatch } from '../../file-browser/MissingFileModal';
 import { useModEnabled } from '../../../hooks/useModEnabled';
+import { useBackToCloseOverlay } from '../../../hooks/useBackToCloseOverlay';
 import { useSafariLiveAutoOpen } from '../../safari-live/useSafariLiveAutoOpen';
 import { useAuth } from '../../auth/context/AuthContext';
 import {
@@ -121,6 +122,12 @@ function MainContent({
   });
   useWorkbenchAccountSync();
   const [mobileCanvasOpen, setMobileCanvasOpen] = useState(false);
+  const closeMobileCanvas = useCallback(() => setMobileCanvasOpen(false), []);
+  useBackToCloseOverlay(
+    'canvas',
+    isMobile && workbenchOn && Boolean(selectedProject) && mobileCanvasOpen,
+    closeMobileCanvas,
+  );
   // Once opened the phone canvas stays in the DOM (hidden), so a live terminal is not cut off by «Назад».
   const [mobileCanvasMounted, setMobileCanvasMounted] = useState(false);
   useEffect(() => {

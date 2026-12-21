@@ -15,6 +15,7 @@ import type {
 import { preserveProjectSessionsCreatedAt, preserveSessionCreatedAt } from '../components/sidebar/utils/utils';
 import {
   createProjectRouteState,
+  hasOverlayState,
   hasPriorHistoryEntry,
   isProjectRouteState,
   readHistoryIndex,
@@ -706,6 +707,7 @@ export function useProjectsState({
   useEffect(() => {
     const currentAwayFromHome = Boolean(sessionId) || isProjectRouteState(locationState);
     const currentHistoryIdx = readHistoryIndex();
+    const currentHasOverlay = hasOverlayState(locationState);
     const previousNav = lastNavRef.current;
 
     if (
@@ -716,14 +718,18 @@ export function useProjectsState({
         currentHistoryIdx,
       })
     ) {
-      lastNavRef.current = { awayFromHome: false, historyIdx: currentHistoryIdx };
+      lastNavRef.current = { awayFromHome: false, historyIdx: currentHistoryIdx, hasOverlay: false };
       setSelectedProject(null);
       setSelectedSession(null);
       navigate('/', { replace: true });
       return;
     }
 
-    lastNavRef.current = { awayFromHome: currentAwayFromHome, historyIdx: currentHistoryIdx };
+    lastNavRef.current = {
+      awayFromHome: currentAwayFromHome,
+      historyIdx: currentHistoryIdx,
+      hasOverlay: currentHasOverlay,
+    };
 
     if (!sessionId) {
       const next = resolveRootRouteSelection({

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 
 import { shouldReplaceForLocation } from '../../hooks/projectRouteState';
+import { useBackToCloseOverlay } from '../../hooks/useBackToCloseOverlay';
 import AgentQueuePanel from '../agent-queue/AgentQueuePanel';
 import AgentWorkspacePanel from '../agent-workspace/AgentWorkspacePanel';
 import AgentsPanel from '../agents/AgentsPanel';
@@ -61,6 +62,7 @@ export default function ToolPanelsHost({ onOpenSettings }: ToolPanelsHostProps) 
   const access = useToolPanelAccess();
   const [openPanel, setOpenPanel] = useState<ToolPanelKey | null>(null);
   const close = useCallback(() => setOpenPanel(null), []);
+  useBackToCloseOverlay('tool-panel', Boolean(openPanel && canOpenToolPanel(openPanel, access)), close);
 
   useEffect(() => {
     const fromQuery = toolPanelFromQuery(window.location.search);

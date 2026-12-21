@@ -16,6 +16,7 @@ import {
   isProjectRouteState,
   shouldReplaceInSessionNavigation,
 } from '../../hooks/projectRouteState';
+import { useBackToCloseOverlay } from '../../hooks/useBackToCloseOverlay';
 import { useUiPreferences } from '../../hooks/useUiPreferences';
 import { runLocalQueueMigration } from '../chat/queued/runLocalQueueMigration';
 import { useUiPreferencesSync } from '../../hooks/useUiPreferencesSync';
@@ -111,11 +112,13 @@ function AppContentInner() {
     selectedSession,
     activeTab,
     sidebarOpen,
+    showSettings,
     isLoadingProjects,
     externalMessageUpdate,
     newSessionTrigger,
     setActiveTab,
     setSidebarOpen,
+    setShowSettings,
     setIsInputFocused,
     openSettings,
     refreshProjectsSilently,
@@ -159,6 +162,14 @@ function AppContentInner() {
 
   const showDesktopPulse = isDesktopBoard && isHome && isAdmin;
   const showMobilePulse = isMobileBoard && isHome && isAdmin;
+
+  const closeMobileSidebar = useCallback(() => setSidebarOpen(false), [setSidebarOpen]);
+  const closeSettings = useCallback(() => setShowSettings(false), [setShowSettings]);
+  const closeMobilePulse = useCallback(() => setMobilePulseOpen(false), []);
+
+  useBackToCloseOverlay('sidebar', isMobile && sidebarOpen, closeMobileSidebar);
+  useBackToCloseOverlay('settings', showSettings, closeSettings);
+  useBackToCloseOverlay('pulse', showMobilePulse && mobilePulseOpen, closeMobilePulse);
 
   useEffect(() => {
     if (!isHome) setMobilePulseOpen(false);
