@@ -487,8 +487,14 @@ app.get('/sl/:token/stream', serveSafariLiveStream);
 // /.well-known/assetlinks.json would 404 and the TWA would fall back to a browser bar.
 app.use('/.well-known', express.static(path.join(APP_ROOT, 'public', '.well-known')));
 
-// Serve public files (like api-docs.html)
-app.use(express.static(path.join(APP_ROOT, 'public')));
+// Serve public files (like api-docs.html and versioned launch splash media)
+app.use(express.static(path.join(APP_ROOT, 'public'), {
+    setHeaders: (res, filePath) => {
+        if (filePath.includes(`${path.sep}splash${path.sep}`) && /\.(mp4|webm|webp|jpe?g|png)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+    }
+}));
 
 // Static files served after API routes
 // Add cache control: HTML files should not be cached, but assets can be cached
@@ -499,8 +505,8 @@ app.use(express.static(path.join(APP_ROOT, 'dist'), {
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
             res.setHeader('Pragma', 'no-cache');
             res.setHeader('Expires', '0');
-        } else if (filePath.match(/\.(js|css|woff2?|ttf|eot|svg|png|jpg|jpeg|gif|ico)$/)) {
-            // Cache static assets for 1 year (they have hashed names)
+        } else if (filePath.match(/\.(js|css|woff2?|ttf|eot|svg|png|jpg|jpeg|webp|gif|ico|mp4|webm)$/)) {
+            // Cache static assets for 1 year (they have hashed or versioned names)
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         }
     }

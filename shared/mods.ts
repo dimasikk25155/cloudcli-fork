@@ -39,6 +39,7 @@ export const MOD_KEYS = [
   'modAgentQueue',
   'modSecretRequest',
   'modGoalsBoard',
+  'modSplashScreen',
 ] as const;
 
 export type ModKey = (typeof MOD_KEYS)[number];
@@ -278,6 +279,14 @@ export const MODS: readonly ModDef[] = [
       'Свои цели и задачи в шапке, рядом с «Где мой код»: добавить, привязать к проекту и чату, отметить «Сделано» или стереть. '
       + 'Видно на всех устройствах; есть и вкладка «Доска» на рабочем столе.',
     engines: 'Claude ✓ · Codex ✓ · Grok ✓ — доска твоя, движок не важен',
+  },
+  {
+    key: 'modSplashScreen',
+    title: '3D-заставка при запуске',
+    description:
+      'Короткая 3D-анимация золотой монеты ₿ ↔ NEO³ при холодном открытии Neo3. '
+      + 'Пропускается по клику или тапу; при выключении приложение открывается сразу.',
+    engines: 'Claude ✓ · Codex ✓ · Grok ✓ — от движка не зависит',
   },
 ];
 

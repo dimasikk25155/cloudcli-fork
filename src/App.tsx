@@ -6,6 +6,7 @@ import { AuthProvider, ProtectedRoute } from './components/auth';
 import { WebSocketProvider } from './contexts/WebSocketContext';
 import { PluginsProvider } from './contexts/PluginsContext';
 import AppContent from './components/app/AppContent';
+import LaunchSplashScreen from './components/branding/LaunchSplashScreen';
 import ErrorBoundary from './components/main-content/view/ErrorBoundary';
 import { seedHomeHistoryEntry } from './hooks/projectRouteState';
 import i18n from './i18n/config.js';
@@ -118,6 +119,7 @@ export default function App() {
         <ThemeProvider>
           <WebSocketProvider>
             <PluginsProvider>
+              <LaunchSplashScreen basename={routerBasename} />
               <ProtectedRoute>
                 <ErrorBoundary
                   showDetails

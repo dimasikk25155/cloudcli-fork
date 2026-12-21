@@ -9,7 +9,7 @@ import { createIsModOn, isModOn } from '@/shared/mods.js';
 
 import { MODS, MOD_KEYS, modDefault } from '../../../shared/mods.js';
 
-// The twenty-eight keys written out by hand; `subagentCrabs` keeps its old name.
+// The thirty keys written out by hand; `subagentCrabs` keeps its old name.
 const EXPECTED_KEYS = [
   'modAttention',
   'modAnswerButtons',
@@ -40,6 +40,7 @@ const EXPECTED_KEYS = [
   'modAgentQueue',
   'modSecretRequest',
   'modGoalsBoard',
+  'modSplashScreen',
 ];
 
 // Mods of the Grok Bot build (05.11.2026).
@@ -58,9 +59,9 @@ const WORKBENCH_BUILD_KEYS = [
   'modSafariLive',
 ];
 
-test('the mod registry lists exactly the twenty-nine mods, each with a title and a description', () => {
+test('the mod registry lists exactly the thirty mods, each with a title and a description', () => {
   assert.deepEqual([...MOD_KEYS].sort(), [...EXPECTED_KEYS].sort());
-  assert.equal(MODS.length, 29);
+  assert.equal(MODS.length, 30);
   for (const mod of MODS) {
     assert.ok(mod.title.trim().length > 0, `${mod.key} has a title`);
     assert.ok(mod.description.trim().length > 0, `${mod.key} has a description`);
@@ -91,8 +92,9 @@ test('answer buttons and key requests need «Ждут тебя», artifact editi
 });
 
 test('Grok Bot build: «Агенты», «Конвейер», «Запрос ключа» come right before «Доска целей», each in plain Russian for all three engines', () => {
-  assert.deepEqual(MOD_KEYS.slice(-4, -1), GROKBOT_BUILD_KEYS);
-  assert.equal(MOD_KEYS[MOD_KEYS.length - 1], 'modGoalsBoard');
+  const goalsIndex = MOD_KEYS.indexOf('modGoalsBoard');
+  assert.deepEqual(MOD_KEYS.slice(goalsIndex - 3, goalsIndex), GROKBOT_BUILD_KEYS);
+  assert.equal(MOD_KEYS[MOD_KEYS.length - 1], 'modSplashScreen');
   const titles = GROKBOT_BUILD_KEYS.map((key) => MODS.find((candidate) => candidate.key === key)?.title);
   assert.deepEqual(titles, ['Агенты', 'Конвейер', 'Запрос ключа']);
   for (const key of GROKBOT_BUILD_KEYS) {
@@ -105,7 +107,7 @@ test('Grok Bot build: «Агенты», «Конвейер», «Запрос к�
 });
 
 test('«Браузер вживую» card: just before the Grok Bot build, title, own invisible browser, support in all three engines', () => {
-  assert.equal(MOD_KEYS[MOD_KEYS.length - 5], 'modSafariLive');
+  assert.equal(MOD_KEYS[MOD_KEYS.indexOf('modAgents') - 1], 'modSafariLive');
   const mod = MODS.find((candidate) => candidate.key === 'modSafariLive');
   assert.ok(mod, 'modSafariLive has a card');
   assert.equal(mod.title, 'Браузер вживую');
@@ -170,4 +172,14 @@ test('«Фон доживает до конца» card: sits next to «Пуль�
   assert.match(mod.description, /двух часов/);
   assert.equal(mod.requires, undefined);
   assert.match(mod.engines ?? '', /^Claude ✓ · Codex нет · Grok нет/);
+});
+
+test('«3D-заставка при запуске» card: on by default, standalone, engine-independent', () => {
+  const mod = MODS.find((candidate) => candidate.key === 'modSplashScreen');
+  assert.ok(mod, 'modSplashScreen has a card');
+  assert.equal(mod.title, '3D-заставка при запуске');
+  assert.equal(modDefault('modSplashScreen'), true);
+  assert.equal(mod.requires, undefined);
+  assert.match(mod.description, /монет/i);
+  assert.match(mod.engines ?? '', /Claude ✓ · Codex ✓ · Grok ✓/);
 });
