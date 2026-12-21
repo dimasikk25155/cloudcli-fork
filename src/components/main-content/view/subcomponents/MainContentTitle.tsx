@@ -75,7 +75,7 @@ export default function MainContentTitle({
   if (centered) {
     // Big, unmistakable "you are here" header for desktop.
     return (
-      <div className="flex items-center justify-center gap-2">
+      <div className="flex min-w-0 max-w-full items-center justify-center gap-2">
         {showSessionIcon && (
           <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center">
             <SessionProviderLogo provider={selectedSession?.__provider} className="h-5 w-5" />

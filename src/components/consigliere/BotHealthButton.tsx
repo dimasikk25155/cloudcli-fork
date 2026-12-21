@@ -1,44 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, X } from 'lucide-react';
 
 import { requestHubPanel } from '../hub/hubPanels';
-import { authenticatedFetch } from '../../utils/api';
-
-type BotRow = { id: string; label: string; ok: boolean; detail: string; version?: string; outdated?: boolean };
-
-const POLL_MS = 20_000;
+import { useBotsHealth } from './useBotsHealth';
 
 export default function BotHealthButton() {
-  const [bots, setBots] = useState<BotRow[]>([]);
-  const [ok, setOk] = useState<boolean | null>(null);
+  const { bots, ok } = useBotsHealth(true);
   const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    let dead = false;
-    async function tick() {
-      try {
-        const response = await authenticatedFetch('/api/vps/bots-health');
-        if (!response.ok) {
-          if (!dead) setOk(false);
-          return;
-        }
-        const json = await response.json();
-        const data = json?.data ?? json;
-        if (dead) return;
-        const list = Array.isArray(data?.bots) ? (data.bots as BotRow[]) : [];
-        setBots(list);
-        setOk(Boolean(data?.ok) && list.every((b) => b.ok));
-      } catch {
-        if (!dead) setOk(false);
-      }
-    }
-    void tick();
-    const id = window.setInterval(() => void tick(), POLL_MS);
-    return () => {
-      dead = true;
-      window.clearInterval(id);
-    };
-  }, []);
 
   const hot = ok === false;
   const title =

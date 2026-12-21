@@ -1,13 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowUp, Pin, X } from 'lucide-react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { Activity, X } from 'lucide-react';
 
 import { cn } from '../../lib/utils';
-import type { Project } from '../../types/app';
 import AttentionStatusDot from '../attention/view/AttentionStatusDot';
-import { isHomeJunkProject } from '../home/homeProjectsModel';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 
 import BoardContextMenu, { type BoardContextMenuTarget } from './BoardContextMenu';
+import { PulseBotsSection, PulseDeadlinesSection } from './PulseWidgets';
 import RenameSessionModal from './RenameSessionModal';
 import {
   computeBoardCounts,
@@ -17,87 +16,40 @@ import {
 } from './homeBoardModel';
 import { clampPulseWidth, PULSE_MAX_WIDTH, PULSE_MIN_WIDTH } from './homeBoardStore';
 
-export type PulseEffectiveMode = 'pinned' | 'open' | 'closed';
-
 export type PulsePanelProps = {
-  mode: PulseEffectiveMode;
   width: number;
   rows: RecentChatRow[];
-  projects: Project[];
   pinnedSessionIds: string[];
   activeFilter: BoardStatusFilter;
-  onOpen: () => void;
-  onClose: () => void;
-  onTogglePin: () => void;
+  widgetsEnabled?: boolean;
   onWidthChange: (width: number) => void;
   onFilterClick: (filter: BoardStatusFilter) => void;
   onOpenSession: (row: RecentChatRow) => void;
   onTogglePinSession: (sessionId: string) => void;
-  onQuickStart: (project: Project, text: string) => void;
   onHideSession?: (row: RecentChatRow) => void;
   onRenameSession?: (sessionId: string, title: string) => Promise<void>;
   onArchiveSession?: (row: RecentChatRow) => void | Promise<void>;
 };
 
-export function PulseHeaderButton({
-  active,
-  waitingCount,
-  onClick,
-}: {
-  active: boolean;
-  waitingCount: number;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      data-pulse-toggle
-      title="Вызвать или свернуть панель «Пульс»"
-      className={cn(
-        'inline-flex h-7 flex-shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors',
-        active
-          ? 'border-primary/45 bg-accent text-primary'
-          : 'border-border bg-card/60 text-muted-foreground hover:text-foreground',
-      )}
-    >
-      <Activity className="h-3.5 w-3.5" />
-      <span className="hidden sm:inline">Пульс</span>
-      {waitingCount > 0 && (
-        <span className="rounded-full bg-warning/20 px-1.5 font-mono text-[10px] font-bold text-warning">
-          {waitingCount}
-        </span>
-      )}
-    </button>
-  );
-}
-
 const noop = () => undefined;
 const noopAsync = async () => undefined;
 
 export default function PulsePanel({
-  mode,
   width,
   rows,
-  projects,
   pinnedSessionIds,
   activeFilter,
-  onOpen,
-  onClose,
-  onTogglePin,
+  widgetsEnabled = true,
   onWidthChange,
   onFilterClick,
   onOpenSession,
   onTogglePinSession,
-  onQuickStart,
   onHideSession,
   onRenameSession,
   onArchiveSession,
 }: PulsePanelProps) {
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const dragWidthRef = useRef<number | null>(null);
-  const [quickProjectId, setQuickProjectId] = useState<string>('');
-  const [quickText, setQuickText] = useState('');
   const [contextMenu, setContextMenu] = useState<BoardContextMenuTarget | null>(null);
   const [renameTarget, setRenameTarget] = useState<{ sessionId: string; title: string } | null>(null);
 
@@ -108,39 +60,6 @@ export default function PulsePanel({
     () => rows.filter((r) => pinnedSet.has(r.sessionId)),
     [rows, pinnedSet],
   );
-
-  const quickProjects = useMemo(() => {
-    const seen = new Set<string>();
-    const out: Project[] = [];
-    for (const row of rows) {
-      if (!row.project || seen.has(row.projectId)) continue;
-      seen.add(row.projectId);
-      out.push(row.project);
-      if (out.length >= 6) break;
-    }
-    if (out.length < 6) {
-      for (const project of projects) {
-        if (isHomeJunkProject(project) || seen.has(project.projectId)) continue;
-        seen.add(project.projectId);
-        out.push(project);
-        if (out.length >= 6) break;
-      }
-    }
-    return out;
-  }, [rows, projects]);
-
-  const selectedQuickProject = useMemo(() => {
-    return quickProjects.find((p) => p.projectId === quickProjectId) ?? quickProjects[0] ?? null;
-  }, [quickProjects, quickProjectId]);
-
-  useEffect(() => {
-    if (mode !== 'open') return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, onClose]);
 
   const handleResizeStart = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -182,55 +101,15 @@ export default function PulsePanel({
     });
   };
 
-  const submitQuickStart = () => {
-    if (!selectedQuickProject) return;
-    const text = quickText.trim();
-    setQuickText('');
-    onQuickStart(selectedQuickProject, text);
-  };
-
-  if (mode === 'closed') {
-    return (
-      <button
-        type="button"
-        onClick={onOpen}
-        data-pulse-edge-tab
-        title="Вызвать панель «Пульс»"
-        className="glass-surface fixed right-0 top-[28%] z-30 flex -translate-y-1/2 flex-col items-center gap-2 rounded-l-lg rounded-r-none border-r-0 border-primary/40 px-1.5 py-3 text-primary shadow-lg transition-all hover:bg-accent hover:pr-2.5"
-      >
-        <Activity className="h-3.5 w-3.5" />
-        <span className="text-[10.5px] font-bold tracking-wider [writing-mode:vertical-rl] rotate-180">
-          ПУЛЬС
-        </span>
-        {counts.waiting > 0 && (
-          <span className="rounded-full bg-warning/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-warning">
-            {counts.waiting}
-          </span>
-        )}
-      </button>
-    );
-  }
-
-  const isPinned = mode === 'pinned';
   const shownWidth = dragWidth ?? width;
 
   return (
     <>
-      {!isPinned && (
-        <div
-          aria-hidden="true"
-          onClick={onClose}
-          className="fixed inset-0 z-30 bg-background/45 backdrop-blur-[1px]"
-        />
-      )}
       <aside
-        data-pulse-panel={mode}
+        data-pulse-panel="pinned"
         style={{ width: shownWidth }}
-        aria-label="Панель Пульс и быстрый старт"
-        className={cn(
-          'flex h-full min-h-0 flex-shrink-0 flex-col border-l border-border',
-          isPinned ? 'glass-sheet relative z-20 border-y-0 border-r-0' : 'glass-surface glass-dense fixed inset-y-0 right-0 z-40 rounded-none border-y-0 border-r-0 shadow-2xl',
-        )}
+        aria-label="Панель Пульс"
+        className="glass-sheet relative z-20 flex h-full min-h-0 flex-shrink-0 flex-col border-y-0 border-l border-r-0 border-border"
       >
         {/* Left resize handle */}
         <div
@@ -252,7 +131,7 @@ export default function PulsePanel({
             else return;
             event.preventDefault();
           }}
-          className="group absolute -left-1 inset-y-0 z-10 flex w-2 cursor-col-resize items-center justify-center"
+          className="group absolute inset-y-0 -left-1 z-10 flex w-2 cursor-col-resize items-center justify-center"
         >
           <span className="h-9 w-0.5 rounded-full bg-transparent transition-all group-hover:h-20 group-hover:bg-primary" />
         </div>
@@ -264,32 +143,6 @@ export default function PulsePanel({
           <span className="rounded border border-primary/25 bg-primary/15 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-primary">
             LIVE
           </span>
-          <div className="ml-auto flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onTogglePin}
-              data-pulse-pin-toggle
-              title={isPinned ? 'Открепить (сделать выезжающей)' : 'Закрепить справа рядом с доской'}
-              className={cn(
-                'inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors',
-                isPinned
-                  ? 'border-primary/40 bg-accent text-primary'
-                  : 'border-border bg-background/60 text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <Pin className="h-3 w-3" />
-              <span>{isPinned ? 'Закреплена' : 'Закрепить'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              title="Свернуть в язычок справа"
-              aria-label="Свернуть Пульс"
-              className="inline-flex h-6 w-6 items-center justify-center rounded border border-border bg-background/60 text-muted-foreground hover:text-foreground"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
         </div>
 
         {/* Panel body */}
@@ -388,7 +241,7 @@ export default function PulsePanel({
             </div>
             {pinnedRows.length === 0 ? (
               <div className="rounded-md border border-dashed border-border px-2.5 py-2 text-[11.2px] leading-snug text-muted-foreground">
-                Кликни правой кнопкой по любой сессии на доске → «Закрепить сессию» — она появится здесь.
+                Кликни правой кнопкой по любой сессии на рабочем столе → «Закрепить сессию» — она появится здесь.
               </div>
             ) : (
               <div className="space-y-1">
@@ -424,60 +277,9 @@ export default function PulsePanel({
             )}
           </div>
 
-          {/* Quick start */}
-          <div>
-            <div className="mb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
-              Быстрый старт сессии
-            </div>
-            <div className="rounded-md border border-border bg-background/50 p-2.5">
-              {quickProjects.length > 0 && (
-                <div className="mb-2 flex flex-wrap gap-1">
-                  {quickProjects.map((project) => (
-                    <button
-                      key={project.projectId}
-                      type="button"
-                      onClick={() => setQuickProjectId(project.projectId)}
-                      className={cn(
-                        'h-6 max-w-full truncate rounded border px-2 text-[11px] transition-colors',
-                        selectedQuickProject?.projectId === project.projectId
-                          ? 'border-primary/45 bg-accent font-semibold text-primary'
-                          : 'border-border bg-card/60 text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      {project.displayName}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <textarea
-                value={quickText}
-                onChange={(event) => setQuickText(event.target.value)}
-                onKeyDown={(event) => {
-                  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-                    event.preventDefault();
-                    submitQuickStart();
-                  }
-                }}
-                placeholder="Опиши задачу — сразу открою чат…"
-                rows={3}
-                className="w-full resize-none rounded-md border border-border bg-input/80 px-2.5 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
-              />
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-[11px] text-muted-foreground">
-                  {selectedQuickProject ? `В: ${selectedQuickProject.displayName}` : 'Нет проектов'}
-                </span>
-                <button
-                  type="button"
-                  disabled={!selectedQuickProject}
-                  onClick={submitQuickStart}
-                  className="inline-flex h-7 flex-shrink-0 items-center gap-1 rounded-md border border-primary/45 bg-accent px-2.5 text-xs font-semibold text-primary transition-colors hover:border-primary disabled:opacity-45"
-                >
-                  <span>Запустить</span>
-                  <ArrowUp className="h-3 w-3" />
-                </button>
-              </div>
-            </div>
-          </div>
+          <PulseDeadlinesSection enabled={widgetsEnabled} />
+
+          <PulseBotsSection enabled={widgetsEnabled} />
         </div>
 
         <div className="flex flex-shrink-0 items-center justify-between border-t border-border bg-background/60 px-3 py-1.5 text-[10.5px] text-muted-foreground">

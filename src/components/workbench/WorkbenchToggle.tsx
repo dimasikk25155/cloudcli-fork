@@ -9,17 +9,17 @@ type WorkbenchToggleProps = {
   isMobile: boolean;
 };
 
-/** «Рабочий стол» switch in the chat header (mod `modWorkbench`). */
+/** «Холст» switch in the chat header (mod `modWorkbench`). */
 export default function WorkbenchToggle({ active, onClick, isMobile }: WorkbenchToggleProps) {
-  const label = isMobile ? 'Холст' : 'Рабочий стол';
+  const label = 'Холст';
   const Icon = active && !isMobile ? PanelRightClose : PanelRightOpen;
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={isMobile ? undefined : active}
-      title={isMobile ? 'Открыть холст' : active ? 'Убрать рабочий стол' : 'Рабочий стол для этого чата: холст рядом'}
-      aria-label={isMobile ? 'Открыть холст' : label}
+      title={isMobile ? 'Открыть холст' : active ? 'Скрыть холст' : 'Открыть холст рядом с чатом'}
+      aria-label={isMobile ? 'Открыть холст' : active ? 'Скрыть холст' : 'Открыть холст'}
       className={`inline-flex h-8 flex-shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors ${
         active && !isMobile ? 'bg-primary/10 text-primary' : 'text-foreground/80 hover:bg-accent hover:text-foreground'
       }`}

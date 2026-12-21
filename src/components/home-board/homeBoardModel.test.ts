@@ -9,11 +9,12 @@ import {
   computeBoardCounts,
   computeDefaultCardRects,
   extractSessionPreview,
+  fitCardRectToWidth,
   formatCompactAge,
   groupRecentRowsByProject,
   moveIdInList,
 } from './homeBoardModel.js';
-import { CARD_MIN_H, CARD_SNAP, DEFAULT_HOME_BOARD_CONFIG } from './homeBoardStore.js';
+import { CARD_MIN_H, CARD_MIN_W, CARD_SNAP, DEFAULT_HOME_BOARD_CONFIG } from './homeBoardStore.js';
 
 const makeProject = (id: string, name: string): Project => ({
   projectId: id,
@@ -186,4 +187,30 @@ test('computeDefaultCardRects places cards on 8px grid without column overlap', 
       assert.ok(sorted[i].y >= sorted[i - 1].y + sorted[i - 1].h);
     }
   }
+});
+
+test('fitCardRectToWidth keeps cards inside shrinking container width', () => {
+  // Fits as-is when wide enough.
+  assert.deepEqual(
+    fitCardRectToWidth({ x: 100, y: 24, w: 320, h: 200 }, 800),
+    { x: 100, y: 24, w: 320, h: 200 },
+  );
+
+  // Slides left when right edge overflows narrowed container.
+  assert.deepEqual(
+    fitCardRectToWidth({ x: 400, y: 24, w: 320, h: 200 }, 500),
+    { x: 180, y: 24, w: 320, h: 200 },
+  );
+
+  // Shrinks width and pins x=0 when card is wider than container.
+  assert.deepEqual(
+    fitCardRectToWidth({ x: 200, y: 24, w: 600, h: 200 }, 400),
+    { x: 0, y: 24, w: 400, h: 200 },
+  );
+
+  // Respects CARD_MIN_W floor.
+  assert.deepEqual(
+    fitCardRectToWidth({ x: 120, y: 16, w: 300, h: 180 }, 100),
+    { x: 0, y: 16, w: CARD_MIN_W, h: 180 },
+  );
 });

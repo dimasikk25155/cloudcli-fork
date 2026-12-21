@@ -38,12 +38,10 @@ export type MainContentProps = {
   navQuery?: string;
   /** Phone: the bottom bar's search field is open. */
   navSearchActive?: boolean;
-  /** Desktop Command Board rendered on Home instead of HomeLauncher. */
+  /** Workspace Board rendered on Home instead of HomeLauncher. */
   desktopHomeBoard?: ReactNode;
-  /** Show the «← Домой» button next to the chat composer (desktop Command Board). */
+  /** Show the «← Рабочий стол» button next to the chat composer (desktop Workspace Board). */
   showComposerHomeButton?: boolean;
-  /** Toggle button for the right-side Pulse panel in the chat header. */
-  pulseToggle?: ReactNode;
 };
 
 export type MainContentHeaderProps = {
@@ -56,12 +54,10 @@ export type MainContentHeaderProps = {
   isMobile: boolean;
   onMenuClick: () => void;
   onGoHome?: () => void;
-  /** «Рабочий стол» switch, shown on the chat tab (mod `modWorkbench`). */
+  /** «Холст» switch, shown on the chat tab (mod `modWorkbench`). */
   workbenchToggle?: ReactNode;
   /** Workbench on: no tab switcher in the header, the chat is the only main view. */
   workbenchOn?: boolean;
-  /** Toggle button for the right-side Pulse panel. */
-  pulseToggle?: ReactNode;
 };
 
 export type MainContentStateViewProps = {

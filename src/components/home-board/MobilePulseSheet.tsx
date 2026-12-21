@@ -1,12 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, ArrowUp, X } from 'lucide-react';
+import React, { useEffect, useMemo } from 'react';
+import { Activity, X } from 'lucide-react';
 
 import { cn } from '../../lib/utils';
-import type { Project } from '../../types/app';
 import AttentionStatusDot from '../attention/view/AttentionStatusDot';
-import { isHomeJunkProject } from '../home/homeProjectsModel';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 
+import { PulseBotsSection, PulseDeadlinesSection } from './PulseWidgets';
 import {
   computeBoardCounts,
   extractSessionPreview,
@@ -17,93 +16,30 @@ import {
 export type MobilePulseSheetProps = {
   open: boolean;
   rows: RecentChatRow[];
-  projects: Project[];
   pinnedSessionIds: string[];
   activeFilter: BoardStatusFilter;
   onClose: () => void;
   onFilterClick: (filter: BoardStatusFilter) => void;
   onOpenSession: (row: RecentChatRow) => void;
   onTogglePinSession: (sessionId: string) => void;
-  onQuickStart: (project: Project, text: string) => void;
 };
-
-export function MobilePulseHeaderButton({
-  active,
-  waitingCount,
-  onClick,
-}: {
-  active: boolean;
-  waitingCount: number;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      data-mobile-pulse-toggle
-      aria-label="Открыть Пульс"
-      title="Пульс и быстрый старт"
-      className={cn(
-        'glass-button relative h-9 w-9 flex-shrink-0 touch-manipulation',
-        active ? 'border-primary/50 text-primary' : 'text-foreground',
-      )}
-    >
-      <Activity className="h-4 w-4" />
-      {waitingCount > 0 && (
-        <span className="absolute -right-1 -top-1 inline-flex min-w-[16px] items-center justify-center rounded-full border border-warning/40 bg-warning/20 px-1 font-mono text-[9.5px] font-bold leading-tight text-warning">
-          {waitingCount}
-        </span>
-      )}
-    </button>
-  );
-}
 
 export default function MobilePulseSheet({
   open,
   rows,
-  projects,
   pinnedSessionIds,
   activeFilter,
   onClose,
   onFilterClick,
   onOpenSession,
   onTogglePinSession,
-  onQuickStart,
 }: MobilePulseSheetProps) {
-  const [quickProjectId, setQuickProjectId] = useState<string>('');
-  const [quickText, setQuickText] = useState('');
-
   const counts = useMemo(() => computeBoardCounts(rows), [rows]);
   const waitingRows = useMemo(() => rows.filter((r) => r.state === 'waiting'), [rows]);
   const pinnedRows = useMemo(() => {
     const pinnedSet = new Set(pinnedSessionIds);
     return rows.filter((r) => pinnedSet.has(r.sessionId));
   }, [rows, pinnedSessionIds]);
-
-  const quickProjects = useMemo(() => {
-    const seen = new Set<string>();
-    const out: Project[] = [];
-    for (const row of rows) {
-      if (!row.project || seen.has(row.projectId)) continue;
-      seen.add(row.projectId);
-      out.push(row.project);
-      if (out.length >= 8) break;
-    }
-    if (out.length < 8) {
-      for (const project of projects) {
-        if (isHomeJunkProject(project) || seen.has(project.projectId)) continue;
-        seen.add(project.projectId);
-        out.push(project);
-        if (out.length >= 8) break;
-      }
-    }
-    return out;
-  }, [rows, projects]);
-
-  const selectedQuickProject = useMemo(
-    () => quickProjects.find((p) => p.projectId === quickProjectId) ?? quickProjects[0] ?? null,
-    [quickProjects, quickProjectId],
-  );
 
   useEffect(() => {
     if (!open) return undefined;
@@ -116,13 +52,6 @@ export default function MobilePulseSheet({
 
   if (!open) return null;
 
-  const submitQuickStart = () => {
-    if (!selectedQuickProject) return;
-    const text = quickText.trim();
-    setQuickText('');
-    onQuickStart(selectedQuickProject, text);
-  };
-
   const applyFilter = (next: BoardStatusFilter) => {
     onFilterClick(next);
     onClose();
@@ -133,7 +62,7 @@ export default function MobilePulseSheet({
       data-mobile-pulse-sheet
       role="dialog"
       aria-modal="true"
-      aria-label="Пульс и быстрый старт"
+      aria-label="Пульс"
       className="fixed inset-0 z-[70] flex flex-col justify-end"
     >
       <div
@@ -259,7 +188,7 @@ export default function MobilePulseSheet({
             </div>
             {pinnedRows.length === 0 ? (
               <div className="rounded-ui border border-dashed border-border px-3 py-2 text-xs leading-snug text-muted-foreground">
-                Удерживай сессию на доске или нажми «⋯» → «Закрепить сессию».
+                Удерживай сессию на рабочем столе или нажми «⋯» → «Закрепить сессию».
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -296,54 +225,9 @@ export default function MobilePulseSheet({
             )}
           </div>
 
-          {/* Quick start */}
-          <div>
-            <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-              Быстрый старт сессии
-            </div>
-            <div className="rounded-ui-lg border border-border bg-background/50 p-3">
-              {quickProjects.length > 0 && (
-                <div className="scrollbar-hide mb-2.5 flex gap-1.5 overflow-x-auto pb-1">
-                  {quickProjects.map((project) => (
-                    <button
-                      key={project.projectId}
-                      type="button"
-                      onClick={() => setQuickProjectId(project.projectId)}
-                      className={cn(
-                        'h-7 flex-shrink-0 rounded-full border px-2.5 text-xs transition-colors',
-                        selectedQuickProject?.projectId === project.projectId
-                          ? 'border-primary/45 bg-accent font-semibold text-primary'
-                          : 'border-border bg-card/60 text-muted-foreground',
-                      )}
-                    >
-                      {project.displayName}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <textarea
-                value={quickText}
-                onChange={(event) => setQuickText(event.target.value)}
-                placeholder="Опиши задачу — сразу открою чат…"
-                rows={3}
-                className="w-full resize-none rounded-ui border border-border bg-input/80 px-3 py-2 text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
-              />
-              <div className="mt-2.5 flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-xs text-muted-foreground">
-                  {selectedQuickProject ? `В: ${selectedQuickProject.displayName}` : 'Нет проектов'}
-                </span>
-                <button
-                  type="button"
-                  disabled={!selectedQuickProject}
-                  onClick={submitQuickStart}
-                  className="inline-flex h-8 flex-shrink-0 items-center gap-1.5 rounded-ui border border-primary/45 bg-accent px-3.5 text-xs font-bold text-primary disabled:opacity-45"
-                >
-                  <span>Запустить</span>
-                  <ArrowUp className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
+          <PulseDeadlinesSection enabled={open} onNavigate={onClose} />
+
+          <PulseBotsSection enabled={open} onNavigate={onClose} />
         </div>
       </div>
     </div>

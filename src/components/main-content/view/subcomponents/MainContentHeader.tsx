@@ -3,8 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { Home } from 'lucide-react';
 import type { MainContentHeaderProps } from '../../types/types';
 import MobileMenuButton from './MobileMenuButton';
-import PlannerAttentionButton from '../../../consigliere/PlannerAttentionButton';
-import BotHealthButton from '../../../consigliere/BotHealthButton';
 import CodeStatusChip from '../../../code-status/CodeStatusChip';
 import GoalsBoardChip from '../../../goals-board/GoalsBoardChip';
 import { displayChatTitle } from '../../../../../shared/relay-rules';
@@ -25,7 +23,6 @@ export default function MainContentHeader({
   onGoHome,
   workbenchToggle,
   workbenchOn = false,
-  pulseToggle,
 }: MainContentHeaderProps) {
   const { t } = useTranslation('sidebar');
   // «Где мой код» off in «Встроенные моды»: no chip, so no code-status request.
@@ -58,8 +55,8 @@ export default function MainContentHeader({
     <button
       type="button"
       onClick={onGoHome}
-      title={t('tooltips.goHome', 'Home screen')}
-      aria-label={t('tooltips.goHome', 'Home screen')}
+      title={t('tooltips.goHome', 'Рабочий стол')}
+      aria-label={t('tooltips.goHome', 'Рабочий стол')}
       className="glass-button pointer-events-auto h-9 w-9 flex-shrink-0 touch-manipulation text-foreground"
     >
       <Home className="h-4 w-4" />
@@ -70,14 +67,12 @@ export default function MainContentHeader({
     // Лист стекла вместо сплошной полосы: материал темы виден сквозь шапку,
     // кромка только снизу. z-10 — чтобы тень листа легла на ленту под ним.
     <div className="pwa-header-safe pwa-header-air glass-sheet relative z-10 flex-shrink-0 border-x-0 border-t-0 px-3 py-1.5 sm:px-4 sm:py-2">
-      <div className="relative flex items-center gap-3">
-        {/* LEFT: mobile menu + compact title (mobile only) */}
-        {/* On a phone the menu and home buttons keep their room; the tabs
-            scroller on the right absorbs the squeeze (it scrolls with fades). */}
-        <div className={`flex flex-1 items-center gap-2 ${isMobile ? (onGoHome ? 'min-w-[5rem]' : 'min-w-9') : 'min-w-0'}`}>
+      <div className="relative flex items-center justify-between gap-3">
+        {/* Mobile left + title */}
+        <div className={`flex min-w-0 flex-1 items-center gap-2 md:hidden ${onGoHome ? 'min-w-[5rem]' : 'min-w-9'}`}>
           {isMobile && <MobileMenuButton onMenuClick={onMenuClick} />}
           {isMobile && homeButton}
-          <div className="min-w-0 flex-1 md:hidden">
+          <div className="min-w-0 flex-1">
             <MainContentTitle
               activeTab={activeTab}
               selectedProject={selectedProject}
@@ -86,11 +81,10 @@ export default function MainContentHeader({
           </div>
         </div>
 
-        {/* CENTER: home + session title. Home sits in the empty space
-            on the left of the title block, not in the far corner. */}
-        <div className="main-content-title absolute left-1/2 top-1/2 hidden max-w-[52%] -translate-x-1/2 -translate-y-1/2 md:flex md:items-center md:gap-2">
+        {/* Desktop: home button + bold centered title in remaining flex space (never overlaps right actions) */}
+        <div className="main-content-title hidden min-w-0 flex-1 items-center justify-center gap-2 md:flex">
           {homeButton}
-          <div className="pointer-events-none min-w-0">
+          <div className="min-w-0 max-w-full">
             <MainContentTitle
               activeTab={activeTab}
               selectedProject={selectedProject}
@@ -100,17 +94,14 @@ export default function MainContentHeader({
           </div>
         </div>
 
-        {/* RIGHT: bot health + overdue bell + tabs, pinned to the corner */}
-        <div className={`flex items-center gap-1.5 ${workbenchOn ? 'flex-shrink-0' : 'min-w-0 flex-shrink sm:flex-shrink-0'}`}>
+        {/* RIGHT: canvas toggle + code status + goals + tabs */}
+        <div className={`relative z-10 flex items-center gap-1.5 ${workbenchOn ? 'flex-shrink-0' : 'min-w-0 flex-shrink sm:flex-shrink-0'}`}>
           {(workbenchOn || activeTab === 'chat') && workbenchToggle}
-          {pulseToggle}
           {codeStatusOn && activeTab === 'chat' && <CodeStatusChip projectId={selectedProject.projectId} />}
           <GoalsBoardChip
             currentProject={selectedProject.projectId ? { projectId: selectedProject.projectId, name: selectedProject.displayName } : null}
             currentSession={selectedSession?.id ? { id: selectedSession.id, title: displayChatTitle(String(selectedSession.summary ?? selectedSession.name ?? '')) } : null}
           />
-          <BotHealthButton />
-          <PlannerAttentionButton />
           {!workbenchOn && (
           <div className="relative min-w-0 overflow-hidden">
             {/* Края ряда вкладок гаснут маской, а не градиентом цвета фона:

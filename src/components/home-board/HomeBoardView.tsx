@@ -30,6 +30,7 @@ import {
   computeBoardCounts,
   computeDefaultCardRects,
   extractSessionPreview,
+  fitCardRectToWidth,
   formatCompactAge,
   groupRecentRowsByProject,
   type BoardStatusFilter,
@@ -90,7 +91,6 @@ export type HomeBoardViewProps = {
   query: string;
   undo: RecentChatsUndo | null;
   restoring?: boolean;
-  pulseToggle?: React.ReactNode;
   onFilterChange: (filter: BoardStatusFilter) => void;
   onQueryChange: (query: string) => void;
   onDensityChange: (density: BoardDensity) => void;
@@ -129,7 +129,6 @@ export default function HomeBoardView({
   query,
   undo,
   restoring = false,
-  pulseToggle,
   onFilterChange,
   onQueryChange,
   onDensityChange,
@@ -159,7 +158,7 @@ export default function HomeBoardView({
 }: HomeBoardViewProps) {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const popoverRootRef = useRef<HTMLDivElement | null>(null);
-  const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const scrollHostRef = useRef<HTMLDivElement | null>(null);
   const activeDragRef = useRef<ActiveCardDrag | null>(null);
   const suppressClickUntilRef = useRef(0);
 
@@ -201,11 +200,12 @@ export default function HomeBoardView({
       } else {
         const stored = config.cardRects[group.projectId];
         const fallback = defaultRects[group.projectId] ?? { x: 0, y: 0, w: 328, h: 220 };
-        out[group.projectId] = stored ? clampCardRect(stored, fallback) : fallback;
+        const clamped = stored ? clampCardRect(stored, fallback) : fallback;
+        out[group.projectId] = fitCardRectToWidth(clamped, canvasWidth);
       }
     }
     return out;
-  }, [groups, activeDrag, config.cardRects, defaultRects]);
+  }, [groups, activeDrag, config.cardRects, defaultRects, canvasWidth]);
 
   const freeformBounds = useMemo(() => {
     let maxRight = canvasWidth;
@@ -213,7 +213,7 @@ export default function HomeBoardView({
     for (const group of groups) {
       const rect = resolvedRects[group.projectId];
       if (!rect) continue;
-      maxRight = Math.max(maxRight, rect.x + rect.w + 24);
+      maxRight = Math.max(maxRight, rect.x + rect.w);
       maxBottom = Math.max(maxBottom, rect.y + rect.h + 48);
     }
     return { minWidth: maxRight, minHeight: maxBottom };
@@ -240,20 +240,20 @@ export default function HomeBoardView({
     [groups],
   );
 
-  // Track available canvas width for starter masonry coordinates in freeform mode
+  // Track available visible width (outside horizontal px-5 padding) for responsive freeform fitting
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return undefined;
-    const node = canvasHostRef.current;
+    const node = scrollHostRef.current;
     if (!node) return undefined;
     const update = () => {
-      const next = Math.max(320, Math.floor(node.clientWidth - 8));
+      const next = Math.max(320, Math.floor(node.clientWidth - 40));
       if (next > 0) setCanvasWidth(next);
     };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [isFreeform, groups.length]);
+  }, [isFreeform]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -623,8 +623,8 @@ export default function HomeBoardView({
                       event.stopPropagation();
                       onCloseChat(row);
                     }}
-                    title="Скрыть с доски (не удаляет)"
-                    aria-label="Скрыть с доски"
+                    title="Скрыть с рабочего стола (не удаляет)"
+                    aria-label="Скрыть с рабочего стола"
                     className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/15 hover:text-destructive group-hover:opacity-100 focus:opacity-100"
                   >
                     <X className="h-3 w-3" />
@@ -684,7 +684,7 @@ export default function HomeBoardView({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-home-board>
+    <div className="flex h-full min-h-0 min-w-0 flex-col" data-home-board>
       {/* Top toolbar */}
       <header className="glass-sheet relative z-20 flex h-12 flex-shrink-0 items-center gap-2.5 border-x-0 border-t-0 px-4">
         <div className="flex h-8 min-w-[170px] max-w-[260px] flex-1 items-center gap-2 rounded-ui border border-border bg-input/80 px-2.5 focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/30">
@@ -762,8 +762,8 @@ export default function HomeBoardView({
           <button
             type="button"
             onClick={() => togglePopover('view')}
-            title="Вид доски (раскладка, плотность и превью)"
-            aria-label="Вид доски"
+            title="Вид рабочего стола (раскладка, плотность и превью)"
+            aria-label="Вид рабочего стола"
             className={cn(
               'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs transition-colors',
               popover === 'view'
@@ -826,13 +826,11 @@ export default function HomeBoardView({
             <Settings className="h-3.5 w-3.5" />
           </button>
 
-          {pulseToggle}
-
           {/* Popovers */}
           {popover === 'view' && (
             <div
               role="dialog"
-              aria-label="Настройка вида доски"
+              aria-label="Настройка вида рабочего стола"
               className="absolute right-0 top-9 z-40 w-64 rounded-lg border border-border bg-popover p-3 shadow-xl"
             >
               <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -931,7 +929,7 @@ export default function HomeBoardView({
               className="absolute right-0 top-9 z-40 max-h-80 w-72 overflow-y-auto rounded-lg border border-border bg-popover p-2.5 shadow-xl"
             >
               <div className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Скрывать проекты с доски
+                Скрывать проекты с рабочего стола
               </div>
               {sortableExclusionProjects.map((project) => {
                 const isExcluded = excludedSet.has(project.projectId);
@@ -963,7 +961,7 @@ export default function HomeBoardView({
             >
               <div className="mb-2 flex items-center justify-between px-1">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Скрытые с доски ({dismissedRows.length})
+                  Скрытые с рабочего стола ({dismissedRows.length})
                 </span>
               </div>
               {dismissedRows.length === 0 ? (
@@ -1004,7 +1002,7 @@ export default function HomeBoardView({
           className="flex items-center justify-center gap-3 border-b border-primary/25 bg-accent/80 px-4 py-1.5 text-xs text-foreground"
         >
           <span>
-            {undo.kind === 'reset' ? 'Доска очищена — завершённые скрыты' : 'Скрыто с доски (не удалено)'}
+            {undo.kind === 'reset' ? 'Рабочий стол очищен — завершённые скрыты' : 'Скрыто с рабочего стола (не удалено)'}
           </span>
           <button
             type="button"
@@ -1018,14 +1016,16 @@ export default function HomeBoardView({
       )}
 
       {/* Main board area */}
-      <div className={cn('min-h-0 flex-1 px-5 py-5', isFreeform ? 'overflow-auto' : 'overflow-y-auto')}>
+      <div
+        ref={scrollHostRef}
+        className={cn('min-h-0 flex-1 px-5 py-5', isFreeform ? 'overflow-auto' : 'overflow-y-auto')}
+      >
         <div
-          ref={canvasHostRef}
           className={cn('mx-auto w-full', !isFreeform && DENSITY_CONTAINER_CLASS[config.density])}
         >
           <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-baseline gap-2.5">
-              <h1 className="text-[15px] font-bold tracking-tight text-foreground">Командная доска</h1>
+              <h1 className="text-[15px] font-bold tracking-tight text-foreground">Рабочий стол</h1>
               <span className="text-xs text-muted-foreground">
                 {groups.length} проектов · {totalShownSessions} открытых сессий
                 {isFreeform && ' · ПКМ для меню'}
@@ -1046,7 +1046,7 @@ export default function HomeBoardView({
                 <button
                   type="button"
                   onClick={onResetFeed}
-                  title="Скрыть текущую ленту с доски (не удаляет чаты)"
+                  title="Скрыть текущую ленту с рабочего стола (не удаляет чаты)"
                   className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                 >
                   <Trash2 className="h-3 w-3" />
@@ -1062,12 +1062,12 @@ export default function HomeBoardView({
               <p className="text-sm font-semibold text-foreground">
                 {query.trim() || filter !== 'all'
                   ? 'По фильтру ничего не нашлось'
-                  : 'На доске пока пусто'}
+                  : 'На рабочем столе пока пусто'}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {query.trim() || filter !== 'all'
                   ? 'Сбрось фильтр или поищи другое слово.'
-                  : 'Открой любой проект из «Все проекты» или запусти чат через «Пульс» справа.'}
+                  : 'Открой любой проект из «Все проекты» и начни новый чат.'}
               </p>
               <div className="mt-4 flex justify-center gap-2">
                 {(query.trim() || filter !== 'all') && (

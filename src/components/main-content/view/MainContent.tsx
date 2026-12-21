@@ -87,7 +87,6 @@ function MainContent({
   navSearchActive,
   desktopHomeBoard,
   showComposerHomeButton,
-  pulseToggle,
 }: MainContentProps) {
   // Окно приложения на айфоне может кончаться выше края экрана — тогда
   // нижний safe-area-отступ лишний (index.css, --safe-bottom).
@@ -397,7 +396,6 @@ function MainContent({
         onGoHome={onGoHome}
         workbenchToggle={workbenchToggle}
         workbenchOn={workbenchOn}
-        pulseToggle={pulseToggle}
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">

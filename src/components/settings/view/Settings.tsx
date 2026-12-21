@@ -17,6 +17,7 @@ import AdminSettingsTab from '../view/tabs/admin-settings/AdminSettingsTab';
 import AboutTab from '../view/tabs/AboutTab';
 import SettingsSection from '../view/SettingsSection';
 import TelegramSettingsPanel from '../../telegram/TelegramSettingsPanel';
+import { useAuth } from '../../auth/context/AuthContext';
 import { useSettingsController } from '../hooks/useSettingsController';
 import { useWebPush } from '../../../hooks/useWebPush';
 import { usePlannerAttention } from '../../consigliere/usePlannerAttention';
@@ -38,6 +39,8 @@ type DesktopNotificationsState = {
 
 function Settings({ isOpen, onClose, projects = [], initialTab = 'agents' }: SettingsProps) {
   const { t } = useTranslation('settings');
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const desktopNotificationsBridge = useMemo(() => (
     typeof window === 'undefined'
       ? null
@@ -83,7 +86,7 @@ function Settings({ isOpen, onClose, projects = [], initialTab = 'agents' }: Set
   // «Инструменты»: экраны бывшего «Меню». Строка закрывает настройки и
   // открывает экран — его рисует ToolPanelsHost в оболочке приложения.
   const toolPanelAccess = useToolPanelAccess();
-  const { items: plannerAttention } = usePlannerAttention();
+  const { items: plannerAttention } = usePlannerAttention(isAdmin);
   const openToolPanel = useCallback((key: ToolPanelKey) => {
     onClose();
     requestHubPanel(key);

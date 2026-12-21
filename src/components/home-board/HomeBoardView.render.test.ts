@@ -98,9 +98,12 @@ test('HomeBoardView renders freeform canvas with resize handle and without pin b
   assert.match(html, /data-home-board-freeform="normal"/);
   assert.match(html, /data-home-board-project="claude-agent"/);
   assert.match(html, /data-card-resize-handle="claude-agent"/);
+  assert.match(html, /Рабочий стол/);
+  assert.doesNotMatch(html, /Командная доска/);
+  assert.doesNotMatch(html, /data-pulse-toggle/);
   assert.match(html, /Закрепить панель справа\?/);
   assert.match(html, /Все проекты/);
-  assert.match(html, /aria-label="Скрыть с доски"/);
+  assert.match(html, /aria-label="Скрыть с рабочего стола"/);
   assert.doesNotMatch(html, /aria-label="Закрепить проект"/);
   assert.doesNotMatch(html, /aria-label="Открепить проект"/);
   assert.doesNotMatch(html, /aria-label="Закрепить сессию"/);
@@ -118,51 +121,32 @@ test('HomeBoardView renders grid layout when layoutMode is grid', () => {
   assert.doesNotMatch(html, /data-card-resize-handle/);
 });
 
-test('PulsePanel renders edge tab when closed and pinned panel with resize handle when pinned', () => {
-  const closedHtml = renderToStaticMarkup(React.createElement(PulsePanel, {
-    mode: 'closed',
-    width: 332,
-    rows: [row],
-    projects: [project],
-    pinnedSessionIds: [],
-    activeFilter: 'all',
-    onOpen: noop,
-    onClose: noop,
-    onTogglePin: noop,
-    onWidthChange: noop,
-    onFilterClick: noop,
-    onOpenSession: noop,
-    onTogglePinSession: noop,
-    onQuickStart: noop,
-  }));
-  assert.match(closedHtml, /data-pulse-edge-tab/);
-  assert.match(closedHtml, /ПУЛЬС/);
-
+test('PulsePanel renders always-pinned panel with deadlines and bots and without quick start', () => {
   const pinnedHtml = renderToStaticMarkup(React.createElement(PulsePanel, {
-    mode: 'pinned',
     width: 350,
     rows: [row],
-    projects: [project],
     pinnedSessionIds: ['s-1'],
     activeFilter: 'all',
-    onOpen: noop,
-    onClose: noop,
-    onTogglePin: noop,
+    widgetsEnabled: false,
     onWidthChange: noop,
     onFilterClick: noop,
     onOpenSession: noop,
     onTogglePinSession: noop,
-    onQuickStart: noop,
   }));
   assert.match(pinnedHtml, /data-pulse-panel="pinned"/);
   assert.match(pinnedHtml, /role="separator"/);
-  assert.match(pinnedHtml, /Закреплена/);
-  assert.match(pinnedHtml, /Быстрый старт сессии/);
+  assert.match(pinnedHtml, /Ждут ответа/);
+  assert.match(pinnedHtml, /Закреплённые сессии/);
+  assert.match(pinnedHtml, /Ближайшие 30 дней/);
+  assert.match(pinnedHtml, /Боты/);
   assert.match(pinnedHtml, /350px/);
+  assert.doesNotMatch(pinnedHtml, /Быстрый старт сессии/);
+  assert.doesNotMatch(pinnedHtml, /data-pulse-edge-tab/);
+  assert.doesNotMatch(pinnedHtml, /data-pulse-pin-toggle/);
 });
 
-test('MobileHomeBoardView and MobilePulseSheet render Variant 1 feed and bottom sheet', () => {
-  const feedHtml = renderToStaticMarkup(React.createElement(MobileHomeBoardView, {
+test('MobileHomeBoardView hides Pulse for non-admins and MobilePulseSheet shows deadlines and bots without quick start', () => {
+  const adminFeedHtml = renderToStaticMarkup(React.createElement(MobileHomeBoardView, {
     projects: [project],
     rows: [row],
     dismissedRows: [],
@@ -184,39 +168,63 @@ test('MobileHomeBoardView and MobilePulseSheet render Variant 1 feed and bottom 
     onArchiveSession: noop,
     onOpenPulse: noop,
   }));
-  assert.match(feedHtml, /data-mobile-home-board/);
-  assert.match(feedHtml, /data-mobile-pulse-trigger/);
-  assert.match(feedHtml, /data-mobile-board-project="claude-agent"/);
-  assert.match(feedHtml, /Все проекты/);
-  assert.doesNotMatch(feedHtml, /aria-label="Закрепить проект"/);
+  assert.match(adminFeedHtml, /data-mobile-home-board/);
+  assert.match(adminFeedHtml, /Рабочий стол/);
+  assert.doesNotMatch(adminFeedHtml, /Командная доска/);
+  assert.match(adminFeedHtml, /data-mobile-pulse-trigger/);
+  assert.match(adminFeedHtml, /data-mobile-board-project="claude-agent"/);
+  assert.match(adminFeedHtml, /Все проекты/);
+  assert.doesNotMatch(adminFeedHtml, /aria-label="Закрепить проект"/);
+
+  const employeeFeedHtml = renderToStaticMarkup(React.createElement(MobileHomeBoardView, {
+    projects: [project],
+    rows: [row],
+    dismissedRows: [],
+    excludedProjectIds: [],
+    config: DEFAULT_HOME_BOARD_CONFIG,
+    filter: 'all',
+    query: '',
+    undo: null,
+    onFilterChange: noop,
+    onTogglePinProject: noop,
+    onTogglePinSession: noop,
+    onOpenSession: noop,
+    onCloseChat: noop,
+    onResetFeed: noop,
+    onUndo: noop,
+    onNewSession: noop,
+    onToggleExcludeProject: noop,
+    onRenameSession: noopAsync,
+    onArchiveSession: noop,
+  }));
+  assert.doesNotMatch(employeeFeedHtml, /data-mobile-pulse-trigger/);
+  assert.doesNotMatch(employeeFeedHtml, /Пульс/);
 
   const sheetClosedHtml = renderToStaticMarkup(React.createElement(MobilePulseSheet, {
     open: false,
     rows: [row],
-    projects: [project],
     pinnedSessionIds: [],
     activeFilter: 'all',
     onClose: noop,
     onFilterClick: noop,
     onOpenSession: noop,
     onTogglePinSession: noop,
-    onQuickStart: noop,
   }));
   assert.equal(sheetClosedHtml, '');
 
   const sheetOpenHtml = renderToStaticMarkup(React.createElement(MobilePulseSheet, {
     open: true,
     rows: [row],
-    projects: [project],
     pinnedSessionIds: ['s-1'],
     activeFilter: 'all',
     onClose: noop,
     onFilterClick: noop,
     onOpenSession: noop,
     onTogglePinSession: noop,
-    onQuickStart: noop,
   }));
   assert.match(sheetOpenHtml, /data-mobile-pulse-sheet/);
   assert.match(sheetOpenHtml, /Ждут ответа/);
-  assert.match(sheetOpenHtml, /Быстрый старт сессии/);
+  assert.match(sheetOpenHtml, /Ближайшие 30 дней/);
+  assert.match(sheetOpenHtml, /Боты/);
+  assert.doesNotMatch(sheetOpenHtml, /Быстрый старт сессии/);
 });

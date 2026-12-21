@@ -239,8 +239,8 @@
       "description": "Projects rail with counters on the left, mail-style session list with previews beside it"
     },
     "homeBoardLayout": {
-      "label": "Command Board & Pulse",
-      "description": "Active-project cards on Home (freeform board on desktop, feed on mobile) with Pulse and Quick Start always at hand"
+      "label": "Workspace Board",
+      "description": "Active-project blocks on the main screen (freeform board on desktop, feed on mobile)"
     },
     "uiScale": {
       "title": "Readability",

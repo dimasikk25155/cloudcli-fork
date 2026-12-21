@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -7,6 +7,7 @@ import MainContent from '../main-content/view/MainContent';
 import CommandPalette from '../command-palette/CommandPalette';
 import { useWebSocket } from '../../contexts/WebSocketContext';
 import { PaletteOpsProvider, usePaletteOpsRegister } from '../../contexts/PaletteOpsContext';
+import { useAuth } from '../auth/context/AuthContext';
 import { useDeviceSettings } from '../../hooks/useDeviceSettings';
 import { useSessionProtection } from '../../hooks/useSessionProtection';
 import { useProjectsState } from '../../hooks/useProjectsState';
@@ -31,12 +32,11 @@ import { useRecentChats } from '../sidebar/hooks/useRecentChats';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 import HomeBoardView from '../home-board/HomeBoardView';
 import MobileHomeBoardView from '../home-board/MobileHomeBoardView';
-import MobilePulseSheet, { MobilePulseHeaderButton } from '../home-board/MobilePulseSheet';
-import PulsePanel, { PulseHeaderButton, type PulseEffectiveMode } from '../home-board/PulsePanel';
-import { computeBoardCounts, type BoardStatusFilter } from '../home-board/homeBoardModel';
+import MobilePulseSheet from '../home-board/MobilePulseSheet';
+import PulsePanel from '../home-board/PulsePanel';
+import type { BoardStatusFilter } from '../home-board/homeBoardModel';
 import { useHomeBoardConfig } from '../home-board/useHomeBoardConfig';
 import { QuickSettingsPanel } from '../quick-settings-panel';
-import { draftStorageKey } from '../chat/utils/chatInstance';
 import type { Project } from '../../types/app';
 
 import { computeKeyboardInsets } from './keyboard-insets';
@@ -80,6 +80,8 @@ function AppContentInner() {
   const { sessionId } = useParams<{ sessionId?: string }>();
   const { t } = useTranslation('common');
   const { isMobile } = useDeviceSettings({ trackPWA: false });
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const { preferences } = useUiPreferences();
   const boardEnabled = preferences.homeBoardLayout;
   const isDesktopBoard = !isMobile && boardEnabled;
@@ -128,14 +130,13 @@ function AppContentInner() {
   // она фильтрует проекты, в шторке — список шторки.
   const [navQuery, setNavQuery] = useState('');
   const [navSearchOpen, setNavSearchOpen] = useState(false);
-  const { items: plannerAttention } = usePlannerAttention();
+  const { items: plannerAttention } = usePlannerAttention(isAdmin);
   const isHome = selectedProject === null;
   const onNavSurface = isMobile && (isHome || sidebarOpen);
 
-  // Command Board + pinnable Pulse state (desktop freeform board + mobile feed/sheet).
+  // Workspace Board + admin-only Pulse (always pinned on desktop Home, sheet on mobile Home).
   const [boardFilter, setBoardFilter] = useState<BoardStatusFilter>('all');
   const [boardQuery, setBoardQuery] = useState('');
-  const [pulseFloatingOpen, setPulseFloatingOpen] = useState(false);
   const [mobilePulseOpen, setMobilePulseOpen] = useState(false);
   const lastEscAtRef = useRef(0);
   const homeBoard = useHomeBoardConfig(boardEnabled);
@@ -146,56 +147,23 @@ function AppContentInner() {
     selectedSessionId: selectedSession?.id ?? null,
   });
 
-  const effectivePulseMode: PulseEffectiveMode =
-    homeBoard.config.pulseMode === 'pinned' ? 'pinned' : (pulseFloatingOpen ? 'open' : 'closed');
-  const boardCounts = useMemo(() => computeBoardCounts(recentFeed.rows), [recentFeed.rows]);
+  const showDesktopPulse = isDesktopBoard && isHome && isAdmin;
+  const showMobilePulse = isMobileBoard && isHome && isAdmin;
 
-  const handleTogglePulse = useCallback(() => {
-    if (effectivePulseMode === 'closed') {
-      setPulseFloatingOpen(true);
-    } else if (homeBoard.config.pulseMode === 'pinned') {
-      homeBoard.setPulseMode('closed');
-      setPulseFloatingOpen(false);
-    } else {
-      setPulseFloatingOpen(false);
-    }
-  }, [effectivePulseMode, homeBoard]);
-
-  const handleTogglePinPulse = useCallback(() => {
-    if (homeBoard.config.pulseMode === 'pinned') {
-      homeBoard.setPulseMode('closed');
-      setPulseFloatingOpen(true);
-    } else {
-      homeBoard.setPulseMode('pinned');
-      setPulseFloatingOpen(false);
-    }
-  }, [homeBoard]);
+  useEffect(() => {
+    if (!isHome) setMobilePulseOpen(false);
+  }, [isHome]);
 
   const handleOpenBoardRow = useCallback((row: RecentChatRow) => {
-    if (homeBoard.config.pulseMode !== 'pinned') setPulseFloatingOpen(false);
     setMobilePulseOpen(false);
     navigate(`/session/${row.sessionId}`);
-  }, [homeBoard.config.pulseMode, navigate]);
+  }, [navigate]);
 
   const handlePulseFilterClick = useCallback((filter: BoardStatusFilter) => {
     setBoardFilter(filter);
     setMobilePulseOpen(false);
     if (!isHome) goHome();
   }, [goHome, isHome]);
-
-  const handleQuickStartFromPulse = useCallback((project: Project, text: string) => {
-    const trimmed = text.trim();
-    if (trimmed) {
-      try {
-        localStorage.setItem(draftStorageKey(project.projectId, null), trimmed);
-      } catch {
-        // Ignore storage errors.
-      }
-    }
-    if (homeBoard.config.pulseMode !== 'pinned') setPulseFloatingOpen(false);
-    setMobilePulseOpen(false);
-    handleNewSession(project);
-  }, [handleNewSession, homeBoard.config.pulseMode]);
 
   const handleRenameBoardSession = useCallback(async (targetSessionId: string, nextTitle: string) => {
     const response = await api.renameSession(targetSessionId, nextTitle);
@@ -478,20 +446,6 @@ function AppContentInner() {
     />
   ) : null;
 
-  const pulseToggleNode = isDesktopBoard ? (
-    <PulseHeaderButton
-      active={effectivePulseMode !== 'closed'}
-      waitingCount={boardCounts.waiting}
-      onClick={handleTogglePulse}
-    />
-  ) : isMobileBoard ? (
-    <MobilePulseHeaderButton
-      active={mobilePulseOpen}
-      waitingCount={boardCounts.waiting}
-      onClick={() => setMobilePulseOpen((open) => !open)}
-    />
-  ) : undefined;
-
   const homeBoardNode = isDesktopBoard ? (
     <HomeBoardView
       projects={projects}
@@ -503,7 +457,6 @@ function AppContentInner() {
       query={boardQuery}
       undo={recentFeed.undo}
       restoring={recentFeed.restoring}
-      pulseToggle={pulseToggleNode}
       onFilterChange={setBoardFilter}
       onQueryChange={setBoardQuery}
       onDensityChange={homeBoard.setDensity}
@@ -554,7 +507,7 @@ function AppContentInner() {
       onRenameSession={handleRenameBoardSession}
       onArchiveSession={handleArchiveBoardSession}
       onToggleStarProject={handleToggleStar}
-      onOpenPulse={() => setMobilePulseOpen(true)}
+      onOpenPulse={showMobilePulse ? () => setMobilePulseOpen(true) : undefined}
     />
   ) : undefined;
 
@@ -669,7 +622,6 @@ function AppContentInner() {
           navSearchActive={isMobile && navSearchOpen}
           desktopHomeBoard={homeBoardNode}
           showComposerHomeButton={isDesktopBoard}
-          pulseToggle={pulseToggleNode}
         />
       </div>
 
@@ -677,43 +629,32 @@ function AppContentInner() {
         <QuickSettingsPanel showAutoRelay={false} />
       )}
 
-      {isDesktopBoard && (
+      {showDesktopPulse && (
         <PulsePanel
-          mode={effectivePulseMode}
           width={homeBoard.config.pulseWidth}
           rows={recentFeed.rows}
-          projects={projects}
           pinnedSessionIds={homeBoard.config.pinnedSessionIds}
           activeFilter={boardFilter}
-          onOpen={() => setPulseFloatingOpen(true)}
-          onClose={() => {
-            if (homeBoard.config.pulseMode === 'pinned') homeBoard.setPulseMode('closed');
-            setPulseFloatingOpen(false);
-          }}
-          onTogglePin={handleTogglePinPulse}
           onWidthChange={homeBoard.setPulseWidth}
           onFilterClick={handlePulseFilterClick}
           onOpenSession={handleOpenBoardRow}
           onTogglePinSession={homeBoard.togglePinSession}
-          onQuickStart={handleQuickStartFromPulse}
           onHideSession={handleCloseBoardChat}
           onRenameSession={handleRenameBoardSession}
           onArchiveSession={handleArchiveBoardSession}
         />
       )}
 
-      {isMobileBoard && (
+      {showMobilePulse && (
         <MobilePulseSheet
           open={mobilePulseOpen}
           rows={recentFeed.rows}
-          projects={projects}
           pinnedSessionIds={homeBoard.config.pinnedSessionIds}
           activeFilter={boardFilter}
           onClose={() => setMobilePulseOpen(false)}
           onFilterClick={handlePulseFilterClick}
           onOpenSession={handleOpenBoardRow}
           onTogglePinSession={homeBoard.togglePinSession}
-          onQuickStart={handleQuickStartFromPulse}
         />
       )}
 

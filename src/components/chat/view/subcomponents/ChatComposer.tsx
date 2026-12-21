@@ -620,13 +620,13 @@ export default function ChatComposer({
               type="button"
               onClick={onGoHome}
               data-composer-home-button
-              title="Вернуться на Командную доску (Esc×2)"
-              aria-label="Домой"
-              className="hidden min-h-[58px] flex-shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-primary/35 bg-card/90 px-3 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent md:inline-flex"
+              title="Вернуться на рабочий стол (Esc×2)"
+              aria-label="Рабочий стол"
+              className="hidden min-h-[58px] flex-shrink-0 flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-primary/35 bg-card/90 px-3 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent md:inline-flex"
             >
               <span className="inline-flex items-center gap-1">
                 <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Домой</span>
+                <span>Рабочий стол</span>
               </span>
               <span className="font-mono text-[9.5px] font-normal text-muted-foreground">Esc×2</span>
             </button>

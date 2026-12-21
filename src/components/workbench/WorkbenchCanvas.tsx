@@ -195,8 +195,8 @@ export default function WorkbenchCanvas({ project, session, onBack, onClose, vis
           <button
             type="button"
             onClick={onClose}
-            aria-label="Убрать рабочий стол"
-            title="Убрать рабочий стол"
+            aria-label="Скрыть холст"
+            title="Скрыть холст"
             className="ml-auto grid h-8 w-8 flex-shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             data-workbench-close
           >

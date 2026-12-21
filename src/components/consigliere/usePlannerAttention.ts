@@ -71,10 +71,13 @@ function stop(): void {
   timer = null;
 }
 
-export function usePlannerAttention(): AttentionState {
+const EMPTY_STATE: AttentionState = { items: [], allItems: [], loading: false };
+
+export function usePlannerAttention(enabled = true): AttentionState {
   const [, bump] = useState(0);
 
   useEffect(() => {
+    if (!enabled) return undefined;
     const onChange = () => bump((n) => n + 1);
     listeners.add(onChange);
     start();
@@ -94,7 +97,7 @@ export function usePlannerAttention(): AttentionState {
       document.removeEventListener('visibilitychange', onFocus);
       if (listeners.size === 0) stop();
     };
-  }, []);
+  }, [enabled]);
 
-  return state;
+  return enabled ? state : EMPTY_STATE;
 }

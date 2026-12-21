@@ -47,7 +47,7 @@ export type MobileHomeBoardViewProps = {
   onRenameSession: (sessionId: string, title: string) => Promise<void>;
   onArchiveSession: (row: RecentChatRow) => void | Promise<void>;
   onToggleStarProject?: (projectId: string) => void;
-  onOpenPulse: () => void;
+  onOpenPulse?: () => void;
 };
 
 type LongPressState = {
@@ -167,22 +167,24 @@ export default function MobileHomeBoardView({
       <header className="pwa-header-safe glass-sheet relative z-20 flex-shrink-0 border-x-0 border-t-0 px-3.5 pb-2.5 pt-2.5">
         <div className="flex items-center justify-between gap-2">
           <h1 className="truncate text-[17px] font-bold tracking-tight text-foreground">
-            Командная доска
+            Рабочий стол
           </h1>
-          <button
-            type="button"
-            onClick={onOpenPulse}
-            data-mobile-pulse-trigger
-            className="inline-flex h-8 flex-shrink-0 items-center gap-1.5 rounded-full border border-primary/40 bg-accent px-3 text-xs font-bold text-primary transition-colors active:opacity-80"
-          >
-            <Activity className="h-3.5 w-3.5" />
-            <span>Пульс</span>
-            {counts.waiting > 0 && (
-              <span className="rounded-full border border-warning/35 bg-warning/20 px-1.5 font-mono text-[10px] font-bold text-warning">
-                {counts.waiting}
-              </span>
-            )}
-          </button>
+          {onOpenPulse && (
+            <button
+              type="button"
+              onClick={onOpenPulse}
+              data-mobile-pulse-trigger
+              className="inline-flex h-8 flex-shrink-0 items-center gap-1.5 rounded-full border border-primary/40 bg-accent px-3 text-xs font-bold text-primary transition-colors active:opacity-80"
+            >
+              <Activity className="h-3.5 w-3.5" />
+              <span>Пульс</span>
+              {counts.waiting > 0 && (
+                <span className="rounded-full border border-warning/35 bg-warning/20 px-1.5 font-mono text-[10px] font-bold text-warning">
+                  {counts.waiting}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         <div className="scrollbar-hide mt-2 flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Фильтр по статусу">
@@ -250,7 +252,7 @@ export default function MobileHomeBoardView({
           className="flex items-center justify-center gap-3 border-b border-primary/25 bg-accent/80 px-4 py-1.5 text-xs text-foreground"
         >
           <span>
-            {undo.kind === 'reset' ? 'Доска очищена — завершённые скрыты' : 'Скрыто с доски (не удалено)'}
+            {undo.kind === 'reset' ? 'Рабочий стол очищен — завершённые скрыты' : 'Скрыто с рабочего стола (не удалено)'}
           </span>
           <button
             type="button"
@@ -271,12 +273,12 @@ export default function MobileHomeBoardView({
             <p className="text-sm font-semibold text-foreground">
               {query.trim() || filter !== 'all'
                 ? 'По фильтру ничего не нашлось'
-                : 'На доске пока пусто'}
+                : 'На рабочем столе пока пусто'}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               {query.trim() || filter !== 'all'
                 ? 'Сбрось фильтр или проверь поиск внизу.'
-                : 'Открой любой проект в «Все проекты» или нажми «Пульс» сверху.'}
+                : 'Открой любой проект в «Все проекты», чтобы начать чат.'}
             </p>
             <div className="mt-4 flex justify-center gap-2">
               {filter !== 'all' && (
@@ -451,7 +453,7 @@ export default function MobileHomeBoardView({
                             </button>
                             <button
                               type="button"
-                              aria-label="Скрыть с доски"
+                              aria-label="Скрыть с рабочего стола"
                               onClick={() => onCloseChat(row)}
                               className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui text-muted-foreground active:bg-destructive/15 active:text-destructive"
                             >

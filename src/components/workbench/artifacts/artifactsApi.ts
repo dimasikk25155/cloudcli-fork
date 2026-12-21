@@ -32,7 +32,7 @@ async function readFailure(response: Response): Promise<ArtifactsApiError> {
   } catch {
     // not JSON
   }
-  const fallback = response.status === 409 ? 'Мод «Рабочий стол» выключен' : `Neo3 отказал (${response.status})`;
+  const fallback = response.status === 409 ? 'Мод «Холст» выключен' : `Neo3 отказал (${response.status})`;
   return new ArtifactsApiError(message || fallback, response.status, code, details);
 }
 

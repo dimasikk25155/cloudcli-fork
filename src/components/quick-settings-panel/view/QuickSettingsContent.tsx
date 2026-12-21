@@ -169,7 +169,7 @@ export default function QuickSettingsContent({
         />
         <QuickSettingsToggleRow
           label={t('appearanceSettings.homeBoardLayout.label', {
-            defaultValue: 'Командная доска и Пульс',
+            defaultValue: 'Рабочий стол',
           })}
           icon={LayoutGrid}
           checked={uiPreferences.homeBoardLayout}

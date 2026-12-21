@@ -4,6 +4,7 @@ import type { RecentChatRow } from '../sidebar/utils/recentChats';
 
 import {
   CARD_MIN_H,
+  CARD_MIN_W,
   CARD_SNAP,
   snapToGrid,
   type BoardDensity,
@@ -182,6 +183,13 @@ export function groupRecentRowsByProject(input: {
   });
 
   return groups;
+}
+
+export function fitCardRectToWidth(rect: CardRect, containerWidth: number): CardRect {
+  const safeWidth = Math.max(CARD_MIN_W, containerWidth);
+  const w = Math.min(rect.w, safeWidth);
+  const x = Math.max(0, Math.min(rect.x, safeWidth - w));
+  return { ...rect, x, w };
 }
 
 /**

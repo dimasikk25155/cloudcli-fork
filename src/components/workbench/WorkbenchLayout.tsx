@@ -103,7 +103,7 @@ export default function WorkbenchLayout({ enabled, ratio, onRatioChange, canvas,
             <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-primary/50 group-focus-visible:bg-primary" />
           </div>
           <section
-            aria-label="Холст рабочего стола"
+            aria-label="Холст чата"
             className="flex min-h-0 min-w-[320px] flex-shrink-0 flex-col overflow-hidden"
             style={{ width: `${shown * 100}%` }}
             data-workbench-panel

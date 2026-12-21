@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAuth } from '../../auth/context/AuthContext';
 import { useDeviceSettings } from '../../../hooks/useDeviceSettings';
 import { useVersionCheck } from '../../../hooks/useVersionCheck';
 import { useUiPreferences } from '../../../hooks/useUiPreferences';
@@ -52,6 +53,8 @@ function Sidebar({
   onSearchFilterChange: onNavSearchFilterChange,
 }: SidebarProps) {
   const { t } = useTranslation(['sidebar', 'common']);
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const { isPWA } = useDeviceSettings({ trackMobile: false });
   const { restartRequired, currentVersion } = useVersionCheck(
     'siteboon',
@@ -149,7 +152,7 @@ function Sidebar({
 
   // The red counter on «Настройки» is «Канцелярия», which lives in the
   // «Инструменты» tab: with it Settings open right there.
-  const { items: plannerAttention } = usePlannerAttention();
+  const { items: plannerAttention } = usePlannerAttention(isAdmin);
   const attentionCount = plannerAttention.length;
   const showSettingsFromSidebar = useCallback(
     () => onShowSettings(settingsTabForAttention(attentionCount)),
