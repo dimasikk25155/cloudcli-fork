@@ -1,17 +1,23 @@
 import React, { useEffect, useMemo } from 'react';
-import { Activity, X } from 'lucide-react';
+import { Activity, Bell, ChevronsDownUp, ChevronsUpDown, Pin, X } from 'lucide-react';
 
 import { cn } from '../../lib/utils';
 import AttentionStatusDot from '../attention/view/AttentionStatusDot';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 
-import { PulseBotsSection, PulseDeadlinesSection } from './PulseWidgets';
+import {
+  PulseBotsSection,
+  PulseDeadlinesSection,
+  PulseGoalsSection,
+  PulseSpoilerSection,
+} from './PulseWidgets';
 import {
   computeBoardCounts,
   extractSessionPreview,
   formatCompactAge,
   type BoardStatusFilter,
 } from './homeBoardModel';
+import { usePulseSpoilers } from './pulseSpoilers';
 
 export type MobilePulseSheetProps = {
   open: boolean;
@@ -21,6 +27,7 @@ export type MobilePulseSheetProps = {
   onClose: () => void;
   onFilterClick: (filter: BoardStatusFilter) => void;
   onOpenSession: (row: RecentChatRow) => void;
+  onOpenSessionId?: (sessionId: string) => void;
   onTogglePinSession: (sessionId: string) => void;
 };
 
@@ -32,8 +39,10 @@ export default function MobilePulseSheet({
   onClose,
   onFilterClick,
   onOpenSession,
+  onOpenSessionId,
   onTogglePinSession,
 }: MobilePulseSheetProps) {
+  const spoilers = usePulseSpoilers();
   const counts = useMemo(() => computeBoardCounts(rows), [rows]);
   const waitingRows = useMemo(() => rows.filter((r) => r.state === 'waiting'), [rows]);
   const pinnedRows = useMemo(() => {
@@ -80,18 +89,32 @@ export default function MobilePulseSheet({
           <span className="rounded border border-primary/25 bg-primary/15 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-primary">
             LIVE
           </span>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Закрыть Пульс"
-            className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-ui border border-border bg-background/60 text-muted-foreground hover:text-foreground"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => spoilers.setAll(spoilers.allCollapsed)}
+              aria-label={spoilers.allCollapsed ? 'Развернуть все блоки' : 'Свернуть все блоки'}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-ui border border-border bg-background/60 text-muted-foreground hover:text-foreground"
+            >
+              {spoilers.allCollapsed ? (
+                <ChevronsUpDown className="h-4 w-4" />
+              ) : (
+                <ChevronsDownUp className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Закрыть Пульс"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-ui border border-border bg-background/60 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] pt-3">
+        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] pt-3">
           {/* Status filter counters */}
           <div className="grid grid-cols-3 gap-2">
             <button
@@ -137,18 +160,41 @@ export default function MobilePulseSheet({
             </button>
           </div>
 
-          {/* Waiting sessions */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-              <span>Ждут ответа</span>
-              <span className="font-mono text-warning">{waitingRows.length}</span>
-            </div>
+          {/* 1. Goals */}
+          <PulseGoalsSection
+            open={spoilers.open.goals}
+            onToggle={() => spoilers.toggle('goals')}
+            onOpenChat={(sessionId) => {
+              onClose();
+              onOpenSessionId?.(sessionId);
+            }}
+          />
+
+          {/* 2. Waiting sessions */}
+          <PulseSpoilerSection
+            id="waiting"
+            title="Ждут ответа"
+            icon={<Bell className={cn('h-3.5 w-3.5', waitingRows.length > 0 ? 'text-warning' : 'text-muted-foreground')} />}
+            open={spoilers.open.waiting}
+            onToggle={() => spoilers.toggle('waiting')}
+            tone={waitingRows.length > 0 ? 'warning' : 'default'}
+            badge={(
+              <span
+                className={cn(
+                  'rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none',
+                  waitingRows.length > 0 ? 'bg-warning/15 text-warning' : 'text-muted-foreground',
+                )}
+              >
+                {waitingRows.length}
+              </span>
+            )}
+          >
             {waitingRows.length === 0 ? (
-              <div className="rounded-ui border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+              <div className="px-3 py-2 text-xs text-muted-foreground">
                 Никто не ждёт — всё ровно.
               </div>
             ) : (
-              <div className="space-y-1.5">
+              <div className="divide-y divide-border/50">
                 {waitingRows.map((row) => {
                   const preview = extractSessionPreview(row.item);
                   return (
@@ -159,7 +205,7 @@ export default function MobilePulseSheet({
                         onOpenSession(row);
                         onClose();
                       }}
-                      className="block w-full rounded-ui border border-warning/30 bg-warning/[0.06] px-3 py-2.5 text-left transition-colors active:bg-warning/15"
+                      className="block w-full bg-warning/[0.04] px-3 py-2.5 text-left transition-colors active:bg-warning/15"
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-warning">
                         <span className="truncate">{row.projectName}</span>
@@ -178,24 +224,47 @@ export default function MobilePulseSheet({
                 })}
               </div>
             )}
-          </div>
+          </PulseSpoilerSection>
 
-          {/* Pinned sessions */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-              <span>Закреплённые сессии</span>
-              <span className="font-mono">{pinnedRows.length}</span>
-            </div>
+          {/* 3. Deadlines */}
+          <PulseDeadlinesSection
+            enabled={open}
+            open={spoilers.open.deadlines}
+            onToggle={() => spoilers.toggle('deadlines')}
+            onNavigate={onClose}
+          />
+
+          {/* 4. Bots */}
+          <PulseBotsSection
+            enabled={open}
+            open={spoilers.open.bots}
+            onToggle={() => spoilers.toggle('bots')}
+            onNavigate={onClose}
+          />
+
+          {/* 5. Pinned sessions */}
+          <PulseSpoilerSection
+            id="pinned"
+            title="Закреплённые сессии"
+            icon={<Pin className="h-3.5 w-3.5 text-muted-foreground" />}
+            open={spoilers.open.pinned}
+            onToggle={() => spoilers.toggle('pinned')}
+            badge={(
+              <span className="rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-muted-foreground">
+                {pinnedRows.length}
+              </span>
+            )}
+          >
             {pinnedRows.length === 0 ? (
-              <div className="rounded-ui border border-dashed border-border px-3 py-2 text-xs leading-snug text-muted-foreground">
+              <div className="px-3 py-2 text-xs leading-snug text-muted-foreground">
                 Удерживай сессию на рабочем столе или нажми «⋯» → «Закрепить сессию».
               </div>
             ) : (
-              <div className="space-y-1.5">
+              <div className="divide-y divide-border/50">
                 {pinnedRows.map((row) => (
                   <div
                     key={row.sessionId}
-                    className="flex items-center gap-2 rounded-ui border border-border bg-background/50 px-2.5 py-2"
+                    className="flex items-center gap-2 px-2.5 py-2"
                   >
                     <button
                       type="button"
@@ -223,11 +292,7 @@ export default function MobilePulseSheet({
                 ))}
               </div>
             )}
-          </div>
-
-          <PulseDeadlinesSection enabled={open} onNavigate={onClose} />
-
-          <PulseBotsSection enabled={open} onNavigate={onClose} />
+          </PulseSpoilerSection>
         </div>
       </div>
     </div>

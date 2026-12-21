@@ -4,8 +4,6 @@ import { Home } from 'lucide-react';
 import type { MainContentHeaderProps } from '../../types/types';
 import MobileMenuButton from './MobileMenuButton';
 import CodeStatusChip from '../../../code-status/CodeStatusChip';
-import GoalsBoardChip from '../../../goals-board/GoalsBoardChip';
-import { displayChatTitle } from '../../../../../shared/relay-rules';
 import { useModEnabled } from '../../../../hooks/useModEnabled';
 import MainContentTabSwitcher from './MainContentTabSwitcher';
 import MainContentTitle from './MainContentTitle';
@@ -94,14 +92,10 @@ export default function MainContentHeader({
           </div>
         </div>
 
-        {/* RIGHT: canvas toggle + code status + goals + tabs */}
+        {/* RIGHT: canvas toggle + code status + tabs */}
         <div className={`relative z-10 flex items-center gap-1.5 ${workbenchOn ? 'flex-shrink-0' : 'min-w-0 flex-shrink sm:flex-shrink-0'}`}>
           {(workbenchOn || activeTab === 'chat') && workbenchToggle}
           {codeStatusOn && activeTab === 'chat' && <CodeStatusChip projectId={selectedProject.projectId} />}
-          <GoalsBoardChip
-            currentProject={selectedProject.projectId ? { projectId: selectedProject.projectId, name: selectedProject.displayName } : null}
-            currentSession={selectedSession?.id ? { id: selectedSession.id, title: displayChatTitle(String(selectedSession.summary ?? selectedSession.name ?? '')) } : null}
-          />
           {!workbenchOn && (
           <div className="relative min-w-0 overflow-hidden">
             {/* Края ряда вкладок гаснут маской, а не градиентом цвета фона:

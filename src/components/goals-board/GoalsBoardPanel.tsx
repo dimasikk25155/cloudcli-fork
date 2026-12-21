@@ -118,7 +118,7 @@ export default function GoalsBoardPanel({
       <div className={variant === 'tab' ? 'min-h-0 flex-1 overflow-y-auto' : ''}>
         {groups.length === 0 && (
           <p className="px-3 py-4 text-sm text-muted-foreground">
-            Пока пусто. Напишите, что хотите сделать, — задача встанет здесь и будет видна в шапке.
+            Пока пусто. Напишите, что хотите сделать — цель появится здесь.
           </p>
         )}
         {groups.map((group) => (

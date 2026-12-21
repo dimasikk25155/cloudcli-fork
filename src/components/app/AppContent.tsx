@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
 import Sidebar from '../sidebar/view/Sidebar';
@@ -11,7 +11,11 @@ import { useAuth } from '../auth/context/AuthContext';
 import { useDeviceSettings } from '../../hooks/useDeviceSettings';
 import { useSessionProtection } from '../../hooks/useSessionProtection';
 import { useProjectsState } from '../../hooks/useProjectsState';
-import { hasPriorHistoryEntry, isProjectRouteState } from '../../hooks/projectRouteState';
+import {
+  hasPriorHistoryEntry,
+  isProjectRouteState,
+  shouldReplaceInSessionNavigation,
+} from '../../hooks/projectRouteState';
 import { useUiPreferences } from '../../hooks/useUiPreferences';
 import { runLocalQueueMigration } from '../chat/queued/runLocalQueueMigration';
 import { useUiPreferencesSync } from '../../hooks/useUiPreferencesSync';
@@ -79,6 +83,7 @@ export default function AppContent() {
 
 function AppContentInner() {
   const location = useLocation();
+  const navigationType = useNavigationType();
   const navigate = useNavigate();
   const { sessionId } = useParams<{ sessionId?: string }>();
   const { t } = useTranslation('common');
@@ -124,6 +129,7 @@ function AppContentInner() {
   } = useProjectsState({
     sessionId,
     locationState: location.state,
+    navigationType,
     navigate,
     subscribe,
     isMobile,
@@ -158,12 +164,30 @@ function AppContentInner() {
     if (!isHome) setMobilePulseOpen(false);
   }, [isHome]);
 
+  const navigateToSession = useCallback((targetSessionId: string, options?: { replace?: boolean }) => {
+    const replace = targetSessionId === sessionId
+      || shouldReplaceInSessionNavigation({
+        currentSessionId: sessionId,
+        currentLocationState: location.state,
+        hasPriorEntry: hasPriorHistoryEntry(),
+      })
+      || (Boolean(options?.replace) && (!isProjectRouteState(location.state) || hasPriorHistoryEntry()));
+    navigate(`/session/${targetSessionId}`, { replace });
+  }, [location.state, navigate, sessionId]);
+
   const handleOpenBoardRow = useCallback((row: RecentChatRow) => {
     setMobilePulseOpen(false);
     if (sessionId !== row.sessionId) {
-      navigate(`/session/${row.sessionId}`);
+      navigateToSession(row.sessionId);
     }
-  }, [navigate, sessionId]);
+  }, [navigateToSession, sessionId]);
+
+  const handleOpenSessionId = useCallback((targetSessionId: string) => {
+    setMobilePulseOpen(false);
+    if (sessionId !== targetSessionId) {
+      navigateToSession(targetSessionId);
+    }
+  }, [navigateToSession, sessionId]);
 
   const handlePulseFilterClick = useCallback((filter: BoardStatusFilter) => {
     setBoardFilter(filter);
@@ -360,12 +384,17 @@ function AppContentInner() {
       void refreshProjectsSilently();
 
       if (typeof message.sessionId === 'string' && message.sessionId) {
-        navigate(`/session/${message.sessionId}`);
+        navigateToSession(message.sessionId);
         return;
       }
 
       if (typeof message.urlPath === 'string' && message.urlPath.startsWith('/session/')) {
-        navigate(message.urlPath);
+        const replace = shouldReplaceInSessionNavigation({
+          currentSessionId: sessionId,
+          currentLocationState: location.state,
+          hasPriorEntry: hasPriorHistoryEntry(),
+        });
+        navigate(message.urlPath, { replace });
         return;
       }
 
@@ -383,7 +412,7 @@ function AppContentInner() {
     return () => {
       navigator.serviceWorker.removeEventListener('message', handleServiceWorkerMessage);
     };
-  }, [navigate, refreshProjectsSilently, setActiveTab, setSidebarOpen]);
+  }, [location.state, navigate, navigateToSession, refreshProjectsSilently, sessionId, setActiveTab, setSidebarOpen]);
 
   // Pending tool permissions are recovered through the `chat.subscribe` flow:
   // the `chat_subscribed` ack carries them on session open and on reconnect,
@@ -612,11 +641,7 @@ function AppContentInner() {
           onSessionProcessing={markSessionProcessing}
           onSessionIdle={markSessionIdle}
           processingSessions={processingSessions}
-          onNavigateToSession={(targetSessionId: string, options) => {
-            const replace = targetSessionId === sessionId
-              || (Boolean(options?.replace) && (!isProjectRouteState(location.state) || hasPriorHistoryEntry()));
-            navigate(`/session/${targetSessionId}`, { replace });
-          }}
+          onNavigateToSession={navigateToSession}
           onSessionEstablished={(targetSessionId, context) =>
             registerOptimisticSession({ sessionId: targetSessionId, ...context })
           }
@@ -646,6 +671,7 @@ function AppContentInner() {
           onWidthChange={homeBoard.setPulseWidth}
           onFilterClick={handlePulseFilterClick}
           onOpenSession={handleOpenBoardRow}
+          onOpenSessionId={handleOpenSessionId}
           onTogglePinSession={homeBoard.togglePinSession}
           onHideSession={handleCloseBoardChat}
           onRenameSession={handleRenameBoardSession}
@@ -662,6 +688,7 @@ function AppContentInner() {
           onClose={() => setMobilePulseOpen(false)}
           onFilterClick={handlePulseFilterClick}
           onOpenSession={handleOpenBoardRow}
+          onOpenSessionId={handleOpenSessionId}
           onTogglePinSession={homeBoard.togglePinSession}
         />
       )}
@@ -685,7 +712,7 @@ function AppContentInner() {
           из любого места, в том числе при свёрнутой шторке. */}
       <ToolPanelsHost onOpenSettings={openSettingsDefault} />
 
-      <SessionIdeasReviewHost onOpenSession={(targetSessionId) => navigate(`/session/${targetSessionId}`)} />
+      <SessionIdeasReviewHost onOpenSession={(targetSessionId) => navigateToSession(targetSessionId)} />
 
       <ClientUpdateBanner />
 

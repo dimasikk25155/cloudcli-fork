@@ -1,12 +1,17 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Activity, X } from 'lucide-react';
+import { Activity, Bell, ChevronsDownUp, ChevronsUpDown, Pin, X } from 'lucide-react';
 
 import { cn } from '../../lib/utils';
 import AttentionStatusDot from '../attention/view/AttentionStatusDot';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 
 import BoardContextMenu, { type BoardContextMenuTarget } from './BoardContextMenu';
-import { PulseBotsSection, PulseDeadlinesSection } from './PulseWidgets';
+import {
+  PulseBotsSection,
+  PulseDeadlinesSection,
+  PulseGoalsSection,
+  PulseSpoilerSection,
+} from './PulseWidgets';
 import RenameSessionModal from './RenameSessionModal';
 import {
   computeBoardCounts,
@@ -15,6 +20,7 @@ import {
   type BoardStatusFilter,
 } from './homeBoardModel';
 import { clampPulseWidth, PULSE_MAX_WIDTH, PULSE_MIN_WIDTH } from './homeBoardStore';
+import { usePulseSpoilers } from './pulseSpoilers';
 
 export type PulsePanelProps = {
   width: number;
@@ -25,6 +31,7 @@ export type PulsePanelProps = {
   onWidthChange: (width: number) => void;
   onFilterClick: (filter: BoardStatusFilter) => void;
   onOpenSession: (row: RecentChatRow) => void;
+  onOpenSessionId?: (sessionId: string) => void;
   onTogglePinSession: (sessionId: string) => void;
   onHideSession?: (row: RecentChatRow) => void;
   onRenameSession?: (sessionId: string, title: string) => Promise<void>;
@@ -43,6 +50,7 @@ export default function PulsePanel({
   onWidthChange,
   onFilterClick,
   onOpenSession,
+  onOpenSessionId,
   onTogglePinSession,
   onHideSession,
   onRenameSession,
@@ -52,6 +60,7 @@ export default function PulsePanel({
   const dragWidthRef = useRef<number | null>(null);
   const [contextMenu, setContextMenu] = useState<BoardContextMenuTarget | null>(null);
   const [renameTarget, setRenameTarget] = useState<{ sessionId: string; title: string } | null>(null);
+  const spoilers = usePulseSpoilers();
 
   const counts = useMemo(() => computeBoardCounts(rows), [rows]);
   const waitingRows = useMemo(() => rows.filter((r) => r.state === 'waiting'), [rows]);
@@ -143,10 +152,24 @@ export default function PulsePanel({
           <span className="rounded border border-primary/25 bg-primary/15 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-primary">
             LIVE
           </span>
+          <button
+            type="button"
+            onClick={() => spoilers.setAll(spoilers.allCollapsed)}
+            title={spoilers.allCollapsed ? 'Развернуть все блоки' : 'Свернуть все блоки'}
+            aria-label={spoilers.allCollapsed ? 'Развернуть все блоки' : 'Свернуть все блоки'}
+            data-pulse-toggle-all
+            className="ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-border bg-background/60 text-muted-foreground transition-colors hover:text-foreground"
+          >
+            {spoilers.allCollapsed ? (
+              <ChevronsUpDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronsDownUp className="h-3.5 w-3.5" />
+            )}
+          </button>
         </div>
 
         {/* Panel body */}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3">
+        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-3">
           {/* Status strip */}
           <div className="grid grid-cols-3 gap-1.5">
             <button
@@ -192,18 +215,38 @@ export default function PulsePanel({
             </button>
           </div>
 
-          {/* Waiting list */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
-              <span>Ждут ответа</span>
-              <span className="font-mono text-warning">{waitingRows.length}</span>
-            </div>
+          {/* 1. Goals (top priority) */}
+          <PulseGoalsSection
+            open={spoilers.open.goals}
+            onToggle={() => spoilers.toggle('goals')}
+            onOpenChat={onOpenSessionId}
+          />
+
+          {/* 2. Waiting list */}
+          <PulseSpoilerSection
+            id="waiting"
+            title="Ждут ответа"
+            icon={<Bell className={cn('h-3.5 w-3.5', waitingRows.length > 0 ? 'text-warning' : 'text-muted-foreground')} />}
+            open={spoilers.open.waiting}
+            onToggle={() => spoilers.toggle('waiting')}
+            tone={waitingRows.length > 0 ? 'warning' : 'default'}
+            badge={(
+              <span
+                className={cn(
+                  'rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none',
+                  waitingRows.length > 0 ? 'bg-warning/15 text-warning' : 'text-muted-foreground',
+                )}
+              >
+                {waitingRows.length}
+              </span>
+            )}
+          >
             {waitingRows.length === 0 ? (
-              <div className="rounded-md border border-dashed border-border px-2.5 py-2 text-[11.5px] text-muted-foreground">
+              <div className="px-2.5 py-2 text-[11.5px] text-muted-foreground">
                 Никто не ждёт — всё ровно.
               </div>
             ) : (
-              <div className="space-y-1.5">
+              <div className="divide-y divide-border/50">
                 {waitingRows.map((row) => {
                   const preview = extractSessionPreview(row.item);
                   return (
@@ -212,7 +255,7 @@ export default function PulsePanel({
                       type="button"
                       onClick={() => onOpenSession(row)}
                       onContextMenu={(event) => openSessionContextMenu(event, row)}
-                      className="block w-full rounded-md border border-warning/30 bg-warning/[0.06] px-2.5 py-2 text-left transition-colors hover:border-warning/55 hover:bg-warning/10"
+                      className="block w-full bg-warning/[0.04] px-2.5 py-2 text-left transition-colors hover:bg-warning/10"
                     >
                       <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-warning">
                         <span className="truncate">{row.projectName}</span>
@@ -231,25 +274,46 @@ export default function PulsePanel({
                 })}
               </div>
             )}
-          </div>
+          </PulseSpoilerSection>
 
-          {/* Pinned sessions */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
-              <span>Закреплённые сессии</span>
-              <span className="font-mono">{pinnedRows.length}</span>
-            </div>
+          {/* 3. Deadlines (next 30 days) */}
+          <PulseDeadlinesSection
+            enabled={widgetsEnabled}
+            open={spoilers.open.deadlines}
+            onToggle={() => spoilers.toggle('deadlines')}
+          />
+
+          {/* 4. Bots health */}
+          <PulseBotsSection
+            enabled={widgetsEnabled}
+            open={spoilers.open.bots}
+            onToggle={() => spoilers.toggle('bots')}
+          />
+
+          {/* 5. Pinned sessions */}
+          <PulseSpoilerSection
+            id="pinned"
+            title="Закреплённые сессии"
+            icon={<Pin className="h-3.5 w-3.5 text-muted-foreground" />}
+            open={spoilers.open.pinned}
+            onToggle={() => spoilers.toggle('pinned')}
+            badge={(
+              <span className="rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-muted-foreground">
+                {pinnedRows.length}
+              </span>
+            )}
+          >
             {pinnedRows.length === 0 ? (
-              <div className="rounded-md border border-dashed border-border px-2.5 py-2 text-[11.2px] leading-snug text-muted-foreground">
+              <div className="px-2.5 py-2 text-[11.2px] leading-snug text-muted-foreground">
                 Кликни правой кнопкой по любой сессии на рабочем столе → «Закрепить сессию» — она появится здесь.
               </div>
             ) : (
-              <div className="space-y-1">
+              <div className="divide-y divide-border/50">
                 {pinnedRows.map((row) => (
                   <div
                     key={row.sessionId}
                     onContextMenu={(event) => openSessionContextMenu(event, row)}
-                    className="group flex items-center gap-2 rounded-md border border-border bg-background/50 px-2 py-1.5 hover:border-primary/40"
+                    className="group flex items-center gap-2 px-2 py-1.5 hover:bg-muted/40"
                   >
                     <button
                       type="button"
@@ -275,11 +339,7 @@ export default function PulsePanel({
                 ))}
               </div>
             )}
-          </div>
-
-          <PulseDeadlinesSection enabled={widgetsEnabled} />
-
-          <PulseBotsSection enabled={widgetsEnabled} />
+          </PulseSpoilerSection>
         </div>
 
         <div className="flex flex-shrink-0 items-center justify-between border-t border-border bg-background/60 px-3 py-1.5 text-[10.5px] text-muted-foreground">

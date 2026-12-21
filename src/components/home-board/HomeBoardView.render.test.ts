@@ -13,6 +13,7 @@ import MobileHomeBoardView from './MobileHomeBoardView.js';
 import MobilePulseSheet from './MobilePulseSheet.js';
 import PulsePanel from './PulsePanel.js';
 import { DEFAULT_HOME_BOARD_CONFIG } from './homeBoardStore.js';
+import { DEFAULT_PULSE_SPOILERS, normalizePulseSpoilers } from './pulseSpoilers.js';
 
 (globalThis as { React?: typeof React }).React = React;
 
@@ -121,7 +122,22 @@ test('HomeBoardView renders grid layout when layoutMode is grid', () => {
   assert.doesNotMatch(html, /data-card-resize-handle/);
 });
 
-test('PulsePanel renders always-pinned panel with deadlines and bots and without quick start', () => {
+test('normalizePulseSpoilers parses valid values and falls back to defaults', () => {
+  assert.deepEqual(normalizePulseSpoilers(null), DEFAULT_PULSE_SPOILERS);
+  assert.deepEqual(normalizePulseSpoilers('{bad-json'), DEFAULT_PULSE_SPOILERS);
+  assert.deepEqual(
+    normalizePulseSpoilers(JSON.stringify({ goals: false, bots: true, extra: 'ignored' })),
+    {
+      goals: false,
+      waiting: true,
+      deadlines: false,
+      bots: true,
+      pinned: false,
+    },
+  );
+});
+
+test('PulsePanel renders always-pinned panel with spoilers (goals + waiting open, rest collapsed) and without quick start', () => {
   const pinnedHtml = renderToStaticMarkup(React.createElement(PulsePanel, {
     width: 350,
     rows: [row],
@@ -134,11 +150,18 @@ test('PulsePanel renders always-pinned panel with deadlines and bots and without
     onTogglePinSession: noop,
   }));
   assert.match(pinnedHtml, /data-pulse-panel="pinned"/);
+  assert.match(pinnedHtml, /data-pulse-toggle-all/);
   assert.match(pinnedHtml, /role="separator"/);
+  assert.match(pinnedHtml, /data-pulse-spoiler="goals" data-pulse-spoiler-open="true"/);
+  assert.match(pinnedHtml, /data-pulse-spoiler="waiting" data-pulse-spoiler-open="true"/);
+  assert.match(pinnedHtml, /data-pulse-spoiler="deadlines" data-pulse-spoiler-open="false"/);
+  assert.match(pinnedHtml, /data-pulse-spoiler="bots" data-pulse-spoiler-open="false"/);
+  assert.match(pinnedHtml, /data-pulse-spoiler="pinned" data-pulse-spoiler-open="false"/);
+  assert.match(pinnedHtml, /Цели/);
   assert.match(pinnedHtml, /Ждут ответа/);
-  assert.match(pinnedHtml, /Закреплённые сессии/);
   assert.match(pinnedHtml, /Ближайшие 30 дней/);
   assert.match(pinnedHtml, /Боты/);
+  assert.match(pinnedHtml, /Закреплённые сессии/);
   assert.match(pinnedHtml, /350px/);
   assert.doesNotMatch(pinnedHtml, /Быстрый старт сессии/);
   assert.doesNotMatch(pinnedHtml, /data-pulse-edge-tab/);
@@ -223,8 +246,15 @@ test('MobileHomeBoardView hides Pulse for non-admins and MobilePulseSheet shows 
     onTogglePinSession: noop,
   }));
   assert.match(sheetOpenHtml, /data-mobile-pulse-sheet/);
+  assert.match(sheetOpenHtml, /data-pulse-spoiler="goals" data-pulse-spoiler-open="true"/);
+  assert.match(sheetOpenHtml, /data-pulse-spoiler="waiting" data-pulse-spoiler-open="true"/);
+  assert.match(sheetOpenHtml, /data-pulse-spoiler="deadlines" data-pulse-spoiler-open="false"/);
+  assert.match(sheetOpenHtml, /data-pulse-spoiler="bots" data-pulse-spoiler-open="false"/);
+  assert.match(sheetOpenHtml, /data-pulse-spoiler="pinned" data-pulse-spoiler-open="false"/);
+  assert.match(sheetOpenHtml, /Цели/);
   assert.match(sheetOpenHtml, /Ждут ответа/);
   assert.match(sheetOpenHtml, /Ближайшие 30 дней/);
   assert.match(sheetOpenHtml, /Боты/);
+  assert.match(sheetOpenHtml, /Закреплённые сессии/);
   assert.doesNotMatch(sheetOpenHtml, /Быстрый старт сессии/);
 });
