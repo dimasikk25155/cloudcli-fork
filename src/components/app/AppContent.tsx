@@ -41,6 +41,7 @@ import { QuickSettingsPanel } from '../quick-settings-panel';
 import type { Project } from '../../types/app';
 
 import { computeKeyboardInsets } from './keyboard-insets';
+import { ClientUpdateBanner } from './ClientUpdateBanner';
 
 type RunningSessionApiItem = {
   sessionId?: unknown;
@@ -685,6 +686,8 @@ function AppContentInner() {
       <ToolPanelsHost onOpenSettings={openSettingsDefault} />
 
       <SessionIdeasReviewHost onOpenSession={(targetSessionId) => navigate(`/session/${targetSessionId}`)} />
+
+      <ClientUpdateBanner />
 
       <CommandPalette
         selectedProject={selectedProject}
