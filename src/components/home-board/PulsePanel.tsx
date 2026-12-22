@@ -7,6 +7,7 @@ import type { RecentChatRow } from '../sidebar/utils/recentChats';
 
 import BoardContextMenu, { type BoardContextMenuTarget } from './BoardContextMenu';
 import {
+  PulseBillingSection,
   PulseBotsSection,
   PulseDeadlinesSection,
   PulseGoalsSection,
@@ -275,6 +276,13 @@ export default function PulsePanel({
               </div>
             )}
           </PulseSpoilerSection>
+
+          {/* 2.5. Billing & invoices from Pochta */}
+          <PulseBillingSection
+            enabled={widgetsEnabled}
+            open={spoilers.open.billing}
+            onToggle={() => spoilers.toggle('billing')}
+          />
 
           {/* 3. Deadlines (next 30 days) */}
           <PulseDeadlinesSection

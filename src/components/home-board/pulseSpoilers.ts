@@ -1,15 +1,16 @@
 import { useCallback, useMemo, useState } from 'react';
 
-export type PulseSpoilerKey = 'goals' | 'waiting' | 'deadlines' | 'bots' | 'pinned';
+export type PulseSpoilerKey = 'goals' | 'waiting' | 'billing' | 'deadlines' | 'bots' | 'pinned';
 export type PulseSpoilersState = Record<PulseSpoilerKey, boolean>;
 
 export const PULSE_SPOILERS_STORAGE_KEY = 'neo3-pulse-spoilers';
 
-const SPOILER_KEYS: readonly PulseSpoilerKey[] = ['goals', 'waiting', 'deadlines', 'bots', 'pinned'];
+const SPOILER_KEYS: readonly PulseSpoilerKey[] = ['goals', 'waiting', 'billing', 'deadlines', 'bots', 'pinned'];
 
 export const DEFAULT_PULSE_SPOILERS: PulseSpoilersState = {
   goals: true,
   waiting: true,
+  billing: true,
   deadlines: false,
   bots: false,
   pinned: false,
@@ -71,6 +72,7 @@ export function usePulseSpoilers() {
     const next: PulseSpoilersState = {
       goals: expanded,
       waiting: expanded,
+      billing: expanded,
       deadlines: expanded,
       bots: expanded,
       pinned: expanded,

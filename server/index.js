@@ -101,6 +101,7 @@ import { agentQueueRoutes, startAgentQueueWatch, stopAgentQueueWatch } from './m
 import { startScheduleResultWatch, stopScheduleResultWatch } from './modules/schedules/schedule-result-watch.js';
 import { safariLiveRoutes, safariLiveService, serveSafariLiveStream } from './modules/safari-live/index.js';
 import stickyPushRoutes from './modules/sticky-push/sticky-push.routes.js';
+import billingFeedRoutes from './modules/billing-feed/billing-feed.routes.js';
 import { sessionAttention, sessionAttentionRoutes } from './modules/session-attention/index.js';
 import secretsStashRoutes from './modules/secrets-stash/secrets-stash.routes.js';
 import claudeApiAccessRoutes from './modules/claude-api-access/claude-api-access.routes.js';
@@ -425,6 +426,8 @@ app.use('/api/safari-live', authenticateToken, requireAdmin, safariLiveRoutes);
 // Sticky phone pushes (Consigliere tasks + dead bots). Public by design:
 // the service worker has no JWT, and the Mac/VPS reminder job has only a shared token.
 app.use('/api/sticky-push', stickyPushRoutes);
+// «Счета и списания»: локальная лента биллинг-писем из pochta-bot (только админу).
+app.use('/api/billing-feed', authenticateToken, requireAdmin, billingFeedRoutes);
 // Secret guard: the composer moves a pasted key into the secrets file. Admin-only.
 app.use('/api/secrets', authenticateToken, requireAdmin, secretsStashRoutes);
 // «Claude без подписки»: Claude Code по ключу API (OpenRouter / Anthropic). Admin-only.

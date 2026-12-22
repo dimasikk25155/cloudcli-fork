@@ -157,6 +157,7 @@ test('normalizePulseSpoilers parses valid values and falls back to defaults', ()
     {
       goals: false,
       waiting: true,
+      billing: true,
       deadlines: false,
       bots: true,
       pinned: false,
@@ -181,11 +182,13 @@ test('PulsePanel renders always-pinned panel with spoilers (goals + waiting open
   assert.match(pinnedHtml, /role="separator"/);
   assert.match(pinnedHtml, /data-pulse-spoiler="goals" data-pulse-spoiler-open="true"/);
   assert.match(pinnedHtml, /data-pulse-spoiler="waiting" data-pulse-spoiler-open="true"/);
+  assert.match(pinnedHtml, /data-pulse-spoiler="billing" data-pulse-spoiler-open="true"/);
   assert.match(pinnedHtml, /data-pulse-spoiler="deadlines" data-pulse-spoiler-open="false"/);
   assert.match(pinnedHtml, /data-pulse-spoiler="bots" data-pulse-spoiler-open="false"/);
   assert.match(pinnedHtml, /data-pulse-spoiler="pinned" data-pulse-spoiler-open="false"/);
   assert.match(pinnedHtml, /Цели/);
   assert.match(pinnedHtml, /Ждут ответа/);
+  assert.match(pinnedHtml, /Счета и списания/);
   assert.match(pinnedHtml, /Ближайшие 30 дней/);
   assert.match(pinnedHtml, /Боты/);
   assert.match(pinnedHtml, /Закреплённые сессии/);

@@ -6,6 +6,7 @@ import AttentionStatusDot from '../attention/view/AttentionStatusDot';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 
 import {
+  PulseBillingSection,
   PulseBotsSection,
   PulseDeadlinesSection,
   PulseGoalsSection,
@@ -225,6 +226,13 @@ export default function MobilePulseSheet({
               </div>
             )}
           </PulseSpoilerSection>
+
+          {/* 2.5. Billing & invoices */}
+          <PulseBillingSection
+            enabled={open}
+            open={spoilers.open.billing}
+            onToggle={() => spoilers.toggle('billing')}
+          />
 
           {/* 3. Deadlines */}
           <PulseDeadlinesSection
