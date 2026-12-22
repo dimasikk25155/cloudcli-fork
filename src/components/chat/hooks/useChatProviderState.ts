@@ -31,7 +31,16 @@ import {
   readSessionWorkMode,
   workModeStorageKey,
 } from '../utils/workModeStorage';
-import { applyProviderModel, resolveModelEffort, resolveChatSelection, resolveChatEffort, NEW_CHAT_DEFAULTS_CHANGED, type ModelEffortChoice, type ProviderModelSetters } from '../utils/providerModelState';
+import {
+  applyProviderModel,
+  resolveModelEffort,
+  resolveChatSelection,
+  resolveChatEffort,
+  resolveDraftProviderOnReset,
+  NEW_CHAT_DEFAULTS_CHANGED,
+  type ModelEffortChoice,
+  type ProviderModelSetters,
+} from '../utils/providerModelState';
 import { COMPOSER_DRAFT_EVENT, type ComposerDraftDetail } from '../../../utils/composerDraft';
 
 const FALLBACK_DEFAULT_MODEL: Record<LLMProvider, string> = {
@@ -142,6 +151,7 @@ type ProviderCapabilitiesApiResponse = {
 interface UseChatProviderStateArgs {
   selectedSession: ProjectSession | null;
   selectedProject: Project | null;
+  newSessionTrigger?: number;
   /**
    * A chat inside a canvas tab: follows its session's engine without writing
    * the page-wide `selected-provider`, and ignores the composer draft event
@@ -218,7 +228,7 @@ type ChangeActiveEffortApiResponse = {
   };
 };
 
-export function useChatProviderState({ selectedSession, selectedProject: _selectedProject, isEmbedded = false }: UseChatProviderStateArgs) {
+export function useChatProviderState({ selectedSession, selectedProject, newSessionTrigger = 0, isEmbedded = false }: UseChatProviderStateArgs) {
   const [permissionMode, setPermissionMode] = useState<PermissionMode>('default');
   // Per chat, exactly like permissionMode: one conversation can run on
   // briefings while another is left to get on with it. New chats start from
@@ -226,12 +236,20 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
   const [workMode, setWorkMode] = useState<WorkMode>(readDefaultWorkMode);
   const [pendingPermissionRequests, setPendingPermissionRequests] = useState<PendingPermissionRequest[]>([]);
   const [storedProvider, setProviderRaw] = useState<LLMProvider>(readStoredProvider);
+  const storedProviderRef = useRef<LLMProvider>(storedProvider);
+  storedProviderRef.current = storedProvider;
+  const defaultProviderRef = useRef<LLMProvider | null>(readDefaultChatProvider());
   const draftProviderPickedRef = useRef(false);
+  const preserveNextDraftProviderRef = useRef(false);
   const setProvider = useCallback((next: LLMProvider) => {
     if (!selectedSessionIdRef.current) {
       draftProviderPickedRef.current = true;
     }
     setProviderRaw(next);
+  }, []);
+  const preserveNextDraftProvider = useCallback(() => {
+    preserveNextDraftProviderRef.current = true;
+    draftProviderPickedRef.current = true;
   }, []);
   const provider = selectedSession?.__provider
     ?? resolveChatSelection(storedProvider, '').provider;
@@ -415,6 +433,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
         // button, and seed an untouched empty draft so existing users inherit
         // their account default immediately without needing an extra reload.
         if (data.defaultProvider && isSelectableProvider(data.defaultProvider)) {
+          defaultProviderRef.current = data.defaultProvider as LLMProvider;
           localStorage.setItem(DEFAULT_CHAT_PROVIDER_KEY, data.defaultProvider);
           if (!hasOpenSession && !draftProviderPickedRef.current && !draftModelPickedRef.current) {
             setProviderRaw(data.defaultProvider as LLMProvider);
@@ -423,6 +442,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
             }
           }
         } else if (data.defaultProvider !== undefined) {
+          defaultProviderRef.current = null;
           localStorage.removeItem(DEFAULT_CHAT_PROVIDER_KEY);
         }
         if (data.workMode && WORK_MODES.includes(data.workMode as WorkMode)) {
@@ -472,6 +492,14 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
             : (legacyEffort || storedEffort || DEFAULT_EFFORT_VALUE),
         }];
       })));
+      const preferred = readDefaultChatProvider();
+      defaultProviderRef.current = preferred;
+      if (!selectedSessionIdRef.current && !draftProviderPickedRef.current && !draftModelPickedRef.current && preferred) {
+        setProviderRaw(preferred);
+        if (!isEmbedded) {
+          localStorage.setItem('selected-provider', preferred);
+        }
+      }
       if (!selectedSessionIdRef.current && !draftModelPickedRef.current) {
         for (const p of PROVIDERS) {
           const model = migrateStoredModel(p, localStorage.getItem(`${p}-model`));
@@ -485,7 +513,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
       window.removeEventListener(NEW_CHAT_DEFAULTS_CHANGED, refresh);
       window.removeEventListener('storage', refresh);
     };
-  }, [setActiveProviderModel]);
+  }, [setActiveProviderModel, isEmbedded]);
 
   const loadProviderModels = useCallback(async (options: { bypassCache?: boolean } = {}) => {
     if (providerModelsInFlightRef.current) return;
@@ -771,12 +799,31 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
     setWorkMode(readDefaultWorkMode());
   }, [selectedSession?.id]);
 
+  // Every entry into a new draft chat (leaving an existing session, selecting a
+  // project, or pressing "New chat") returns to the Settings default engine
+  // unless an explicit cross-engine "в новом чате" switch is in flight.
   useEffect(() => {
     if (selectedSession?.id) return;
+    const preserveCurrent = preserveNextDraftProviderRef.current;
+    preserveNextDraftProviderRef.current = false;
     setProviderEfforts({});
+    if (preserveCurrent) {
+      return;
+    }
     draftModelPickedRef.current = false;
     draftProviderPickedRef.current = false;
-  }, [selectedSession?.id]);
+    const nextProvider = resolveDraftProviderOnReset({
+      currentProvider: storedProviderRef.current,
+      defaultProvider: readDefaultChatProvider() ?? defaultProviderRef.current,
+      preserveCurrent: false,
+    });
+    if (nextProvider !== storedProviderRef.current) {
+      setProviderRaw(nextProvider);
+    }
+    if (!isEmbedded && (readDefaultChatProvider() ?? defaultProviderRef.current)) {
+      localStorage.setItem('selected-provider', nextProvider);
+    }
+  }, [selectedSession?.id, selectedProject?.projectId, newSessionTrigger, isEmbedded]);
 
   // Session intent overrides legacy provider preferences. Reset remains a
   // symbolic default and is stored per model so switching back restores it.
@@ -1126,8 +1173,23 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
   // Anthropic/OpenAI subscription left in localStorage), snap to the first
   // connected provider so users never land on a dead engine. Local models on
   // `claude` are exempt because they talk to Ollama without Anthropic OAuth.
+  // Conversely, if a stale cache temporarily bounced an untouched draft away
+  // from the Settings default engine, snap back once that engine confirms auth.
   useEffect(() => {
     if (selectedSession?.id || draftProviderPickedRef.current) return;
+    const preferred = readDefaultChatProvider() ?? defaultProviderRef.current;
+    if (
+      preferred
+      && preferred !== provider
+      && !draftModelPickedRef.current
+      && providerAuthCatalog[preferred]?.authenticated === true
+    ) {
+      setProviderRaw(preferred);
+      if (!isEmbedded) {
+        localStorage.setItem('selected-provider', preferred);
+      }
+      return;
+    }
     const status = providerAuthCatalog[provider];
     if (!status || status.authenticated) return;
     if (provider === 'claude' && isLocalModelId(providerModels.claude)) return;
@@ -1143,6 +1205,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
   return {
     provider,
     setProvider,
+    preserveNextDraftProvider,
     cursorModel,
     setCursorModel,
     claudeModel,

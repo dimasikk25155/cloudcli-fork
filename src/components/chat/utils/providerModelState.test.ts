@@ -10,6 +10,7 @@ import {
   resolveModelEffort,
   resolveChatEffort,
   resolveChatSelection,
+  resolveDraftProviderOnReset,
   persistNewChatModelDefault,
   type ProviderModelSetters,
 } from './providerModelState.js';
@@ -181,4 +182,23 @@ test('OpenCode is a new-chat engine: catalogue ids pass, fallback is the free Ze
   assert.deepEqual(resolveChatSelection('opencode', 'openrouter/z-ai/glm-5.2', catalogue), { provider: 'opencode', model: 'openrouter/z-ai/glm-5.2' });
   assert.deepEqual(resolveChatSelection('opencode', 'gone/model', catalogue), { provider: 'opencode', model: 'opencode/big-pickle' });
   assert.deepEqual(resolveChatSelection('opencode', 'x'), { provider: 'opencode', model: 'opencode/big-pickle' });
+});
+
+test('new draft chat resets from last viewed Grok session to Settings default CLI unless explicitly switching engines', () => {
+  assert.equal(
+    resolveDraftProviderOnReset({ currentProvider: 'grok', defaultProvider: 'gemini' }),
+    'gemini',
+  );
+  assert.equal(
+    resolveDraftProviderOnReset({ currentProvider: 'grok', defaultProvider: 'gemini', preserveCurrent: true }),
+    'grok',
+  );
+  assert.equal(
+    resolveDraftProviderOnReset({ currentProvider: 'grok', defaultProvider: null }),
+    'grok',
+  );
+  assert.equal(
+    resolveDraftProviderOnReset({ currentProvider: 'grok', defaultProvider: 'cursor' }),
+    'grok',
+  );
 });

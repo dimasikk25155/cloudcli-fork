@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { authenticatedFetch } from '../../../../../../utils/api';
 import { SELECTABLE_PROVIDERS, isSelectableProvider } from '../../../../../../utils/providerSelectionPolicy';
+import { NEW_CHAT_DEFAULTS_CHANGED } from '../../../../../chat/utils/providerModelState';
 
 /**
  * «На каком движке открывать новый чат» — один выбор на весь аккаунт.
@@ -42,7 +43,13 @@ export default function DefaultEngineSection() {
         const response = await authenticatedFetch('/api/settings/provider-preferences');
         const body = (await response.json()) as { defaultProvider?: string | null };
         if (!cancelled && response.ok) {
-          setValue(isSelectableProvider(body.defaultProvider) ? body.defaultProvider : LAST_USED);
+          const next = isSelectableProvider(body.defaultProvider) ? body.defaultProvider : LAST_USED;
+          setValue(next);
+          if (next) {
+            localStorage.setItem(DEFAULT_CHAT_PROVIDER_CACHE_KEY, next);
+          } else {
+            localStorage.removeItem(DEFAULT_CHAT_PROVIDER_CACHE_KEY);
+          }
         }
       } catch {
         // Остаётся локальный кэш — он уже показан.
@@ -61,6 +68,7 @@ export default function DefaultEngineSection() {
     } else {
       localStorage.removeItem(DEFAULT_CHAT_PROVIDER_CACHE_KEY);
     }
+    window.dispatchEvent(new Event(NEW_CHAT_DEFAULTS_CHANGED));
     try {
       const response = await authenticatedFetch('/api/settings/provider-preferences/default-provider', {
         method: 'PUT',

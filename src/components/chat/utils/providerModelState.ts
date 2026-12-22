@@ -66,6 +66,28 @@ export function resolveChatSelection(
   return { provider, model: selected?.value ?? SELECTABLE_MODEL_FALLBACKS[provider] };
 }
 
+/**
+ * Decides which engine a fresh draft chat starts on when leaving a session,
+ * switching projects, or pressing "New chat".
+ *
+ * - An explicit cross-engine "в новом чате" pick is preserved for that one jump.
+ * - Otherwise, when Settings names a default CLI, every new chat starts on it.
+ * - Otherwise ("Last used"), the previously active engine stays selected.
+ */
+export function resolveDraftProviderOnReset(args: {
+  currentProvider: LLMProvider;
+  defaultProvider: LLMProvider | null | undefined;
+  preserveCurrent?: boolean;
+}): LLMProvider {
+  if (args.preserveCurrent) {
+    return args.currentProvider;
+  }
+  if (args.defaultProvider && isSelectableProvider(args.defaultProvider)) {
+    return args.defaultProvider;
+  }
+  return args.currentProvider;
+}
+
 
 /** A normalized UI value may differ from storage, so never skip its effort write. */
 export async function persistNewChatModelDefault(

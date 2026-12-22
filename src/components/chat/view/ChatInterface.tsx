@@ -14,7 +14,7 @@ import { useWebSocket } from '../../../contexts/WebSocketContext';
 import PermissionContext, { type PermissionContextValue } from '../../../contexts/PermissionContext';
 import { QuickSettingsPanel } from '../../quick-settings-panel';
 import type { ChatInterfaceProps, Provider  } from '../types/types';
-import { useChatProviderState, readDefaultChatProvider } from '../hooks/useChatProviderState';
+import { useChatProviderState } from '../hooks/useChatProviderState';
 import { useChatSessionState } from '../hooks/useChatSessionState';
 import { useChatRealtimeHandlers } from '../hooks/useChatRealtimeHandlers';
 import { useChatComposerState } from '../hooks/useChatComposerState';
@@ -115,6 +115,7 @@ function ChatInterface({
   const {
     provider,
     setProvider,
+    preserveNextDraftProvider,
     cursorModel,
     setCursorModel,
     claudeModel,
@@ -157,6 +158,7 @@ function ChatInterface({
   } = useChatProviderState({
     selectedSession,
     selectedProject,
+    newSessionTrigger,
     isEmbedded,
   });
 
@@ -213,23 +215,6 @@ function ChatInterface({
     lastSubscribeRef,
     sessionStore,
   });
-
-  // "New chat" pressed: if Settings names an engine every new chat opens on,
-  // move the composer there. Only on the explicit trigger — a provider picked
-  // by hand for the draft afterwards is never snapped back (no other deps).
-  const appliedNewSessionTriggerRef = useRef(newSessionTrigger);
-  useEffect(() => {
-    if (newSessionTrigger === appliedNewSessionTriggerRef.current) {
-      return;
-    }
-    appliedNewSessionTriggerRef.current = newSessionTrigger;
-    const preferred = readDefaultChatProvider();
-    if (preferred && preferred !== provider) {
-      setProvider(preferred);
-      localStorage.setItem('selected-provider', preferred);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire only when the trigger moves
-  }, [newSessionTrigger]);
 
   // Brand-new conversation: the composer allocated a stable session id via
   // the session gateway before the first send. Record it locally and put it
@@ -867,7 +852,11 @@ function ChatInterface({
             // same engine.
             const targetProvider = composerModelProviders.get(nextModel) ?? provider;
             const isEngineSwitch = targetProvider !== provider;
+            const startsNewChat = isEngineSwitch && Boolean(currentSessionId || selectedSession?.id);
             if (isEngineSwitch) {
+              if (startsNewChat) {
+                preserveNextDraftProvider();
+              }
               setProvider(targetProvider as Provider);
               localStorage.setItem('selected-provider', targetProvider);
             }
@@ -875,7 +864,6 @@ function ChatInterface({
             // a running chat is not a thing: the pick opens a fresh chat on the
             // new engine (the label in the menu says so) and the model is
             // recorded as that chat's starting choice, not against the old id.
-            const startsNewChat = isEngineSwitch && Boolean(currentSessionId || selectedSession?.id);
             // Scoped to this chat: selectProviderModel moves the chip and,
             // once there is a session id, records the choice on that session.
             // The starting model for NEW chats is a separate Settings value
