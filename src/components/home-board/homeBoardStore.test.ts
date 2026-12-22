@@ -9,10 +9,13 @@ import {
   clampCardRect,
   clampPulseWidth,
   DEFAULT_HOME_BOARD_CONFIG,
+  deriveProjectOrderFromRects,
   normalizeHomeBoardConfig,
   PULSE_MAX_WIDTH,
   PULSE_MIN_WIDTH,
+  shouldAdoptIncomingHomeBoardConfig,
   snapToGrid,
+  stampHomeBoardConfig,
 } from './homeBoardStore.js';
 
 test('clampPulseWidth clamps values to [280, 440]', () => {
@@ -60,6 +63,7 @@ test('normalizeHomeBoardConfig validates JSON string, deduplicates IDs, and fall
   }));
 
   assert.deepEqual(normalized, {
+    updatedAt: 0,
     density: 'spacious',
     showPreview: false,
     layoutMode: 'grid',
@@ -75,8 +79,58 @@ test('normalizeHomeBoardConfig validates JSON string, deduplicates IDs, and fall
     pulseWidth: PULSE_MAX_WIDTH,
   });
 
-  const withDefaults = normalizeHomeBoardConfig({ density: 'compact' });
+  const withDefaults = normalizeHomeBoardConfig({ density: 'compact', updatedAt: 1700000000000 });
+  assert.equal(withDefaults?.updatedAt, 1700000000000);
   assert.equal(withDefaults?.layoutMode, 'freeform');
   assert.deepEqual(withDefaults?.cardRects, {});
   assert.deepEqual(withDefaults?.cardZOrder, []);
+});
+
+test('stampHomeBoardConfig and shouldAdoptIncomingHomeBoardConfig prevent stale rollbacks', () => {
+  const base = { ...DEFAULT_HOME_BOARD_CONFIG };
+  const v1 = stampHomeBoardConfig(base, {
+    ...base,
+    cardRects: { p1: { x: 16, y: 0, w: 328, h: 200 } },
+  }, 1000);
+  assert.equal(v1.updatedAt, 1000);
+
+  // Even if the clock does not advance, updatedAt strictly increases.
+  const v2 = stampHomeBoardConfig(v1, {
+    ...v1,
+    cardRects: { p1: { x: 80, y: 0, w: 328, h: 200 } },
+  }, 900);
+  assert.equal(v2.updatedAt, 1001);
+
+  assert.equal(shouldAdoptIncomingHomeBoardConfig(v1, v2), true);
+  assert.equal(shouldAdoptIncomingHomeBoardConfig(v2, v1), false);
+  assert.equal(shouldAdoptIncomingHomeBoardConfig(v2, v2), false);
+
+  // Legacy (updatedAt=0) server config with real rects wins over empty default local config.
+  const legacyServer = { ...base, cardRects: { p1: { x: 16, y: 0, w: 328, h: 200 } } };
+  assert.equal(shouldAdoptIncomingHomeBoardConfig(base, legacyServer), true);
+  assert.equal(shouldAdoptIncomingHomeBoardConfig(legacyServer, base), false);
+});
+
+test('deriveProjectOrderFromRects reads desktop freeform layout row by row, left to right', () => {
+  const order = deriveProjectOrderFromRects({
+    'tyres-kz': { x: 1552, y: 8, w: 328, h: 112 },
+    'claude-agent': { x: 16, y: 0, w: 328, h: 280 },
+    'tiktok-ads': { x: 1176, y: 8, w: 328, h: 280 },
+    casamanuell: { x: 840, y: 0, w: 304, h: 304 },
+    eurasia: { x: 440, y: 360, w: 328, h: 208 },
+    consigliere: { x: 16, y: 360, w: 328, h: 168 },
+    olya: { x: 1568, y: 416, w: 328, h: 240 },
+    miho: { x: 1248, y: 960, w: 328, h: 160 },
+  });
+
+  assert.deepEqual(order, [
+    'claude-agent',
+    'casamanuell',
+    'tiktok-ads',
+    'tyres-kz',
+    'consigliere',
+    'eurasia',
+    'olya',
+    'miho',
+  ]);
 });

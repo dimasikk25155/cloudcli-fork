@@ -30,7 +30,7 @@ import {
   computeBoardCounts,
   computeDefaultCardRects,
   extractSessionPreview,
-  fitCardRectToWidth,
+  findFreeCardRect,
   formatCompactAge,
   groupRecentRowsByProject,
   type BoardStatusFilter,
@@ -43,6 +43,7 @@ import {
   type CardRect,
   type HomeBoardConfig,
 } from './homeBoardStore';
+import type { HomeBoardLayoutUndo } from './useHomeBoardConfig';
 
 const DENSITY_OPTIONS: Array<{ value: BoardDensity; label: string }> = [
   { value: 'compact', label: 'Компакт' },
@@ -90,16 +91,18 @@ export type HomeBoardViewProps = {
   filter: BoardStatusFilter;
   query: string;
   undo: RecentChatsUndo | null;
+  layoutUndo?: HomeBoardLayoutUndo | null;
   restoring?: boolean;
   onFilterChange: (filter: BoardStatusFilter) => void;
   onQueryChange: (query: string) => void;
   onDensityChange: (density: BoardDensity) => void;
   onShowPreviewChange: (show: boolean) => void;
   onLayoutModeChange: (mode: BoardLayoutMode) => void;
-  onCardRectChange: (projectId: string, rect: CardRect) => void;
+  onCardRectChange: (projectId: string, rect: CardRect, baselineRects?: Record<string, CardRect>) => void;
   onResetCardRect: (projectId: string) => void;
   onBringCardToFront: (projectId: string) => void;
   onResetAllLayout: () => void;
+  onUndoLayoutReset?: () => void;
   onTogglePinProject: (projectId: string) => void;
   onTogglePinSession: (sessionId: string) => void;
   onReorderProjects: (visibleIds: readonly string[], fromId: string, toId: string) => void;
@@ -128,6 +131,7 @@ export default function HomeBoardView({
   filter,
   query,
   undo,
+  layoutUndo = null,
   restoring = false,
   onFilterChange,
   onQueryChange,
@@ -138,6 +142,7 @@ export default function HomeBoardView({
   onResetCardRect,
   onBringCardToFront,
   onResetAllLayout,
+  onUndoLayoutReset,
   onTogglePinProject,
   onTogglePinSession,
   onReorderProjects,
@@ -163,6 +168,8 @@ export default function HomeBoardView({
   const suppressClickUntilRef = useRef(0);
 
   const [popover, setPopover] = useState<OpenPopover>(null);
+  const [confirmResetLayout, setConfirmResetLayout] = useState(false);
+  const confirmResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [folderOpen, setFolderOpen] = useState(false);
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
   const [canvasWidth, setCanvasWidth] = useState(1080);
@@ -194,18 +201,40 @@ export default function HomeBoardView({
 
   const resolvedRects = useMemo(() => {
     const out: Record<string, CardRect> = {};
+    const hasSavedRects = Object.keys(config.cardRects).length > 0;
+    const occupied: CardRect[] = [];
+
+    // First place every card that already has a persisted desktop coordinate —
+    // preserving exact positions across monitors of different widths without
+    // collapsing columns on top of each other.
     for (const group of groups) {
-      if (activeDrag && activeDrag.projectId === group.projectId) {
-        out[group.projectId] = activeDrag.currentRect;
-      } else {
-        const stored = config.cardRects[group.projectId];
-        const fallback = defaultRects[group.projectId] ?? { x: 0, y: 0, w: 328, h: 220 };
-        const clamped = stored ? clampCardRect(stored, fallback) : fallback;
-        out[group.projectId] = fitCardRectToWidth(clamped, canvasWidth);
-      }
+      const stored = config.cardRects[group.projectId];
+      if (!stored) continue;
+      const fallback = defaultRects[group.projectId] ?? { x: 0, y: 0, w: 328, h: 220 };
+      const clamped = clampCardRect(stored, fallback);
+      out[group.projectId] = clamped;
+      occupied.push(clamped);
+    }
+
+    // Place any newly appeared (unsaved) projects without overlapping saved cards.
+    for (const group of groups) {
+      if (group.projectId in out) continue;
+      const fallback = defaultRects[group.projectId] ?? { x: 0, y: 0, w: 328, h: 220 };
+      const placed = hasSavedRects
+        ? findFreeCardRect(occupied, { w: fallback.w, h: fallback.h }, canvasWidth, config.density)
+        : fallback;
+      out[group.projectId] = placed;
+      occupied.push(placed);
+    }
+
+    if (activeDrag && activeDrag.projectId in out) {
+      out[activeDrag.projectId] = activeDrag.currentRect;
     }
     return out;
-  }, [groups, activeDrag, config.cardRects, defaultRects, canvasWidth]);
+  }, [groups, activeDrag, config.cardRects, config.density, defaultRects, canvasWidth]);
+
+  const resolvedRectsRef = useRef<Record<string, CardRect>>(resolvedRects);
+  resolvedRectsRef.current = resolvedRects;
 
   const freeformBounds = useMemo(() => {
     let maxRight = canvasWidth;
@@ -213,7 +242,8 @@ export default function HomeBoardView({
     for (const group of groups) {
       const rect = resolvedRects[group.projectId];
       if (!rect) continue;
-      maxRight = Math.max(maxRight, rect.x + rect.w);
+      const rightEdge = rect.x + rect.w;
+      maxRight = Math.max(maxRight, rightEdge > canvasWidth ? rightEdge + 16 : rightEdge);
       maxBottom = Math.max(maxBottom, rect.y + rect.h + 48);
     }
     return { minWidth: maxRight, minHeight: maxBottom };
@@ -352,7 +382,7 @@ export default function HomeBoardView({
       setActiveDrag(null);
       if (finished?.moved) {
         suppressClickUntilRef.current = Date.now() + 150;
-        onCardRectChange(finished.projectId, finished.currentRect);
+        onCardRectChange(finished.projectId, finished.currentRect, resolvedRectsRef.current);
       }
     };
 
@@ -365,7 +395,38 @@ export default function HomeBoardView({
   const hasCustomLayout = hasCustomOrder || Object.keys(config.cardRects).length > 0;
 
   const togglePopover = (target: Exclude<OpenPopover, null>) => {
+    setConfirmResetLayout(false);
     setPopover((current) => (current === target ? null : target));
+  };
+
+  useEffect(() => {
+    if (popover !== 'view' && confirmResetLayout) {
+      setConfirmResetLayout(false);
+    }
+  }, [popover, confirmResetLayout]);
+
+  useEffect(() => () => {
+    if (confirmResetTimerRef.current !== null) {
+      clearTimeout(confirmResetTimerRef.current);
+    }
+  }, []);
+
+  const handleGuardedResetLayout = () => {
+    if (!confirmResetLayout) {
+      setConfirmResetLayout(true);
+      if (confirmResetTimerRef.current !== null) clearTimeout(confirmResetTimerRef.current);
+      confirmResetTimerRef.current = setTimeout(() => {
+        setConfirmResetLayout(false);
+      }, 4000);
+      return;
+    }
+    if (confirmResetTimerRef.current !== null) {
+      clearTimeout(confirmResetTimerRef.current);
+      confirmResetTimerRef.current = null;
+    }
+    setConfirmResetLayout(false);
+    onResetAllLayout();
+    setPopover(null);
   };
 
   const openProjectContextMenu = (event: React.MouseEvent, group: HomeBoardProjectGroup) => {
@@ -896,14 +957,17 @@ export default function HomeBoardView({
               {hasCustomLayout && (
                 <button
                   type="button"
-                  onClick={() => {
-                    onResetAllLayout();
-                    setPopover(null);
-                  }}
-                  className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-md border border-border py-1.5 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                  data-reset-layout-button
+                  onClick={handleGuardedResetLayout}
+                  className={cn(
+                    'mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-md border py-1.5 text-xs transition-colors',
+                    confirmResetLayout
+                      ? 'border-warning/60 bg-warning/15 font-semibold text-warning'
+                      : 'border-border text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                  )}
                 >
                   <RotateCcw className="h-3 w-3" />
-                  Выровнять блоки
+                  {confirmResetLayout ? 'Точно сбросить расстановку?' : 'Сбросить расстановку'}
                 </button>
               )}
               {!isFreeform && hasCustomOrder && !hasCustomLayout && (
@@ -995,6 +1059,24 @@ export default function HomeBoardView({
         </div>
       </header>
 
+      {/* Layout reset undo banner */}
+      {layoutUndo && onUndoLayoutReset && (
+        <div
+          role="status"
+          data-layout-undo-banner
+          className="flex items-center justify-center gap-3 border-b border-warning/30 bg-warning/10 px-4 py-1.5 text-xs text-foreground"
+        >
+          <span>Расстановка рабочего стола сброшена</span>
+          <button
+            type="button"
+            onClick={onUndoLayoutReset}
+            className="font-semibold text-primary underline underline-offset-2"
+          >
+            Вернуть расстановку
+          </button>
+        </div>
+      )}
+
       {/* Undo banner */}
       {undo && (
         <div
@@ -1032,16 +1114,6 @@ export default function HomeBoardView({
               </span>
             </div>
             <div className="flex items-center gap-2">
-              {hasCustomLayout && (
-                <button
-                  type="button"
-                  onClick={onResetAllLayout}
-                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  Выровнять
-                </button>
-              )}
               {rows.length > 0 && (
                 <button
                   type="button"

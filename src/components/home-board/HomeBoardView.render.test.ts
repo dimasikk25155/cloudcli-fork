@@ -111,6 +111,33 @@ test('HomeBoardView renders freeform canvas with resize handle and without pin b
   assert.doesNotMatch(html, /aria-label="Открепить сессию"/);
 });
 
+test('HomeBoardView preserves wide saved card coordinates, hides one-click align button, and shows layout undo banner', () => {
+  const html = renderToStaticMarkup(React.createElement(HomeBoardView, {
+    ...baseBoardProps,
+    config: {
+      ...DEFAULT_HOME_BOARD_CONFIG,
+      cardRects: {
+        'claude-agent': { x: 1552, y: 16, w: 328, h: 240 },
+      },
+    },
+    layoutUndo: {
+      cardRects: { 'claude-agent': { x: 1552, y: 16, w: 328, h: 240 } },
+      cardZOrder: ['claude-agent'],
+      projectOrder: [],
+      sessionOrderByProject: {},
+    },
+    onUndoLayoutReset: noop,
+  }));
+
+  // Wide saved coordinate stays intact instead of collapsing onto narrower canvasWidth (1080).
+  assert.match(html, /left:1552px/);
+  // Dangerous one-click «Выровнять» button is removed from the top bar.
+  assert.doesNotMatch(html, />Выровнять</);
+  // Undo banner renders when a layout reset occurred.
+  assert.match(html, /data-layout-undo-banner/);
+  assert.match(html, /Вернуть расстановку/);
+});
+
 test('HomeBoardView renders grid layout when layoutMode is grid', () => {
   const html = renderToStaticMarkup(React.createElement(HomeBoardView, {
     ...baseBoardProps,

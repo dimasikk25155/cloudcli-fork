@@ -9,6 +9,7 @@ import {
   computeBoardCounts,
   computeDefaultCardRects,
   extractSessionPreview,
+  findFreeCardRect,
   fitCardRectToWidth,
   formatCompactAge,
   groupRecentRowsByProject,
@@ -213,4 +214,43 @@ test('fitCardRectToWidth keeps cards inside shrinking container width', () => {
     fitCardRectToWidth({ x: 120, y: 16, w: 300, h: 180 }, 100),
     { x: 0, y: 16, w: CARD_MIN_W, h: 180 },
   );
+});
+
+test('groupRecentRowsByProject inherits desktop cardRects order for mobile/grid when projectOrder is empty', () => {
+  const rows = [
+    makeRow('s1', 'p-bottom', 'Bottom', 'waiting', 9000),
+    makeRow('s2', 'p-top-left', 'TopLeft', 'done', 1000),
+    makeRow('s3', 'p-top-right', 'TopRight', 'done', 2000),
+  ];
+  const groups = groupRecentRowsByProject({
+    rows,
+    projects: rows.map((r) => r.project!),
+    config: {
+      ...DEFAULT_HOME_BOARD_CONFIG,
+      cardRects: {
+        'p-top-left': { x: 16, y: 0, w: 328, h: 200 },
+        'p-top-right': { x: 400, y: 8, w: 328, h: 200 },
+        'p-bottom': { x: 16, y: 360, w: 328, h: 200 },
+      },
+    },
+    filter: 'all',
+  });
+  assert.deepEqual(groups.map((g) => g.projectId), ['p-top-left', 'p-top-right', 'p-bottom']);
+});
+
+test('findFreeCardRect places a new project without overlapping existing cards', () => {
+  const existing = [
+    { x: 16, y: 0, w: 328, h: 240 },
+    { x: 360, y: 0, w: 328, h: 240 },
+    { x: 704, y: 0, w: 328, h: 240 },
+  ];
+  const placed = findFreeCardRect(existing, { w: 328, h: 200 }, 1080, 'normal');
+  for (const rect of existing) {
+    const overlaps =
+      placed.x < rect.x + rect.w &&
+      placed.x + placed.w > rect.x &&
+      placed.y < rect.y + rect.h &&
+      placed.y + placed.h > rect.y;
+    assert.equal(overlaps, false, `New card ${JSON.stringify(placed)} overlapped ${JSON.stringify(rect)}`);
+  }
 });

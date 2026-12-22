@@ -10,6 +10,8 @@ export type CardRect = {
 };
 
 export type HomeBoardConfig = {
+  /** Monotonic epoch ms timestamp of the last user edit (0 for default/legacy). */
+  updatedAt: number;
   density: BoardDensity;
   showPreview: boolean;
   layoutMode: BoardLayoutMode;
@@ -35,7 +37,11 @@ export const CARD_MIN_H = 110;
 export const CARD_MAX_H = 760;
 export const CARD_SNAP = 8;
 
+/** Vertical tolerance (px) to treat cards as sitting on the same visual row. */
+const VISUAL_ROW_TOLERANCE_PX = 80;
+
 export const DEFAULT_HOME_BOARD_CONFIG: HomeBoardConfig = {
+  updatedAt: 0,
   density: 'normal',
   showPreview: true,
   layoutMode: 'freeform',
@@ -148,7 +154,14 @@ export function normalizeHomeBoardConfig(raw: unknown): HomeBoardConfig | null {
       ? obj.pulseMode
       : DEFAULT_HOME_BOARD_CONFIG.pulseMode;
 
+  const rawUpdatedAt = obj.updatedAt;
+  const updatedAt =
+    typeof rawUpdatedAt === 'number' && Number.isFinite(rawUpdatedAt) && rawUpdatedAt > 0
+      ? Math.floor(rawUpdatedAt)
+      : 0;
+
   return {
+    updatedAt,
     density,
     showPreview: typeof obj.showPreview === 'boolean' ? obj.showPreview : DEFAULT_HOME_BOARD_CONFIG.showPreview,
     layoutMode,
@@ -161,6 +174,90 @@ export function normalizeHomeBoardConfig(raw: unknown): HomeBoardConfig | null {
     pulseMode,
     pulseWidth: clampPulseWidth(obj.pulseWidth),
   };
+}
+
+export function hasCustomHomeBoardState(config: HomeBoardConfig): boolean {
+  return (
+    Object.keys(config.cardRects).length > 0 ||
+    config.projectOrder.length > 0 ||
+    Object.keys(config.sessionOrderByProject).length > 0 ||
+    config.pinnedProjectIds.length > 0 ||
+    config.pinnedSessionIds.length > 0 ||
+    config.density !== DEFAULT_HOME_BOARD_CONFIG.density ||
+    config.showPreview !== DEFAULT_HOME_BOARD_CONFIG.showPreview ||
+    config.layoutMode !== DEFAULT_HOME_BOARD_CONFIG.layoutMode ||
+    config.pulseMode !== DEFAULT_HOME_BOARD_CONFIG.pulseMode ||
+    config.pulseWidth !== DEFAULT_HOME_BOARD_CONFIG.pulseWidth
+  );
+}
+
+/** Stamps a strictly increasing `updatedAt` ms timestamp onto a mutated config. */
+export function stampHomeBoardConfig(
+  previous: HomeBoardConfig,
+  next: HomeBoardConfig,
+  nowMs: number = Date.now(),
+): HomeBoardConfig {
+  const safeNow = Number.isFinite(nowMs) && nowMs > 0 ? Math.floor(nowMs) : 1;
+  const updatedAt = Math.max(safeNow, previous.updatedAt + 1);
+  return { ...next, updatedAt };
+}
+
+/**
+ * Decides whether an incoming server config should replace the local one.
+ * Newer `updatedAt` always wins; older `updatedAt` never overwrites newer state.
+ */
+export function shouldAdoptIncomingHomeBoardConfig(
+  current: HomeBoardConfig,
+  incoming: HomeBoardConfig,
+  options: { preferIncomingOnTie?: boolean } = {},
+): boolean {
+  if (JSON.stringify(current) === JSON.stringify(incoming)) {
+    return false;
+  }
+  if (incoming.updatedAt > current.updatedAt) {
+    return true;
+  }
+  if (incoming.updatedAt < current.updatedAt) {
+    return false;
+  }
+  // Equal timestamps (usually legacy 0 vs 0): prefer non-empty state, or server on clean pull.
+  if (hasCustomHomeBoardState(incoming) && !hasCustomHomeBoardState(current)) {
+    return true;
+  }
+  if (hasCustomHomeBoardState(current) && !hasCustomHomeBoardState(incoming)) {
+    return false;
+  }
+  return Boolean(options.preferIncomingOnTie);
+}
+
+/**
+ * Derives a natural top-to-bottom, left-to-right project order from freeform
+ * `cardRects` so mobile and grid views follow the user's desktop arrangement.
+ */
+export function deriveProjectOrderFromRects(cardRects: Record<string, CardRect>): string[] {
+  const entries = Object.entries(cardRects);
+  if (entries.length === 0) return [];
+
+  const byY = [...entries].sort((a, b) => a[1].y - b[1].y || a[1].x - b[1].x || a[0].localeCompare(b[0]));
+  const rows: Array<{ topY: number; items: Array<[string, CardRect]> }> = [];
+
+  for (const entry of byY) {
+    const lastRow = rows[rows.length - 1];
+    if (lastRow && entry[1].y - lastRow.topY <= VISUAL_ROW_TOLERANCE_PX) {
+      lastRow.items.push(entry);
+    } else {
+      rows.push({ topY: entry[1].y, items: [entry] });
+    }
+  }
+
+  const ordered: string[] = [];
+  for (const row of rows) {
+    row.items.sort((a, b) => a[1].x - b[1].x || a[1].y - b[1].y || a[0].localeCompare(b[0]));
+    for (const [projectId] of row.items) {
+      ordered.push(projectId);
+    }
+  }
+  return ordered;
 }
 
 export function readStoredHomeBoardConfig(): HomeBoardConfig {

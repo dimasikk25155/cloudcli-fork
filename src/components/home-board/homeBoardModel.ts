@@ -6,6 +6,7 @@ import {
   CARD_MIN_H,
   CARD_MIN_W,
   CARD_SNAP,
+  deriveProjectOrderFromRects,
   snapToGrid,
   type BoardDensity,
   type CardRect,
@@ -112,7 +113,10 @@ export function groupRecentRowsByProject(input: {
   const projectById = new Map(projects.map((p) => [p.projectId, p]));
   const pinnedProjects = new Set(config.pinnedProjectIds);
   const pinnedSessions = new Set(config.pinnedSessionIds);
-  const projectOrderIndex = new Map(config.projectOrder.map((id, idx) => [id, idx]));
+  const effectiveProjectOrder = config.projectOrder.length > 0
+    ? config.projectOrder
+    : deriveProjectOrderFromRects(config.cardRects);
+  const projectOrderIndex = new Map(effectiveProjectOrder.map((id, idx) => [id, idx]));
 
   const buckets = new Map<string, RecentChatRow[]>();
   for (const row of rows) {
@@ -163,7 +167,7 @@ export function groupRecentRowsByProject(input: {
     });
   }
 
-  const hasCustomProjectOrder = config.projectOrder.length > 0;
+  const hasCustomProjectOrder = effectiveProjectOrder.length > 0;
   groups.sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
 
@@ -237,4 +241,55 @@ export function computeDefaultCardRects(
   }
 
   return out;
+}
+
+function rectsOverlap(a: CardRect, b: CardRect, pad: number): boolean {
+  return (
+    a.x < b.x + b.w + pad &&
+    a.x + a.w + pad > b.x &&
+    a.y < b.y + b.h + pad &&
+    a.y + a.h + pad > b.y
+  );
+}
+
+/**
+ * Finds a non-overlapping spot on the freeform canvas for a newly appeared
+ * project card so it never lands on top of manually arranged cards.
+ */
+export function findFreeCardRect(
+  existingRects: readonly CardRect[],
+  size: { w: number; h: number },
+  containerWidth: number,
+  density: BoardDensity,
+): CardRect {
+  const gap = density === 'compact' ? 12 : 16;
+  const w = snapToGrid(Math.max(CARD_MIN_W, size.w));
+  const h = snapToGrid(Math.max(CARD_MIN_H, size.h));
+
+  if (existingRects.length === 0) {
+    return { x: gap, y: 0, w, h };
+  }
+
+  let maxRight = Math.max(containerWidth || 1080, w + gap);
+  let maxBottom = 0;
+  for (const rect of existingRects) {
+    maxRight = Math.max(maxRight, rect.x + rect.w);
+    maxBottom = Math.max(maxBottom, rect.y + rect.h);
+  }
+
+  const colStep = snapToGrid(w + gap);
+  const rowStep = snapToGrid(Math.max(48, Math.min(80, h / 2)));
+  const maxX = Math.max(0, maxRight - w);
+  const maxTryY = maxBottom + gap;
+
+  for (let y = 0; y <= maxTryY; y += rowStep) {
+    for (let x = gap; x <= maxX + CARD_SNAP; x += colStep) {
+      const candidate: CardRect = { x: snapToGrid(Math.min(x, maxX)), y: snapToGrid(y), w, h };
+      if (!existingRects.some((other) => rectsOverlap(candidate, other, gap - 2))) {
+        return candidate;
+      }
+    }
+  }
+
+  return { x: gap, y: snapToGrid(maxBottom + gap), w, h };
 }

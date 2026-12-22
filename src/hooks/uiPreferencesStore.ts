@@ -64,6 +64,8 @@ export type UiPreferencesSyncDetail = {
   storageKey: string;
   sourceId: string;
   value: Partial<Record<UiPreferenceKey, unknown>>;
+  /** Full server payload when the sync came from `GET /api/settings/ui-preferences`. */
+  rawPreferences?: Record<string, unknown>;
 };
 
 const SERVER_SOURCE_ID = 'ui-preferences-server';
@@ -157,7 +159,7 @@ export function applyServerUiPreferences(
   localStorage.setItem(storageKey, JSON.stringify(next));
   window.dispatchEvent(
     new CustomEvent<UiPreferencesSyncDetail>(UI_PREFERENCES_SYNC_EVENT, {
-      detail: { storageKey, sourceId: SERVER_SOURCE_ID, value: next },
+      detail: { storageKey, sourceId: SERVER_SOURCE_ID, value: next, rawPreferences: incoming },
     }),
   );
 }

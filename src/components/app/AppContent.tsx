@@ -502,6 +502,7 @@ function AppContentInner() {
       filter={boardFilter}
       query={boardQuery}
       undo={recentFeed.undo}
+      layoutUndo={homeBoard.layoutUndo}
       restoring={recentFeed.restoring}
       onFilterChange={setBoardFilter}
       onQueryChange={setBoardQuery}
@@ -512,6 +513,7 @@ function AppContentInner() {
       onResetCardRect={homeBoard.resetCardRect}
       onBringCardToFront={homeBoard.bringCardToFront}
       onResetAllLayout={homeBoard.resetAllCardRects}
+      onUndoLayoutReset={homeBoard.restoreLayoutUndo}
       onTogglePinProject={homeBoard.togglePinProject}
       onTogglePinSession={homeBoard.togglePinSession}
       onReorderProjects={homeBoard.reorderProjects}

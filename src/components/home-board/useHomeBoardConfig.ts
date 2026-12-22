@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useWebSocket } from '../../contexts/WebSocketContext';
+import type { ServerEvent } from '../../contexts/WebSocketContext';
+import { UI_PREFERENCES_SYNC_EVENT, type UiPreferencesSyncDetail } from '../../hooks/uiPreferencesStore';
+import type { GatewayEventKind } from '../../types/app';
 import { authenticatedFetch } from '../../utils/api';
-import { UI_PREFERENCES_SYNC_EVENT } from '../../hooks/uiPreferencesStore';
 
 import { moveIdInList } from './homeBoardModel';
 import {
@@ -9,6 +12,8 @@ import {
   clampPulseWidth,
   normalizeHomeBoardConfig,
   readStoredHomeBoardConfig,
+  shouldAdoptIncomingHomeBoardConfig,
+  stampHomeBoardConfig,
   subscribeHomeBoardConfig,
   writeStoredHomeBoardConfig,
   type BoardDensity,
@@ -18,89 +23,270 @@ import {
   type PulsePersistedMode,
 } from './homeBoardStore';
 
-export function useHomeBoardConfig(enabled: boolean) {
-  const [config, setConfig] = useState<HomeBoardConfig>(() => readStoredHomeBoardConfig());
-  const localMutatedRef = useRef(false);
+const UI_PREFERENCES_CHANGED: GatewayEventKind = 'ui_preferences_changed';
+const SAVE_DEBOUNCE_MS = 180;
+const LAYOUT_UNDO_MS = 15_000;
 
-  const persist = useCallback((updater: (current: HomeBoardConfig) => HomeBoardConfig) => {
-    localMutatedRef.current = true;
-    setConfig((current) => {
-      const next = updater(current);
-      writeStoredHomeBoardConfig(next);
-      authenticatedFetch('/api/settings/ui-preferences', {
-        method: 'PUT',
-        body: JSON.stringify({ homeBoardConfig: JSON.stringify(next) }),
-      }).catch((error) => {
-        console.warn('Failed to sync home board config to account:', error);
-      });
-      return next;
-    });
+export type HomeBoardLayoutUndo = {
+  cardRects: Record<string, CardRect>;
+  cardZOrder: string[];
+  projectOrder: string[];
+  sessionOrderByProject: Record<string, string[]>;
+};
+
+export function useHomeBoardConfig(enabled: boolean) {
+  const { subscribe: subscribeSocket } = useWebSocket();
+  const [config, setConfig] = useState<HomeBoardConfig>(() => readStoredHomeBoardConfig());
+  const [layoutUndo, setLayoutUndo] = useState<HomeBoardLayoutUndo | null>(null);
+
+  const configRef = useRef<HomeBoardConfig>(config);
+  configRef.current = config;
+
+  const localMutatedRef = useRef(false);
+  const serverLoadedRef = useRef(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSaveRef = useRef<HomeBoardConfig | null>(null);
+  const savesInFlightRef = useRef(0);
+  const needsPullAfterSaveRef = useRef(false);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const applyIncoming = useCallback((rawConfig: unknown) => {
+    // Do not overwrite an in-flight local edit; it will reconcile on PUT response.
+    if (saveTimerRef.current !== null || pendingSaveRef.current !== null || savesInFlightRef.current > 0) {
+      needsPullAfterSaveRef.current = true;
+      return;
+    }
+    const serverConfig = normalizeHomeBoardConfig(rawConfig);
+    if (!serverConfig) return;
+    if (
+      shouldAdoptIncomingHomeBoardConfig(configRef.current, serverConfig, {
+        preferIncomingOnTie: !localMutatedRef.current,
+      })
+    ) {
+      configRef.current = serverConfig;
+      setConfig(serverConfig);
+      writeStoredHomeBoardConfig(serverConfig);
+    }
   }, []);
 
+  const pullFromServer = useCallback(() => {
+    if (saveTimerRef.current !== null || pendingSaveRef.current !== null || savesInFlightRef.current > 0) {
+      needsPullAfterSaveRef.current = true;
+      return;
+    }
+    authenticatedFetch('/api/settings/ui-preferences')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        serverLoadedRef.current = true;
+        applyIncoming(data?.preferences?.homeBoardConfig);
+      })
+      .catch((error) => {
+        console.warn('Failed to load home board config from account:', error);
+      });
+  }, [applyIncoming]);
+
+  const flushSave = useCallback((options?: { keepalive?: boolean }) => {
+    if (saveTimerRef.current !== null) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const payload = pendingSaveRef.current;
+    if (!payload) return;
+    pendingSaveRef.current = null;
+
+    savesInFlightRef.current += 1;
+    authenticatedFetch('/api/settings/ui-preferences', {
+      method: 'PUT',
+      body: JSON.stringify({ homeBoardConfig: JSON.stringify(payload) }),
+      ...(options?.keepalive ? { keepalive: true } : {}),
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        serverLoadedRef.current = true;
+        // If another device saved an even newer layout, reconcile with the server's winner.
+        const canonical = normalizeHomeBoardConfig(data?.preferences?.homeBoardConfig);
+        if (canonical && canonical.updatedAt > configRef.current.updatedAt) {
+          configRef.current = canonical;
+          setConfig(canonical);
+          writeStoredHomeBoardConfig(canonical);
+        }
+      })
+      .catch((error) => {
+        console.warn('Failed to sync home board config to account:', error);
+      })
+      .finally(() => {
+        savesInFlightRef.current = Math.max(0, savesInFlightRef.current - 1);
+        if (pendingSaveRef.current) {
+          flushSave();
+        } else if (needsPullAfterSaveRef.current && savesInFlightRef.current === 0) {
+          needsPullAfterSaveRef.current = false;
+          pullFromServer();
+        }
+      });
+  }, [pullFromServer]);
+
+  const scheduleSave = useCallback((next: HomeBoardConfig, delayMs: number = SAVE_DEBOUNCE_MS) => {
+    pendingSaveRef.current = next;
+    if (saveTimerRef.current !== null) {
+      clearTimeout(saveTimerRef.current);
+    }
+    if (delayMs <= 0) {
+      saveTimerRef.current = null;
+      flushSave();
+      return;
+    }
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      flushSave();
+    }, delayMs);
+  }, [flushSave]);
+
+  const persist = useCallback((
+    updater: (current: HomeBoardConfig) => HomeBoardConfig,
+    options?: { delayMs?: number },
+  ) => {
+    localMutatedRef.current = true;
+    const current = configRef.current;
+    const updated = updater(current);
+    if (updated === current) return;
+
+    const stamped = stampHomeBoardConfig(current, updated);
+    configRef.current = stamped;
+    setConfig(stamped);
+    writeStoredHomeBoardConfig(stamped);
+    scheduleSave(stamped, options?.delayMs ?? SAVE_DEBOUNCE_MS);
+  }, [scheduleSave]);
+
   useEffect(() => subscribeHomeBoardConfig(() => {
-    setConfig(readStoredHomeBoardConfig());
+    const stored = readStoredHomeBoardConfig();
+    if (shouldAdoptIncomingHomeBoardConfig(configRef.current, stored)) {
+      configRef.current = stored;
+      setConfig(stored);
+    }
   }), []);
 
   useEffect(() => {
     if (!enabled) return;
-    let cancelled = false;
-    const pull = () => {
-      authenticatedFetch('/api/settings/ui-preferences')
-        .then((response) => (response.ok ? response.json() : null))
-        .then((data) => {
-          if (cancelled || localMutatedRef.current) return;
-          const serverConfig = normalizeHomeBoardConfig(data?.preferences?.homeBoardConfig);
-          if (serverConfig) {
-            setConfig(serverConfig);
-            writeStoredHomeBoardConfig(serverConfig);
-          }
-        })
-        .catch((error) => {
-          console.warn('Failed to load home board config from account:', error);
-        });
+    pullFromServer();
+
+    const onSync = (event: Event) => {
+      const detail = (event as CustomEvent<UiPreferencesSyncDetail>).detail;
+      if (detail?.rawPreferences && 'homeBoardConfig' in detail.rawPreferences) {
+        serverLoadedRef.current = true;
+        applyIncoming(detail.rawPreferences.homeBoardConfig);
+        return;
+      }
+      pullFromServer();
     };
-    pull();
-    const onSync = () => {
-      localMutatedRef.current = false;
-      pull();
+
+    const unsubscribeWs = subscribeSocket((event: ServerEvent) => {
+      if (event.kind === UI_PREFERENCES_CHANGED || event.kind === 'websocket_reconnected') {
+        pullFromServer();
+      }
+    });
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        pullFromServer();
+      } else if (document.visibilityState === 'hidden') {
+        flushSave({ keepalive: true });
+      }
     };
+
+    const onFocus = () => {
+      pullFromServer();
+    };
+
+    const onOnline = () => {
+      if (pendingSaveRef.current) flushSave();
+      else pullFromServer();
+    };
+
+    const onPageHide = () => {
+      flushSave({ keepalive: true });
+    };
+
     window.addEventListener(UI_PREFERENCES_SYNC_EVENT, onSync);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('pagehide', onPageHide);
     return () => {
-      cancelled = true;
+      unsubscribeWs();
       window.removeEventListener(UI_PREFERENCES_SYNC_EVENT, onSync);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('pagehide', onPageHide);
+      if (saveTimerRef.current !== null) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (undoTimerRef.current !== null) {
+        clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = null;
+      }
     };
-  }, [enabled]);
+  }, [applyIncoming, enabled, flushSave, pullFromServer, subscribeSocket]);
 
   const setDensity = useCallback((density: BoardDensity) => {
-    persist((c) => ({ ...c, density }));
+    persist((c) => (c.density === density ? c : { ...c, density }));
   }, [persist]);
 
   const setShowPreview = useCallback((showPreview: boolean) => {
-    persist((c) => ({ ...c, showPreview }));
+    persist((c) => (c.showPreview === showPreview ? c : { ...c, showPreview }));
   }, [persist]);
 
   const setLayoutMode = useCallback((layoutMode: BoardLayoutMode) => {
-    persist((c) => ({ ...c, layoutMode }));
+    persist((c) => (c.layoutMode === layoutMode ? c : { ...c, layoutMode }));
   }, [persist]);
 
   const bringCardToFront = useCallback((projectId: string) => {
-    persist((c) => {
-      if (c.cardZOrder[c.cardZOrder.length - 1] === projectId) return c;
-      const cardZOrder = [...c.cardZOrder.filter((id) => id !== projectId), projectId];
-      return { ...c, cardZOrder };
-    });
+    const current = configRef.current;
+    if (current.cardZOrder[current.cardZOrder.length - 1] === projectId) return;
+    // Before the initial server pull finishes, only update local z-order so a
+    // stray click right after opening the tab can never push stale localStorage.
+    if (!serverLoadedRef.current) {
+      const next = {
+        ...current,
+        cardZOrder: [...current.cardZOrder.filter((id) => id !== projectId), projectId],
+      };
+      configRef.current = next;
+      setConfig(next);
+      return;
+    }
+    persist(
+      (c) => {
+        if (c.cardZOrder[c.cardZOrder.length - 1] === projectId) return c;
+        const cardZOrder = [...c.cardZOrder.filter((id) => id !== projectId), projectId];
+        return { ...c, cardZOrder };
+      },
+      { delayMs: 400 },
+    );
   }, [persist]);
 
-  const setCardRect = useCallback((projectId: string, rect: CardRect) => {
+  const setCardRect = useCallback((
+    projectId: string,
+    rect: CardRect,
+    baselineRects?: Record<string, CardRect>,
+  ) => {
     persist((c) => {
       const clamped = clampCardRect(rect, rect);
+      const nextRects: Record<string, CardRect> = { ...c.cardRects };
+      // Freeze any currently visible unsaved cards on the first manual move so
+      // future activity changes cannot reshuffle the rest of the desktop.
+      if (baselineRects) {
+        for (const [id, baseRect] of Object.entries(baselineRects)) {
+          if (!(id in nextRects)) {
+            nextRects[id] = clampCardRect(baseRect, baseRect);
+          }
+        }
+      }
+      nextRects[projectId] = clamped;
       const cardZOrder = [...c.cardZOrder.filter((id) => id !== projectId), projectId];
       return {
         ...c,
-        cardRects: {
-          ...c.cardRects,
-          [projectId]: clamped,
-        },
+        cardRects: nextRects,
         cardZOrder,
       };
     });
@@ -120,6 +306,25 @@ export function useHomeBoardConfig(enabled: boolean) {
   }, [persist]);
 
   const resetAllCardRects = useCallback(() => {
+    const current = configRef.current;
+    const hadCustom =
+      Object.keys(current.cardRects).length > 0 ||
+      current.projectOrder.length > 0 ||
+      Object.keys(current.sessionOrderByProject).length > 0;
+    if (hadCustom) {
+      const snapshot: HomeBoardLayoutUndo = {
+        cardRects: { ...current.cardRects },
+        cardZOrder: [...current.cardZOrder],
+        projectOrder: [...current.projectOrder],
+        sessionOrderByProject: { ...current.sessionOrderByProject },
+      };
+      setLayoutUndo(snapshot);
+      if (undoTimerRef.current !== null) clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = setTimeout(() => {
+        setLayoutUndo((prev) => (prev === snapshot ? null : prev));
+      }, LAYOUT_UNDO_MS);
+    }
+
     persist((c) => ({
       ...c,
       cardRects: {},
@@ -128,6 +333,23 @@ export function useHomeBoardConfig(enabled: boolean) {
       sessionOrderByProject: {},
     }));
   }, [persist]);
+
+  const restoreLayoutUndo = useCallback(() => {
+    if (!layoutUndo) return;
+    if (undoTimerRef.current !== null) {
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    const snapshot = layoutUndo;
+    setLayoutUndo(null);
+    persist((c) => ({
+      ...c,
+      cardRects: snapshot.cardRects,
+      cardZOrder: snapshot.cardZOrder,
+      projectOrder: snapshot.projectOrder,
+      sessionOrderByProject: snapshot.sessionOrderByProject,
+    }));
+  }, [layoutUndo, persist]);
 
   const togglePinProject = useCallback((projectId: string) => {
     persist((c) => {
@@ -183,15 +405,17 @@ export function useHomeBoardConfig(enabled: boolean) {
   }, [persist]);
 
   const setPulseMode = useCallback((pulseMode: PulsePersistedMode) => {
-    persist((c) => ({ ...c, pulseMode }));
+    persist((c) => (c.pulseMode === pulseMode ? c : { ...c, pulseMode }));
   }, [persist]);
 
   const setPulseWidth = useCallback((pulseWidth: number) => {
-    persist((c) => ({ ...c, pulseWidth: clampPulseWidth(pulseWidth) }));
+    const clamped = clampPulseWidth(pulseWidth);
+    persist((c) => (c.pulseWidth === clamped ? c : { ...c, pulseWidth: clamped }));
   }, [persist]);
 
   return {
     config,
+    layoutUndo,
     setDensity,
     setShowPreview,
     setLayoutMode,
@@ -199,6 +423,7 @@ export function useHomeBoardConfig(enabled: boolean) {
     setCardRect,
     resetCardRect,
     resetAllCardRects,
+    restoreLayoutUndo,
     togglePinProject,
     togglePinSession,
     reorderProjects,

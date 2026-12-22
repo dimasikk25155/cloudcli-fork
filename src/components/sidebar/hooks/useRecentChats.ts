@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
+import { UI_PREFERENCES_SYNC_EVENT, type UiPreferencesSyncDetail } from '../../../hooks/uiPreferencesStore';
 import { authenticatedFetch } from '../../../utils/api';
 import type { Project } from '../../../types/app';
 import { attentionStore } from '../../attention/useAttention';
@@ -71,21 +72,58 @@ export function useRecentChats({
   const { items, loaded } = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
 
   const [config, setConfig] = useState<RecentFeedConfig | null>(() => readStoredRecentFeedConfig());
+  const configRef = useRef<RecentFeedConfig | null>(config);
+  configRef.current = config;
   const [serverChecked, setServerChecked] = useState(false);
   const [undo, setUndo] = useState<RecentChatsUndo | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const localMutatedRef = useRef(false);
+  const savesInFlightRef = useRef(0);
+
+  const applyServerRecentConfig = useCallback((rawConfig: unknown) => {
+    if (savesInFlightRef.current > 0) return;
+    const serverConfig = normalizeRecentFeedConfig(rawConfig);
+    if (!serverConfig) return;
+    const current = configRef.current;
+    const currentTs = current?.updatedAt ?? 0;
+    const incomingTs = serverConfig.updatedAt ?? 0;
+    if (current && incomingTs < currentTs) return;
+    if (current && JSON.stringify(current) === JSON.stringify(serverConfig)) return;
+    configRef.current = serverConfig;
+    setConfig(serverConfig);
+    writeStoredRecentFeedConfig(serverConfig);
+  }, []);
 
   const persistConfig = useCallback((next: RecentFeedConfig) => {
     localMutatedRef.current = true;
-    setConfig(next);
-    writeStoredRecentFeedConfig(next);
+    const prevTs = configRef.current?.updatedAt ?? 0;
+    const stamped: RecentFeedConfig = {
+      ...next,
+      updatedAt: Math.max(Date.now(), prevTs + 1),
+    };
+    configRef.current = stamped;
+    setConfig(stamped);
+    writeStoredRecentFeedConfig(stamped);
+    savesInFlightRef.current += 1;
     authenticatedFetch('/api/settings/ui-preferences', {
       method: 'PUT',
-      body: JSON.stringify({ recentFeedConfig: JSON.stringify(next) }),
-    }).catch((error) => {
-      console.warn('Failed to sync recent feed config to account:', error);
-    });
+      body: JSON.stringify({ recentFeedConfig: JSON.stringify(stamped) }),
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        const canonical = normalizeRecentFeedConfig(data?.preferences?.recentFeedConfig);
+        if (canonical && (canonical.updatedAt ?? 0) > (configRef.current?.updatedAt ?? 0)) {
+          configRef.current = canonical;
+          setConfig(canonical);
+          writeStoredRecentFeedConfig(canonical);
+        }
+      })
+      .catch((error) => {
+        console.warn('Failed to sync recent feed config to account:', error);
+      })
+      .finally(() => {
+        savesInFlightRef.current = Math.max(0, savesInFlightRef.current - 1);
+      });
   }, []);
 
   useEffect(() => subscribeRecentFeedConfig(() => {
@@ -94,28 +132,41 @@ export function useRecentChats({
 
   useEffect(() => {
     let cancelled = false;
-    authenticatedFetch('/api/settings/ui-preferences')
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => {
-        if (cancelled || localMutatedRef.current) return;
-        const serverConfig = normalizeRecentFeedConfig(data?.preferences?.recentFeedConfig);
-        if (serverConfig) {
-          setConfig(serverConfig);
-          writeStoredRecentFeedConfig(serverConfig);
-        }
-      })
-      .catch((error) => {
-        console.warn('Failed to load account recent feed config:', error);
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setServerChecked(true);
-        }
-      });
+    const pull = () => {
+      if (savesInFlightRef.current > 0) return;
+      authenticatedFetch('/api/settings/ui-preferences')
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => {
+          if (cancelled) return;
+          if (!localMutatedRef.current || (normalizeRecentFeedConfig(data?.preferences?.recentFeedConfig)?.updatedAt ?? 0) > (configRef.current?.updatedAt ?? 0)) {
+            applyServerRecentConfig(data?.preferences?.recentFeedConfig);
+          }
+        })
+        .catch((error) => {
+          console.warn('Failed to load account recent feed config:', error);
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setServerChecked(true);
+          }
+        });
+    };
+    pull();
+
+    const onSync = (event: Event) => {
+      const detail = (event as CustomEvent<UiPreferencesSyncDetail>).detail;
+      if (detail?.rawPreferences && 'recentFeedConfig' in detail.rawPreferences) {
+        applyServerRecentConfig(detail.rawPreferences.recentFeedConfig);
+        return;
+      }
+      pull();
+    };
+    window.addEventListener(UI_PREFERENCES_SYNC_EVENT, onSync);
     return () => {
       cancelled = true;
+      window.removeEventListener(UI_PREFERENCES_SYNC_EVENT, onSync);
     };
-  }, []);
+  }, [applyServerRecentConfig]);
 
   // Statuses off in the mods, or not read yet: ask once when the tab opens.
   useEffect(() => {

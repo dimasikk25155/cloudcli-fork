@@ -82,6 +82,91 @@ function parseJson(json: string): UiPreferences {
   }
 }
 
+function readJsonUpdatedAt(raw: unknown): number {
+  if (typeof raw !== 'string' || !raw.trim()) return 0;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 0;
+    const value = (parsed as Record<string, unknown>).updatedAt;
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function parseJsonObject(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function hasSavedBoardRects(parsed: Record<string, unknown> | null): boolean {
+  if (!parsed) return false;
+  const rects = parsed.cardRects;
+  return Boolean(rects && typeof rects === 'object' && !Array.isArray(rects) && Object.keys(rects as Record<string, unknown>).length > 0);
+}
+
+/**
+ * Prevents a stale tab or out-of-order PUT from overwriting a newer desktop
+ * board layout. Clients that save a newer config stamp a strictly increasing
+ * `updatedAt` (ms); an explicit reset also carries a newer `updatedAt`.
+ */
+export function mergeHomeBoardConfigPreference(
+  currentRaw: UiPreferenceValue | undefined,
+  incomingRaw: UiPreferenceValue,
+): UiPreferenceValue {
+  const incomingObj = parseJsonObject(incomingRaw);
+  const currentObj = parseJsonObject(currentRaw);
+  if (!incomingObj) {
+    return currentObj && currentRaw !== undefined ? currentRaw : incomingRaw;
+  }
+  if (!currentObj || currentRaw === undefined) {
+    return incomingRaw;
+  }
+
+  const currentTs = readJsonUpdatedAt(currentRaw);
+  const incomingTs = readJsonUpdatedAt(incomingRaw);
+
+  if (currentTs > 0 && incomingTs < currentTs) {
+    return currentRaw;
+  }
+  // Protect an existing custom layout from an unversioned (legacy/stale) empty write.
+  if (incomingTs === 0 && hasSavedBoardRects(currentObj) && !hasSavedBoardRects(incomingObj)) {
+    return currentRaw;
+  }
+
+  return incomingRaw;
+}
+
+/**
+ * Prevents an out-of-order PUT from rolling back a newer recentFeedConfig.
+ */
+export function mergeTimestampedJsonPreference(
+  currentRaw: UiPreferenceValue | undefined,
+  incomingRaw: UiPreferenceValue,
+): UiPreferenceValue {
+  const incomingObj = parseJsonObject(incomingRaw);
+  const currentObj = parseJsonObject(currentRaw);
+  if (!incomingObj) {
+    return currentObj && currentRaw !== undefined ? currentRaw : incomingRaw;
+  }
+  if (!currentObj || currentRaw === undefined) {
+    return incomingRaw;
+  }
+
+  const currentTs = readJsonUpdatedAt(currentRaw);
+  const incomingTs = readJsonUpdatedAt(incomingRaw);
+  if (currentTs > 0 && incomingTs < currentTs) {
+    return currentRaw;
+  }
+  return incomingRaw;
+}
+
 export const uiPreferencesDb = {
   /** Returns the stored preferences for a user, or an empty object if unset. */
   getUiPreferences(userId: number): UiPreferences {
@@ -96,7 +181,20 @@ export const uiPreferencesDb = {
   /** Merges the given partial preferences into the stored set and returns the full result. */
   updateUiPreferences(userId: number, partial: unknown): UiPreferences {
     const current = uiPreferencesDb.getUiPreferences(userId);
-    const next: UiPreferences = { ...current, ...normalize(partial) };
+    const normalizedIncoming = normalize(partial);
+    if ('homeBoardConfig' in normalizedIncoming) {
+      normalizedIncoming.homeBoardConfig = mergeHomeBoardConfigPreference(
+        current.homeBoardConfig,
+        normalizedIncoming.homeBoardConfig,
+      );
+    }
+    if ('recentFeedConfig' in normalizedIncoming) {
+      normalizedIncoming.recentFeedConfig = mergeTimestampedJsonPreference(
+        current.recentFeedConfig,
+        normalizedIncoming.recentFeedConfig,
+      );
+    }
+    const next: UiPreferences = { ...current, ...normalizedIncoming };
 
     const db = getConnection();
     db.prepare(

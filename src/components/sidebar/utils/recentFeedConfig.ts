@@ -3,6 +3,8 @@ import type { Project } from '../../../types/app';
 export type RecentFeedConfig = {
   /** Schema version; v1 started empty, v2 seeds the last 20 chats. */
   version?: number;
+  /** Epoch ms of the last user edit (used to prevent stale overwrites across devices). */
+  updatedAt?: number;
   /** Epoch ms: hide chats with activityAt <= sinceAt. 0 = show all history. */
   sinceAt: number;
   /** Project IDs excluded from the «Все сессии» feed. */
@@ -76,8 +78,14 @@ export function normalizeRecentFeedConfig(raw: unknown): RecentFeedConfig | null
     ? record.version
     : 1;
 
+  const rawUpdatedAt = record.updatedAt;
+  const updatedAt = typeof rawUpdatedAt === 'number' && Number.isFinite(rawUpdatedAt) && rawUpdatedAt > 0
+    ? Math.floor(rawUpdatedAt)
+    : undefined;
+
   return {
     version,
+    ...(updatedAt !== undefined ? { updatedAt } : {}),
     sinceAt: rawSinceAt,
     excludedProjectIds: [...excludedSet],
     dismissed: trimDismissedMap(rawDismissed, rawSinceAt),
