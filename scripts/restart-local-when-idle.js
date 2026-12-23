@@ -15,7 +15,11 @@ const LABEL = 'com.dimasik.neo3-local';
  * landed timed out after 20 minutes without restarting anything (found
  * 22.09.2026, with a month of Grok fixes sitting unserved).
  */
-const SERVER_OWN_CHILDREN = [/cloudcli-plugin-starter/, /\/plugins\/.*\/server\.js/];
+const SERVER_OWN_CHILDREN = [
+  /cloudcli-plugin-starter/,
+  /\/plugins\/.*\/server\.js/,
+  /(?:^|\/)caffeinate\b/,
+];
 
 export function directChildren(table, parentPid, { ignorePids = [] } = {}) {
   const ignored = new Set(ignorePids.map(Number));

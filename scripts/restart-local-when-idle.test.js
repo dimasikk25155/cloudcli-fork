@@ -12,6 +12,7 @@ test('the service\'s own plugin host is not activity, and the calling session ca
   // «дождаться, пока детей не останется» не наступало никогда.
   const table = [
     '1217 934 node /Users/x/.claude-code-ui/plugins/cloudcli-plugin-starter/dist/server.js',
+    '45011 934 caffeinate -i -w 934',
     '28230 934 claude',
     '28999 934 /vendor/bin/codex',
   ].join('\n');

@@ -24,8 +24,11 @@ export function isCloudProviderAvailable(
   return authCatalog?.[provider]?.authenticated !== false;
 }
 
-export function canUseLocalModels(authCatalog?: ProviderAuthCatalog): boolean {
-  return authCatalog?.claude?.installed !== false;
+export function canUseLocalModels(_authCatalog?: ProviderAuthCatalog): boolean {
+  // Local Ollama models talk directly to /api/chat (server/local-ollama-chat.ts)
+  // without spawning Claude Code CLI, so they remain available regardless of
+  // Claude CLI installation or Anthropic auth status.
+  return true;
 }
 
 export function pickFallbackConnectedProvider(

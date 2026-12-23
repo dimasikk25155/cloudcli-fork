@@ -124,7 +124,7 @@ test('historical session on a disconnected subscription keeps only its current m
   assert.equal(options.some((o) => o.group === 'Local' && o.value === 'local-qwen35-9b'), true);
 });
 
-test('Local group disappears when Claude CLI is not installed', () => {
+test('Local group stays available even when Claude CLI is not installed', () => {
   const { options } = buildComposerModelMenu({
     provider: 'gemini',
     currentModel: 'gemini-4-neon',
@@ -139,7 +139,7 @@ test('Local group disappears when Claude CLI is not installed', () => {
     inNewChatLabel: 'в новом чате',
   });
 
-  assert.equal(options.some((o) => o.group === 'Local'), false);
+  assert.equal(options.some((o) => o.group === 'Local' && o.value === 'local-qwen35-9b'), true);
 });
 
 test('empty-state model groups hide disconnected providers and split Local into its own group', () => {

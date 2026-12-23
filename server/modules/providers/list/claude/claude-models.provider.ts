@@ -336,7 +336,7 @@ export const LOCAL_OLLAMA_MODEL_TAGS: Readonly<Record<string, string>> = {
   'local-qwen35-9b': 'qwen35-agent',
 };
 
-const OLLAMA_TAGS_TIMEOUT_MS = 1_500;
+const OLLAMA_TAGS_TIMEOUT_MS = 3_000;
 
 /**
  * Fetches installed Ollama model names from the local tunnel (best-effort).
