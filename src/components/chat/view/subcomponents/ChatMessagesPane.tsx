@@ -278,6 +278,10 @@ function ChatMessagesPane({
 
           {(() => {
             let prevMessage: ChatMessage | null = null;
+            const activeMessageModel =
+              provider === 'claude'
+                ? claudeModel || selectedSession?.model || null
+                : selectedSession?.model || null;
 
             return groupedVisibleMessages.map((item) => {
               if (isToolGroupItem(item)) {
@@ -298,6 +302,7 @@ function ChatMessagesPane({
                     showThinking={showThinking}
                     selectedProject={selectedProject}
                     provider={provider}
+                    model={activeMessageModel}
                     isRunActive={isProcessing}
                   />
                 );
@@ -319,6 +324,7 @@ function ChatMessagesPane({
                   showThinking={showThinking}
                   selectedProject={selectedProject}
                   provider={provider}
+                  model={activeMessageModel}
                   isRunActive={isProcessing}
                 />
               );

@@ -22,8 +22,14 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 
 import { readClaudeContextBudget } from './shared/context-budget.js';
 import { buildClaudeUserContent, normalizeImageDescriptors } from './shared/image-attachments.js';
-import { CLAUDE_FALLBACK_MODELS, readClaudeModelsDefinition } from './modules/providers/list/claude/claude-models.provider.js';
-import { providerModelsService } from './modules/providers/services/provider-models.service.js';
+import {
+  CLAUDE_FALLBACK_MODELS,
+  carriesUnshownThinking,
+  providerAuthService,
+  providerModelsService,
+  readClaudeModelsDefinition,
+  sessionsService,
+} from './modules/providers/index.js';
 import { resolveClaudeCodeExecutablePath } from './shared/claude-cli-path.js';
 import { workModeInstruction } from './shared/work-mode.js';
 import { withNeo3SessionMarker } from './shared/neo3-session.js';
@@ -44,15 +50,13 @@ import {
   notifyRunStopped,
   notifyUserIfEnabled
 } from './services/notification-orchestrator.js';
-import { sessionsService } from './modules/providers/services/sessions.service.js';
-import { carriesUnshownThinking } from './modules/providers/services/run-duration.js';
-import { providerAuthService } from './modules/providers/services/provider-auth.service.js';
 import { createCompleteMessage, createNormalizedMessage } from './shared/utils.js';
 import { recordRunOutcome, buildRunInterruptedNotice, isTransientRunFailure } from './shared/run-outcomes.js';
 import { checkUsageGuard, buildUsageGuardNotice } from './shared/claude-usage.js';
 import { applyClaudeApiEnv, readClaudeApiAccess, resolveClaudeApiModel } from './shared/claude-api-access.js';
 import { isRelayNoteWrite } from './shared/relay-note-permission.js';
 import { getContextWindow } from './shared/token-pricing.js';
+import { queryLocalOllamaChat } from './local-ollama-chat.js';
 
 // The CLI binary self-updates by swapping a versions/X.Y.Z file and
 // repointing the ~/.local/bin/claude symlink (see resolveClaudeCodeExecutablePath).
@@ -922,6 +926,25 @@ async function queryClaudeSDK(command, options = {}, ws, runtime = {}) {
   const { sessionId, sessionSummary } = options;
   const runQuery = runtime.query ?? query;
   let capturedSessionId = sessionId;
+
+  // Local Ollama models run as a direct, lightweight chat instead of spawning
+  // the full Claude Code agent (which injects ~70K tokens of CLAUDE.md, hooks,
+  // and tool schemas and overflows the local context window). Tests passing a
+  // synthetic `runtime.query` keep exercising the SDK branch.
+  const localOllamaModel = typeof options.model === 'string' ? LOCAL_MODEL_MAP[options.model] : undefined;
+  if (localOllamaModel && !runtime.query) {
+    await queryLocalOllamaChat(command, options, ws, {
+      ollamaModel: localOllamaModel,
+      fetchImpl: runtime.fetchImpl,
+      addSession,
+      removeSession,
+      abortedSessionIds,
+      notifyRunStopped,
+      notifyRunFailed,
+      recordRunOutcome,
+    });
+    return;
+  }
   // Servers this run pins for Kimi (see mcpServers build), so the session id
   // captured mid-run can be added to the sticky map for a brand-new chat.
   const pinnedMcpThisRun = new Set();

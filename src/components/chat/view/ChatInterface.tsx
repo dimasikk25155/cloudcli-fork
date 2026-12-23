@@ -35,6 +35,7 @@ import { createStreamBuffers, shouldSkipDuplicateSubscribe, type SubscribeDedupe
 import { isBetweenTurns } from '../utils/runPhase';
 import { chatPointerOwner, isEscapeForInstance, whenPageVisible } from '../utils/chatInstance';
 import { lastModelActivityAt, latestTimestamp, promptCacheApplies } from '../../../utils/promptCache';
+import { isQwenModel } from '../../llm-logo-provider/SessionProviderLogo';
 
 // Models from every connected engine share one list in the composer's model
 // chip (see composerModelMenu.ts): disconnected subscriptions stay hidden and
@@ -694,6 +695,8 @@ function ChatInterface({
                 ? t('messageTypes.grok', { defaultValue: 'Grok' })
                 : provider === 'gemini'
                   ? t('messageTypes.gemini', { defaultValue: 'Antigravity' })
+                : isQwenModel(claudeModel)
+                  ? t('messageTypes.qwen', { defaultValue: 'Qwen' })
                 : t('messageTypes.claude');
 
     return (
@@ -957,6 +960,8 @@ function ChatInterface({
                         ? t('messageTypes.grok', { defaultValue: 'Grok' })
                         : provider === 'gemini'
                           ? t('messageTypes.gemini', { defaultValue: 'Antigravity' })
+                        : isQwenModel(claudeModel)
+                          ? t('messageTypes.qwen', { defaultValue: 'Qwen' })
                         : t('messageTypes.claude'),
           })}
           isTextareaExpanded={isTextareaExpanded}

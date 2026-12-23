@@ -4,7 +4,7 @@ import { Bot, CheckCheck, MessagesSquare, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import PanelBackButton from '../panels/PanelBackButton';
 import { Dialog, DialogContent, DialogTitle } from '../../shared/view/ui';
-import SessionProviderLogo from '../llm-logo-provider/SessionProviderLogo';
+import SessionProviderLogo, { isQwenModel } from '../llm-logo-provider/SessionProviderLogo';
 import type { AttentionItem } from '../attention/types';
 import { useAttention } from '../attention/useAttention';
 import { describeAttention } from '../attention/utils/attentionModel';
@@ -140,12 +140,12 @@ export default function SessionHubPanel({ onClose, onOpenSession, getProviderLab
                           <button type="button" onClick={() => open(item)} className="flex min-w-0 flex-1 flex-col items-start text-left">
                             <span className="flex w-full min-w-0 items-center gap-1.5 text-sm text-foreground">
                               {provider
-                                ? <SessionProviderLogo provider={provider} className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
+                                ? <SessionProviderLogo provider={provider} model={item.model} className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
                                 : <Bot aria-hidden className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />}
                               <span className="min-w-0 flex-1 truncate">{item.title?.trim() || 'Без названия'}</span>
                             </span>
                             <span className="w-full truncate text-xs text-muted-foreground">
-                              {item.projectName || item.projectId} · {getProviderLabel?.(item.provider) ?? item.provider} · {description.ageLabel}
+                              {item.projectName || item.projectId} · {(provider === 'claude' && isQwenModel(item.model)) ? 'Qwen' : (getProviderLabel?.(item.provider) ?? item.provider)} · {description.ageLabel}
                             </span>
                             {description.summary && <span className="w-full truncate text-xs text-muted-foreground">{description.summary}</span>}
                           </button>

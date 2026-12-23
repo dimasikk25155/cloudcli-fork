@@ -10,7 +10,7 @@ import type { SessionWithProvider } from '../../types/types';
 import { agentLabel } from '../../utils/agentLabel';
 import type { SessionLinkRef } from '../../../../../shared/session-links';
 import { createSessionViewModel, getSessionLinkLines } from '../../utils/utils';
-import SessionProviderLogo from '../../../llm-logo-provider/SessionProviderLogo';
+import SessionProviderLogo, { isQwenModel } from '../../../llm-logo-provider/SessionProviderLogo';
 import { useModEnabled } from '../../../../hooks/useModEnabled';
 import { useAttentionItem } from '../../../attention/useAttention';
 import { attentionGroupOf } from '../../../attention/utils/attentionModel';
@@ -108,12 +108,14 @@ export default function SidebarSessionItem({
   const attentionGroup = attention ? attentionGroupOf(attention) : null;
   const showAttentionIndicator = Boolean(attention && attentionGroup && attentionGroup !== 'working' && !isSelected);
   const showRecentIndicator = !showAttentionIndicator && !isProcessing && sessionView.isActive;
-  const providerLabel = t(`projects.providers.${session.__provider}`, session.__provider);
+  const providerLabel = session.__provider === 'claude' && isQwenModel(session.model)
+    ? 'Qwen'
+    : t(`projects.providers.${session.__provider}`, session.__provider);
 
   const ProviderMark = () => (
     <Tooltip content={providerLabel} position="top">
       <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-muted-foreground" aria-label={providerLabel}>
-        <SessionProviderLogo provider={session.__provider} className="h-3.5 w-3.5" />
+        <SessionProviderLogo provider={session.__provider} model={session.model} className="h-3.5 w-3.5" />
       </span>
     </Tooltip>
   );

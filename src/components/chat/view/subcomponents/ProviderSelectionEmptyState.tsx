@@ -240,6 +240,7 @@ export default function ProviderSelectionEmptyState({
                 <div className="flex items-center gap-2 p-3">
                   <SessionProviderLogo
                     provider={provider}
+                    model={currentModel}
                     className="h-5 w-5 shrink-0"
                   />
                   <div className="min-w-0 flex-1">
@@ -292,7 +293,11 @@ export default function ProviderSelectionEmptyState({
                       }
                       heading={
                         <span className="flex items-center gap-1.5">
-                          <SessionProviderLogo provider={group.providerId} className="h-3.5 w-3.5 shrink-0" />
+                          <SessionProviderLogo
+                            provider={group.providerId}
+                            model={group.name === LOCAL_MODEL_GROUP_LABEL ? group.models[0]?.value : undefined}
+                            className="h-3.5 w-3.5 shrink-0"
+                          />
                           {group.name}
                         </span>
                       }

@@ -27,6 +27,7 @@ interface ToolGroupContainerProps {
   showThinking?: boolean;
   selectedProject?: Project | null;
   provider: Provider | string;
+  model?: string | null;
   isRunActive?: boolean;
 }
 
@@ -71,6 +72,7 @@ export default function ToolGroupContainer({
   showThinking,
   selectedProject,
   provider,
+  model,
   isRunActive = true,
 }: ToolGroupContainerProps) {
   const { t } = useTranslation('chat');
@@ -179,6 +181,7 @@ export default function ToolGroupContainer({
               showThinking={showThinking}
               selectedProject={selectedProject}
               provider={provider}
+              model={model}
               isRunActive={isRunActive}
             />
           ))}

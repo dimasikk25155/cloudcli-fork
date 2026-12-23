@@ -78,7 +78,7 @@ export default function MainContentTitle({
       <div className="flex min-w-0 max-w-full items-center justify-center gap-2">
         {showSessionIcon && (
           <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center">
-            <SessionProviderLogo provider={selectedSession?.__provider} className="h-5 w-5" />
+            <SessionProviderLogo provider={selectedSession?.__provider} model={selectedSession?.model} className="h-5 w-5" />
           </div>
         )}
         <div className="min-w-0 text-center">
@@ -99,7 +99,7 @@ export default function MainContentTitle({
     <div className="scrollbar-hide flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
       {showSessionIcon && (
         <div className="flex h-5 w-5 flex-shrink-0 items-center justify-center">
-          <SessionProviderLogo provider={selectedSession?.__provider} className="h-4 w-4" />
+          <SessionProviderLogo provider={selectedSession?.__provider} model={selectedSession?.model} className="h-4 w-4" />
         </div>
       )}
 

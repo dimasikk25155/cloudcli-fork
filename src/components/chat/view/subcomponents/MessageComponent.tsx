@@ -1,7 +1,7 @@
 import { memo, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import SessionProviderLogo from '../../../llm-logo-provider/SessionProviderLogo';
+import SessionProviderLogo, { isQwenModel } from '../../../llm-logo-provider/SessionProviderLogo';
 import type {
   ChatMessage,
   ClaudePermissionSuggestion,
@@ -38,6 +38,7 @@ type MessageComponentProps = {
   showThinking?: boolean;
   selectedProject?: Project | null;
   provider: Provider | string;
+  model?: string | null;
   isRunActive?: boolean;
 };
 
@@ -49,7 +50,7 @@ type InteractiveOption = {
 
 const COPY_HIDDEN_TOOL_NAMES = new Set(['Bash', 'Edit', 'Write', 'ApplyPatch']);
 
-const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, showRawParameters, showThinking, selectedProject, provider, isRunActive = true }: MessageComponentProps) => {
+const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, showRawParameters, showThinking, selectedProject, provider, model, isRunActive = true }: MessageComponentProps) => {
   const { t } = useTranslation('chat');
   const isGrouped = prevMessage && prevMessage.type === message.type &&
     ((prevMessage.type === 'assistant') ||
@@ -157,7 +158,7 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
                 </div>
               ) : (
                 <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full p-1 text-sm text-foreground">
-                  <SessionProviderLogo provider={provider} className="h-full w-full" />
+                  <SessionProviderLogo provider={provider} model={model} className="h-full w-full" />
                 </div>
               )}
               <div className="text-sm font-medium text-foreground">
@@ -177,7 +178,9 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
                                   ? t('messageTypes.gemini', { defaultValue: 'Gemini' })
                                   : provider === 'grok'
                                     ? t('messageTypes.grok', { defaultValue: 'Grok' })
-                                    : t('messageTypes.claude'))}
+                                    : isQwenModel(model)
+                                      ? t('messageTypes.qwen', { defaultValue: 'Qwen' })
+                                      : t('messageTypes.claude'))}
               </div>
             </div>
           )}

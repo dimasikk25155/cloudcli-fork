@@ -186,7 +186,7 @@ export default function SidebarInboxSessionRow({
               aria-label={providerTooltip}
               className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-muted-foreground"
             >
-              <SessionProviderLogo provider={session.__provider} className="h-3.5 w-3.5" />
+              <SessionProviderLogo provider={session.__provider} model={session.model} className="h-3.5 w-3.5" />
             </span>
 
             {isEditing ? (

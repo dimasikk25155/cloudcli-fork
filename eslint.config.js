@@ -188,6 +188,8 @@ export default tseslint.config(
             "server/shared/turn-ending.ts", // classifyTurnEnding: the one rule «the turn ended with a question / a manual ask»; session-attention settles the chat status by it
             "server/shared/project-tier.ts", // ensureProjectLocal: brings a project mac-disk moved to T7 back before an engine starts in it
             "server/shared/neo3-session.ts", // NEO3_SESSION=1 marker passed to engine child processes
+            "server/shared/neo3-guards-plugin.js", // Neo3 foreground-loop guard plugin loader for Claude SDK sessions
+            "server/shared/relay-note-permission.ts", // auto-relay handoff note write permission check
           ], // classify shared utility files so modules can depend on them explicitly
           mode: "file",
         },
@@ -198,6 +200,7 @@ export default tseslint.config(
             "server/utils/runtime-paths.js",
             "server/services/notification-orchestrator.js",
             "server/claude-sdk.js",
+            "server/local-ollama-chat.ts",
             "server/cursor-cli.js",
             "server/openai-codex.js",
             "server/opencode-cli.js",

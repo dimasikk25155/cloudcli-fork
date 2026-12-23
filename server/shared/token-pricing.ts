@@ -104,6 +104,14 @@ const MODEL_RATES: Array<[prefix: string, rates: ModelRates | null, window: numb
   ['grok-4.3', { input: 1.25, output: 2.50, contextWindow: 1_000_000 }, 1_000_000],
   ['grok-build-0.1', { input: 1, output: 2, contextWindow: 256_000 }, 256_000],
   ['grok', { input: 2, output: 6, contextWindow: 500_000, cacheRead: 0.50 }, 500_000],
+
+  // Local Ollama models on the Windows RTX 5070: free (unpriced), known window.
+  ['local-qwen36-35b', null, 49_152],
+  ['qwen36-uncensored', null, 49_152],
+  ['local-qwen35-9b', null, 65_536],
+  ['qwen35-agent', null, 65_536],
+  ['local-ornith-9b', null, 65_536],
+  ['ornith-agent', null, 65_536],
 ];
 
 /**
