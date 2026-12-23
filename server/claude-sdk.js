@@ -57,6 +57,7 @@ import { applyClaudeApiEnv, readClaudeApiAccess, resolveClaudeApiModel } from '.
 import { isRelayNoteWrite } from './shared/relay-note-permission.js';
 import { getContextWindow } from './shared/token-pricing.js';
 import { queryLocalOllamaChat } from './local-ollama-chat.js';
+import { sessionsDb } from './modules/database/index.js';
 
 // The CLI binary self-updates by swapping a versions/X.Y.Z file and
 // repointing the ~/.local/bin/claude symlink (see resolveClaudeCodeExecutablePath).
@@ -161,6 +162,23 @@ const LOCAL_MODEL_MAP = {
   'local-ornith-9b': 'ornith-agent',
   'local-qwen35-9b': 'qwen35-agent',
 };
+
+const LOCAL_OLLAMA_TO_UI_MAP = Object.fromEntries(
+  Object.entries(LOCAL_MODEL_MAP).map(([uiId, ollamaId]) => [ollamaId, uiId]),
+);
+
+function resolveLocalModelRoute(model) {
+  if (typeof model !== 'string') return null;
+  const trimmed = model.trim();
+  if (!trimmed) return null;
+  if (Object.prototype.hasOwnProperty.call(LOCAL_MODEL_MAP, trimmed)) {
+    return { uiModelId: trimmed, ollamaModel: LOCAL_MODEL_MAP[trimmed] };
+  }
+  if (Object.prototype.hasOwnProperty.call(LOCAL_OLLAMA_TO_UI_MAP, trimmed)) {
+    return { uiModelId: LOCAL_OLLAMA_TO_UI_MAP[trimmed], ollamaModel: trimmed };
+  }
+  return null;
+}
 
 // UI model ids that route to a third-party provider over its OFFICIAL
 // Anthropic-compatible endpoint — same shape as the Kimi and Ollama branches
@@ -918,7 +936,7 @@ async function loadMcpConfig(cwd) {
  * @param {string} command - User prompt/command
  * @param {Object} options - Query options
  * @param {Object} ws - WebSocket connection
- * @param {{query?: Function}} [runtime] - Test seam: the SDK's `query`. Never
+ * @param {{query?: Function, fetchImpl?: typeof fetch}} [runtime] - Test seam: the SDK's `query` or local `fetch`. Never
  *   comes from a client — `options` do, this argument does not.
  * @returns {Promise<void>}
  */
@@ -927,23 +945,48 @@ async function queryClaudeSDK(command, options = {}, ws, runtime = {}) {
   const runQuery = runtime.query ?? query;
   let capturedSessionId = sessionId;
 
-  // Local Ollama models run as a direct, lightweight chat instead of spawning
-  // the full Claude Code agent (which injects ~70K tokens of CLAUDE.md, hooks,
-  // and tool schemas and overflows the local context window). Tests passing a
-  // synthetic `runtime.query` keep exercising the SDK branch.
-  const localOllamaModel = typeof options.model === 'string' ? LOCAL_MODEL_MAP[options.model] : undefined;
-  if (localOllamaModel && !runtime.query) {
-    await queryLocalOllamaChat(command, options, ws, {
-      ollamaModel: localOllamaModel,
-      fetchImpl: runtime.fetchImpl,
-      addSession,
-      removeSession,
-      abortedSessionIds,
-      notifyRunStopped,
-      notifyRunFailed,
-      recordRunOutcome,
-    });
-    return;
+  // Local Ollama models run through the direct Windows-first agent runner
+  // instead of spawning the heavy Claude Code CLI (~70K tokens of CLAUDE.md,
+  // hooks, and MCP schemas that overflow the 49K context window). Resolve
+  // resumed session models before checking LOCAL_MODEL_MAP so follow-up turns
+  // (where the client omits options.model) never fall through into Claude CLI.
+  if (!runtime.query) {
+    let localRoute = resolveLocalModelRoute(options.model);
+    if (!localRoute && (sessionId || options.appSessionId)) {
+      let resumedModel;
+      if (sessionId) {
+        try {
+          resumedModel = await providerModelsService.resolveResumeModel('claude', sessionId, options.model);
+        } catch {
+          resumedModel = undefined;
+        }
+      }
+      localRoute = resolveLocalModelRoute(resumedModel);
+      if (!localRoute) {
+        try {
+          const storedRow =
+            (sessionId ? sessionsDb.getSessionByProviderSessionId?.(sessionId) : null)
+            || (options.appSessionId ? sessionsDb.getSessionById?.(options.appSessionId) : null)
+            || (sessionId ? sessionsDb.getSessionById?.(sessionId) : null);
+          localRoute = resolveLocalModelRoute(storedRow?.model);
+        } catch {
+          localRoute = null;
+        }
+      }
+    }
+    if (localRoute) {
+      await queryLocalOllamaChat(command, { ...options, model: localRoute.uiModelId }, ws, {
+        ollamaModel: localRoute.ollamaModel,
+        fetchImpl: runtime.fetchImpl,
+        addSession,
+        removeSession,
+        abortedSessionIds,
+        notifyRunStopped,
+        notifyRunFailed,
+        recordRunOutcome,
+      });
+      return;
+    }
   }
   // Servers this run pins for Kimi (see mcpServers build), so the session id
   // captured mid-run can be added to the sticky map for a brand-new chat.

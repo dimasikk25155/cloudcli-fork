@@ -11,6 +11,16 @@ import {
   queryLocalOllamaChat,
   readLocalChatHistory,
 } from './local-ollama-chat.js';
+import { queryClaudeSDK } from './claude-sdk.js';
+import { initializeDatabase } from './modules/database/index.js';
+import { providerModelsService } from './modules/providers/index.js';
+import {
+  LOCAL_AGENT_TOOLS,
+  encodePowerShellCommand,
+  executeLocalAgentTool,
+  isForbiddenMacCommand,
+  isForbiddenWindowsWritePath,
+} from './local-ollama-tools.js';
 import { getContextWindow } from './shared/token-pricing.js';
 
 function ndjsonResponse(chunks: Array<Record<string, unknown>>, status = 200): Response {
@@ -29,11 +39,24 @@ function ndjsonResponse(chunks: Array<Record<string, unknown>>, status = 200): R
   });
 }
 
-test('buildLocalChatSystemPrompt stays compact and includes Moscow time', () => {
-  const prompt = buildLocalChatSystemPrompt(new Date('2026-12-23T06:06:00.000Z'));
-  assert.ok(prompt.length < 600, 'system prompt must remain lightweight');
-  assert.match(prompt, /2026-12-23 09:06 МСК/);
-  assert.match(prompt, /обычного чата/);
+test('buildLocalChatSystemPrompt carries compact Windows/Obsidian/ffx rules when tools are enabled', () => {
+  const agentPrompt = buildLocalChatSystemPrompt(new Date('2026-12-23T06:06:00.000Z'), {
+    toolsEnabled: true,
+    cwd: '/Users/dimasik/Antigravity Project/autoshop',
+  });
+  assert.ok(agentPrompt.length < 2500, 'agent system prompt must remain compact for 49K window');
+  assert.match(agentPrompt, /2026-12-23 09:06 МСК/);
+  assert.match(agentPrompt, /C:\\Obsidian-Vault\\Dimasik/);
+  assert.match(agentPrompt, /ffx/);
+  assert.match(agentPrompt, /obsidian_search/);
+  assert.match(agentPrompt, /C:\\Users\\Администратор\\Downloads/);
+  assert.match(agentPrompt, /autoshop/);
+
+  const chatOnlyPrompt = buildLocalChatSystemPrompt(new Date('2026-12-23T06:06:00.000Z'), {
+    toolsEnabled: false,
+  });
+  assert.ok(chatOnlyPrompt.length < 600, 'restricted chat-only prompt must remain lightweight');
+  assert.match(chatOnlyPrompt, /обычного чата/);
 });
 
 test('cleanUserPromptForLocalChat strips screenshot_context and images_input tags', () => {
@@ -55,6 +78,178 @@ test('local models expose known context window with zero API cost', () => {
   assert.equal(getContextWindow('local-qwen36-35b'), 49_152);
   assert.equal(getContextWindow('qwen36-uncensored'), 49_152);
   assert.equal(getContextWindow('local-qwen35-9b'), 65_536);
+});
+
+test('local tool safety guards block protected Mac paths, Mac browsers, and writes to Obsidian mirror', async () => {
+  assert.ok(isForbiddenMacCommand('rm -rf ~/.claude'));
+  assert.ok(isForbiddenMacCommand('rm -rf /Users/dimasik/.secrets.env'));
+  assert.ok(isForbiddenMacCommand('open -a Safari https://example.com'));
+  assert.ok(isForbiddenMacCommand('npx playwright test'));
+  assert.equal(isForbiddenMacCommand('git status && rg hr-wa'), null);
+
+  assert.ok(isForbiddenWindowsWritePath('C:\\Obsidian-Vault\\Dimasik\\note.md'));
+  assert.ok(isForbiddenWindowsWritePath('c:/obsidian-vault/test.md'));
+  assert.equal(isForbiddenWindowsWritePath('C:\\Users\\Администратор\\Downloads\\report\\out.txt'), null);
+
+  const calls: Array<{ file: string; args: string[] }> = [];
+  const res = await executeLocalAgentTool(
+    'obsidian_search',
+    { query: 'hr-wa autoshop' },
+    {
+      cwd: '/tmp',
+      runProcess: async (file, args) => {
+        calls.push({ file, args });
+        return { stdout: '2026-12-22 19:20 | HR-Bot/overview.md — hr-wa admin', stderr: '', exitCode: 0 };
+      },
+    },
+  );
+  assert.equal(res.isError, false);
+  assert.match(res.content, /HR-Bot\/overview\.md/);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].file, 'ssh');
+  assert.ok(calls[0].args.includes('-EncodedCommand'));
+
+  const encoded = encodePowerShellCommand('Write-Output "Привет"');
+  assert.equal(Buffer.from(encoded, 'base64').toString('utf16le'), 'Write-Output "Привет"');
+
+  const blockedWrite = await executeLocalAgentTool(
+    'windows_write_file',
+    { path: 'C:\\Obsidian-Vault\\Dimasik\\hack.md', content: 'nope' },
+    { cwd: '/tmp' },
+  );
+  assert.equal(blockedWrite.isError, true);
+  assert.match(blockedWrite.content, /только для чтения/);
+});
+
+test('queryLocalOllamaChat runs multi-step tool loop, streams tool_use/tool_result, and persists JSONL', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'neo3-local-tools-'));
+  const claudeHome = path.join(tmpDir, '.claude');
+  const projectDir = path.join(tmpDir, 'workspace');
+  await fs.mkdir(projectDir, { recursive: true });
+
+  const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+    requests.push({ url, body });
+
+    if (requests.length === 1) {
+      return ndjsonResponse([
+        {
+          message: {
+            role: 'assistant',
+            content: 'Сейчас гляну в Obsidian.',
+            tool_calls: [
+              {
+                id: 'call_obs_1',
+                function: { index: 0, name: 'obsidian_search', arguments: { query: 'hr-wa' } },
+              },
+            ],
+          },
+          done: false,
+        },
+        { message: { role: 'assistant', content: '' }, done: true, prompt_eval_count: 920, eval_count: 35 },
+      ]);
+    }
+
+    return ndjsonResponse([
+      { message: { role: 'assistant', content: 'Нашла проект в `Autoshop/hr-wa`.' }, done: false },
+      { message: { role: 'assistant', content: '' }, done: true, prompt_eval_count: 1120, eval_count: 24 },
+    ]);
+  }) as typeof fetch;
+
+  const toolCallsSeen: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const frames: Array<Record<string, unknown>> = [];
+  const dbRows = new Map<string, { jsonl_path: string }>();
+  let boundSessionId: string | null = null;
+
+  try {
+    await queryLocalOllamaChat(
+      'Где лежит проект hr-wa?',
+      { cwd: projectDir, model: 'local-qwen36-35b' },
+      {
+        userId: 1,
+        send: (f) => frames.push(f as Record<string, unknown>),
+        setSessionId: (sid) => { boundSessionId = sid; },
+      },
+      {
+        ollamaModel: 'qwen36-uncensored',
+        baseUrl: 'http://127.0.0.1:11435',
+        keepAlive: '5m',
+        claudeHome,
+        fetchImpl,
+        toolExecutor: async (name, args) => {
+          toolCallsSeen.push({ name, args });
+          return { content: '2026-12-22 18:49 | Autoshop/hr-wa.md — админка kazdrive.top/hr-wa/admin', isError: false };
+        },
+        sessionsStore: {
+          getSessionById: (sid) => dbRows.get(sid),
+          getSessionByProviderSessionId: (sid) => dbRows.get(sid),
+          createSession: (sid, _p, _c, _n, _cr, _u, jsonlPath) => {
+            if (jsonlPath) dbRows.set(sid, { jsonl_path: jsonlPath });
+            return sid;
+          },
+        },
+      },
+    );
+
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[0].body.tools, LOCAL_AGENT_TOOLS);
+    assert.deepEqual(toolCallsSeen, [{ name: 'obsidian_search', args: { query: 'hr-wa' } }]);
+
+    const secondMessages = requests[1].body.messages as Array<{ role: string; content: string; tool_name?: string }>;
+    assert.equal(secondMessages[secondMessages.length - 1].role, 'tool');
+    assert.equal(secondMessages[secondMessages.length - 1].tool_name, 'obsidian_search');
+    assert.match(secondMessages[secondMessages.length - 1].content, /Autoshop\/hr-wa\.md/);
+
+    assert.equal(frames.some((f) => f.kind === 'tool_use' && f.toolName === 'obsidian_search' && f.toolId === 'call_obs_1'), true);
+    assert.equal(frames.some((f) => f.kind === 'tool_result' && f.toolId === 'call_obs_1' && f.isError === false), true);
+    assert.equal(frames.some((f) => f.kind === 'text' && f.content === 'Нашла проект в `Autoshop/hr-wa`.'), true);
+
+    const savedPath = dbRows.get(boundSessionId!)?.jsonl_path;
+    assert.ok(savedPath);
+    const rawJsonl = await fs.readFile(savedPath!, 'utf8');
+    assert.match(rawJsonl, /"type":"tool_use"/);
+    assert.match(rawJsonl, /"type":"tool_result"/);
+
+    const history = await readLocalChatHistory(savedPath!);
+    assert.equal(history.length, 2);
+    assert.equal(history[0].role, 'user');
+    assert.equal(history[1].role, 'assistant');
+    assert.match(history[1].content, /Нашла проект/);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('queryLocalOllamaChat disables tools in jailed/readOnly sessions', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'neo3-local-jail-'));
+  const requests: Array<Record<string, unknown>> = [];
+  const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
+    requests.push(JSON.parse(String(init?.body || '{}')) as Record<string, unknown>);
+    return ndjsonResponse([
+      { message: { role: 'assistant', content: 'Ок.' }, done: false },
+      { message: { role: 'assistant', content: '' }, done: true, prompt_eval_count: 100, eval_count: 5 },
+    ]);
+  }) as typeof fetch;
+
+  try {
+    await queryLocalOllamaChat(
+      'Привет',
+      { cwd: tmpDir, model: 'local-qwen36-35b', jail: { root: tmpDir } },
+      { send: () => {} },
+      {
+        ollamaModel: 'qwen36-uncensored',
+        claudeHome: path.join(tmpDir, '.claude'),
+        sessionsStore: {},
+        fetchImpl,
+      },
+    );
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].tools, undefined);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test('queryLocalOllamaChat streams thinking + text, passes images and keep_alive, and persists history for follow-up turns', async () => {
@@ -282,4 +477,36 @@ test('buildLocalChatMessages skips internal system reminders and bounds historic
   assert.deepEqual(messages[3].images, ['img2']);
   assert.deepEqual(messages[5].images, ['img3']);
   assert.deepEqual(messages[7].images, ['img4']);
+});
+
+test('queryClaudeSDK routes resumed local sessions without options.model to queryLocalOllamaChat', async (t) => {
+  await initializeDatabase();
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'neo3-local-resume-'));
+  const frames: Array<Record<string, unknown>> = [];
+  const requests: Array<Record<string, unknown>> = [];
+
+  t.mock.method(providerModelsService, 'resolveResumeModel', async () => 'local-qwen36-35b');
+
+  const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
+    requests.push(JSON.parse(String(init?.body || '{}')) as Record<string, unknown>);
+    return ndjsonResponse([
+      { message: { role: 'assistant', content: 'Продолжаю локально.' }, done: false },
+      { message: { role: 'assistant', content: '' }, done: true, prompt_eval_count: 420, eval_count: 14 },
+    ]);
+  }) as typeof fetch;
+
+  try {
+    await queryClaudeSDK(
+      'Второй ход без model в options',
+      { sessionId: 'resumed-local-session-1', cwd: tmpDir },
+      { userId: null, send: (frame: unknown) => frames.push(frame as Record<string, unknown>) },
+      { fetchImpl },
+    );
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].model, 'qwen36-uncensored');
+    assert.equal(frames.some((f) => f.kind === 'text' && f.content === 'Продолжаю локально.'), true);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
 });

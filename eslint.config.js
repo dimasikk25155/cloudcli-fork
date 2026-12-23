@@ -201,6 +201,7 @@ export default tseslint.config(
             "server/services/notification-orchestrator.js",
             "server/claude-sdk.js",
             "server/local-ollama-chat.ts",
+            "server/local-ollama-tools.ts",
             "server/cursor-cli.js",
             "server/openai-codex.js",
             "server/opencode-cli.js",
