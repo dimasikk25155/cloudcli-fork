@@ -13,6 +13,9 @@
  */
 
 import { execFile } from 'node:child_process';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 export const DEFAULT_WIN_OBSIDIAN_ROOT = 'C:\\Obsidian-Vault\\Dimasik';
 export const DEFAULT_WIN_WORK_DIR = 'C:\\claude-workspace';
@@ -190,9 +193,83 @@ export const LOCAL_AGENT_TOOLS: OllamaToolSchema[] = [
   {
     type: 'function',
     function: {
+      name: 'mac_read_file',
+      description:
+        'Читает текстовый файл проекта на Mac (например в /Users/dimasik/Antigravity Project/...). Поддерживает абсолютный путь, ~/... или относительный путь от папки текущего проекта.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            description: 'Путь к файлу на Mac.',
+          },
+          start_line: {
+            type: 'number',
+            description: 'Первая строка (1-based, по умолчанию 1).',
+          },
+          end_line: {
+            type: 'number',
+            description: 'Последняя строка (включительно, по умолчанию 250).',
+          },
+        },
+        required: ['path'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'mac_edit_file',
+      description:
+        'Точечно редактирует файл проекта на Mac: заменяет ровно одно точное вхождение строки target на replacement. Основной и самый надёжный способ править код на Mac. Запись в Obsidian (Dimasik-Obsidian) и системные папки запрещена.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            description: 'Путь к файлу проекта на Mac.',
+          },
+          target: {
+            type: 'string',
+            description: 'Точный существующий фрагмент файла (с пробелами и переносами), который нужно заменить. Должен встречаться в файле ровно 1 раз.',
+          },
+          replacement: {
+            type: 'string',
+            description: 'Новый текст, который встанет на место target.',
+          },
+        },
+        required: ['path', 'target', 'replacement'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'mac_write_file',
+      description:
+        'Создаёт новый или перезаписывает текстовый файл проекта на Mac (родительские папки создаются автоматически). Запись в Obsidian (Dimasik-Obsidian), ~/.claude, ~/.cloudcli и .secrets* строго запрещена.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            description: 'Путь к файлу проекта на Mac.',
+          },
+          content: {
+            type: 'string',
+            description: 'Полное содержимое файла.',
+          },
+        },
+        required: ['path', 'content'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'mac_exec',
       description:
-        'Выполняет bash/zsh команду на Mac ТОЛЬКО когда нужно посмотреть/править исходный код Git-проектов в /Users/dimasik/Antigravity Project/ или подключиться по SSH к серверам (ssh vps-fi, ssh mitya-vps). Браузер, Obsidian и обычные скрипты запускай на Windows через windows_exec / obsidian_*.',
+        'Выполняет bash/zsh команду на Mac для проектов в /Users/dimasik/Antigravity Project/ (поиск rg, git, тесты, сборка) или SSH на серверы (ssh vps-fi, ssh mitya-vps). Для чтения и правки кода предпочитай mac_read_file / mac_edit_file / mac_write_file. Браузер и Obsidian — на Windows.',
       parameters: {
         type: 'object',
         properties: {
@@ -262,6 +339,51 @@ export function isForbiddenMacCommand(command: string): string | null {
     return 'На Mac браузеры для локальной модели отключены. Используй копию Firefox `ffx` на Windows через `windows_exec`.';
   }
 
+  if (lower.includes('dimasik-obsidian')) {
+    if (/(?:>>?|\b(?:tee|rm|rmdir|unlink|mv|cp|touch|mkdir|sed\s+-i|perl\s+-i|python3?|node)\b)/i.test(command)) {
+      return 'Obsidian открыт для локальной модели строго только для чтения. Не изменяй и не создавай файлы в Dimasik-Obsidian.';
+    }
+  }
+
+  return null;
+}
+
+export function resolveMacPath(rawPath: string, cwd: string): string {
+  const trimmed = rawPath.trim();
+  if (trimmed === '~') return os.homedir();
+  if (trimmed.startsWith('~/')) {
+    return path.resolve(os.homedir(), trimmed.slice(2));
+  }
+  return path.isAbsolute(trimmed) ? path.resolve(trimmed) : path.resolve(cwd, trimmed);
+}
+
+export function isForbiddenMacWritePath(filePath: string, cwd = process.cwd()): string | null {
+  const resolved = resolveMacPath(filePath, cwd);
+  const lower = resolved.toLowerCase();
+  const homeLower = os.homedir().toLowerCase();
+
+  if (lower.includes('/dimasik-obsidian/') || lower.endsWith('/dimasik-obsidian')) {
+    return 'Obsidian открыт для локальной модели строго только для чтения. Запись в Dimasik-Obsidian запрещена.';
+  }
+
+  const protectedPrefixes = [
+    `${homeLower}/.claude`,
+    `${homeLower}/.codex`,
+    `${homeLower}/.grok`,
+    `${homeLower}/.cloudcli`,
+    `${homeLower}/library/launchagents`,
+  ];
+  for (const prefix of protectedPrefixes) {
+    if (lower === prefix || lower.startsWith(`${prefix}/`)) {
+      return `Запрещено изменять защищённую папку (${prefix}).`;
+    }
+  }
+
+  const base = path.basename(lower);
+  if (base.startsWith('.secrets') || lower.includes('/.secrets.d/')) {
+    return 'Запрещено изменять файлы секретов (.secrets*).';
+  }
+
   return null;
 }
 
@@ -275,8 +397,8 @@ export function isForbiddenWindowsWritePath(filePath: string): string | null {
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
   const n = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(min, Math.min(max, Math.floor(n)));
+  const base = Number.isFinite(n) ? Math.floor(n) : fallback;
+  return Math.max(min, Math.min(max, base));
 }
 
 function defaultProcessRunner(
@@ -604,6 +726,102 @@ Write-Output ("Записано на Windows: " + $info.FullName + " (" + $info.
   return formatProcessResult(res);
 }
 
+async function runMacReadFile(
+  args: Record<string, unknown>,
+  context: LocalToolExecutionContext,
+): Promise<LocalToolExecutionResult> {
+  const rawPath = typeof args.path === 'string' ? args.path.trim() : '';
+  if (!rawPath) {
+    return { content: 'Ошибка: передай параметр path.', isError: true };
+  }
+  const target = resolveMacPath(rawPath, context.cwd);
+  const base = path.basename(target).toLowerCase();
+  if (base.startsWith('.secrets') || target.toLowerCase().includes('/.secrets.d/')) {
+    return { content: 'Чтение файлов секретов (.secrets*) запрещено для локальной модели.', isError: true };
+  }
+  let raw: string;
+  try {
+    raw = await fs.readFile(target, 'utf8');
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    return { content: `Не удалось прочитать файл на Mac (${target}): ${msg}`, isError: true };
+  }
+  const lines = raw.split(/\r?\n/);
+  const total = lines.length;
+  const startLine = clampInt(args.start_line, 1, 1, Math.max(1, total));
+  const endLine = clampInt(args.end_line, startLine + 249, startLine, Math.min(total, startLine + 500));
+  const out = [`FILE: ${target} (строки ${startLine}-${endLine} из ${total})`];
+  for (let i = startLine; i <= endLine; i += 1) {
+    out.push(`${i}: ${lines[i - 1] ?? ''}`);
+  }
+  return { content: truncateToolOutput(out.join('\n')), isError: false };
+}
+
+async function runMacEditFile(
+  args: Record<string, unknown>,
+  context: LocalToolExecutionContext,
+): Promise<LocalToolExecutionResult> {
+  const rawPath = typeof args.path === 'string' ? args.path.trim() : '';
+  const targetStr = typeof args.target === 'string' ? args.target : '';
+  const replacement = typeof args.replacement === 'string' ? args.replacement : null;
+  if (!rawPath || !targetStr || replacement === null) {
+    return { content: 'Ошибка: передай непустые path, target и replacement.', isError: true };
+  }
+  const blocked = isForbiddenMacWritePath(rawPath, context.cwd);
+  if (blocked) {
+    return { content: blocked, isError: true };
+  }
+  const resolved = resolveMacPath(rawPath, context.cwd);
+  let original: string;
+  try {
+    original = await fs.readFile(resolved, 'utf8');
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    return { content: `Не удалось прочитать файл на Mac (${resolved}): ${msg}`, isError: true };
+  }
+  const firstIdx = original.indexOf(targetStr);
+  if (firstIdx === -1) {
+    return {
+      content: `Фрагмент target не найден в ${resolved}. Прочитай файл через mac_read_file и передай точный текст.`,
+      isError: true,
+    };
+  }
+  if (original.indexOf(targetStr, firstIdx + 1) !== -1) {
+    return {
+      content: `Фрагмент target встречается в ${resolved} больше одного раза. Добавь 1–2 соседние строки для уникальности.`,
+      isError: true,
+    };
+  }
+  const updated = original.slice(0, firstIdx) + replacement + original.slice(firstIdx + targetStr.length);
+  await fs.writeFile(resolved, updated, 'utf8');
+  return {
+    content: `Отредактирован файл на Mac: ${resolved} (${Buffer.byteLength(updated, 'utf8')} байт).`,
+    isError: false,
+  };
+}
+
+async function runMacWriteFile(
+  args: Record<string, unknown>,
+  context: LocalToolExecutionContext,
+): Promise<LocalToolExecutionResult> {
+  const rawPath = typeof args.path === 'string' ? args.path.trim() : '';
+  const content = typeof args.content === 'string' ? args.content : null;
+  if (!rawPath || content === null) {
+    return { content: 'Ошибка: передай параметры path и content.', isError: true };
+  }
+  const blocked = isForbiddenMacWritePath(rawPath, context.cwd);
+  if (blocked) {
+    return { content: blocked, isError: true };
+  }
+  const resolved = resolveMacPath(rawPath, context.cwd);
+  await fs.mkdir(path.dirname(resolved), { recursive: true });
+  await fs.writeFile(resolved, content, 'utf8');
+  return {
+    content: `Записан файл на Mac: ${resolved} (${Buffer.byteLength(content, 'utf8')} байт).`,
+    isError: false,
+  };
+}
+
 async function runMacExec(
   args: Record<string, unknown>,
   context: LocalToolExecutionContext,
@@ -650,11 +868,17 @@ export async function executeLocalAgentTool(
         return await runWindowsReadFile(args, context);
       case 'windows_write_file':
         return await runWindowsWriteFile(args, context);
+      case 'mac_read_file':
+        return await runMacReadFile(args, context);
+      case 'mac_edit_file':
+        return await runMacEditFile(args, context);
+      case 'mac_write_file':
+        return await runMacWriteFile(args, context);
       case 'mac_exec':
         return await runMacExec(args, context);
       default:
         return {
-          content: `Неизвестный инструмент: ${toolName}. Доступные: obsidian_search, obsidian_read, windows_exec, windows_read_file, windows_write_file, mac_exec.`,
+          content: `Неизвестный инструмент: ${toolName}. Доступные: obsidian_search, obsidian_read, windows_exec, windows_read_file, windows_write_file, mac_read_file, mac_edit_file, mac_write_file, mac_exec.`,
           isError: true,
         };
     }

@@ -19,6 +19,7 @@ import {
   encodePowerShellCommand,
   executeLocalAgentTool,
   isForbiddenMacCommand,
+  isForbiddenMacWritePath,
   isForbiddenWindowsWritePath,
 } from './local-ollama-tools.js';
 import { getContextWindow } from './shared/token-pricing.js';
@@ -85,7 +86,13 @@ test('local tool safety guards block protected Mac paths, Mac browsers, and writ
   assert.ok(isForbiddenMacCommand('rm -rf /Users/dimasik/.secrets.env'));
   assert.ok(isForbiddenMacCommand('open -a Safari https://example.com'));
   assert.ok(isForbiddenMacCommand('npx playwright test'));
+  assert.ok(isForbiddenMacCommand('echo hi >> "/Users/dimasik/Antigravity Project/Dimasik-Obsidian/Dimasik/test.md"'));
   assert.equal(isForbiddenMacCommand('git status && rg hr-wa'), null);
+
+  assert.ok(isForbiddenMacWritePath('/Users/dimasik/Antigravity Project/Dimasik-Obsidian/Dimasik/note.md'));
+  assert.ok(isForbiddenMacWritePath('~/.claude/CLAUDE.md'));
+  assert.ok(isForbiddenMacWritePath('~/Antigravity Project/.secrets.env'));
+  assert.equal(isForbiddenMacWritePath('/Users/dimasik/Antigravity Project/hr-wa-bot/src/index.ts'), null);
 
   assert.ok(isForbiddenWindowsWritePath('C:\\Obsidian-Vault\\Dimasik\\note.md'));
   assert.ok(isForbiddenWindowsWritePath('c:/obsidian-vault/test.md'));
@@ -119,6 +126,42 @@ test('local tool safety guards block protected Mac paths, Mac browsers, and writ
   );
   assert.equal(blockedWrite.isError, true);
   assert.match(blockedWrite.content, /только для чтения/);
+
+  // Mac project read / edit / write tools + Obsidian write block
+  const tmpProj = await fs.mkdtemp(path.join(os.tmpdir(), 'neo3-local-mac-edit-'));
+  try {
+    const filePath = path.join(tmpProj, 'app.ts');
+    const writeRes = await executeLocalAgentTool(
+      'mac_write_file',
+      { path: filePath, content: 'const version = 1;\nconsole.log(version);\n' },
+      { cwd: tmpProj },
+    );
+    assert.equal(writeRes.isError, false);
+
+    const readRes = await executeLocalAgentTool('mac_read_file', { path: filePath }, { cwd: tmpProj });
+    assert.equal(readRes.isError, false);
+    assert.match(readRes.content, /строки 1-3 из 3/);
+    assert.match(readRes.content, /1: const version = 1;/);
+    assert.equal(readRes.content.includes('4: '), false);
+
+    const editRes = await executeLocalAgentTool(
+      'mac_edit_file',
+      { path: filePath, target: 'const version = 1;', replacement: 'const version = 2;' },
+      { cwd: tmpProj },
+    );
+    assert.equal(editRes.isError, false);
+    assert.equal(await fs.readFile(filePath, 'utf8'), 'const version = 2;\nconsole.log(version);\n');
+
+    const obsWriteBlocked = await executeLocalAgentTool(
+      'mac_write_file',
+      { path: '/Users/dimasik/Antigravity Project/Dimasik-Obsidian/Dimasik/test.md', content: 'nope' },
+      { cwd: tmpProj },
+    );
+    assert.equal(obsWriteBlocked.isError, true);
+    assert.match(obsWriteBlocked.content, /только для чтения/);
+  } finally {
+    await fs.rm(tmpProj, { recursive: true, force: true });
+  }
 });
 
 test('queryLocalOllamaChat runs multi-step tool loop, streams tool_use/tool_result, and persists JSONL', async () => {
