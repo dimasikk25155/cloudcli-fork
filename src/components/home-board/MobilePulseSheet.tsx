@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, Bell, ChevronsDownUp, ChevronsUpDown, Loader2, Pin, X } from 'lucide-react';
 
 import { useActionPending } from '../../hooks/useActionQueue';
@@ -22,6 +22,8 @@ import {
 } from './homeBoardModel';
 import { usePulseSpoilers } from './pulseSpoilers';
 
+const PINNED_PREVIEW_LIMIT = 8;
+
 function MobilePulseUnpinButton({
   sessionId,
   onTogglePin,
@@ -29,15 +31,19 @@ function MobilePulseUnpinButton({
   sessionId: string;
   onTogglePin: (sessionId: string) => void;
 }) {
-  const key = actionKeys.boardPinSession(sessionId);
-  const pending = useActionPending(key);
+  const sidebarKey = actionKeys.sidebarPin(sessionId);
+  const boardKey = actionKeys.boardPinSession(sessionId);
+  const sidebarPending = useActionPending(sidebarKey);
+  const boardPending = useActionPending(boardKey);
+  const pending = sidebarPending || boardPending;
   return (
     <button
       type="button"
       disabled={pending}
       onClick={() => {
         if (pending) {
-          reliableActionQueue.nudge(key);
+          if (sidebarPending) reliableActionQueue.nudge(sidebarKey);
+          if (boardPending) reliableActionQueue.nudge(boardKey);
           return;
         }
         onTogglePin(sessionId);
@@ -58,6 +64,7 @@ export type MobilePulseSheetProps = {
   open: boolean;
   rows: RecentChatRow[];
   pinnedSessionIds: string[];
+  pinnedRows?: RecentChatRow[];
   activeFilter: BoardStatusFilter;
   onClose: () => void;
   onFilterClick: (filter: BoardStatusFilter) => void;
@@ -70,6 +77,7 @@ export default function MobilePulseSheet({
   open,
   rows,
   pinnedSessionIds,
+  pinnedRows: pinnedRowsProp,
   activeFilter,
   onClose,
   onFilterClick,
@@ -77,13 +85,21 @@ export default function MobilePulseSheet({
   onOpenSessionId,
   onTogglePinSession,
 }: MobilePulseSheetProps) {
+  const [showAllPinned, setShowAllPinned] = useState(false);
   const spoilers = usePulseSpoilers();
   const counts = useMemo(() => computeBoardCounts(rows), [rows]);
   const waitingRows = useMemo(() => rows.filter((r) => r.state === 'waiting'), [rows]);
-  const pinnedRows = useMemo(() => {
-    const pinnedSet = new Set(pinnedSessionIds);
-    return rows.filter((r) => pinnedSet.has(r.sessionId));
-  }, [rows, pinnedSessionIds]);
+  const resolvedPinnedRows = useMemo(() => {
+    if (pinnedRowsProp) return pinnedRowsProp;
+    if (pinnedSessionIds.length === 0) return [];
+    const byId = new Map(rows.map((r) => [r.sessionId, r]));
+    return pinnedSessionIds
+      .map((id) => byId.get(id))
+      .filter((r): r is RecentChatRow => Boolean(r));
+  }, [pinnedRowsProp, pinnedSessionIds, rows]);
+  const visiblePinnedRows = showAllPinned
+    ? resolvedPinnedRows
+    : resolvedPinnedRows.slice(0, PINNED_PREVIEW_LIMIT);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -195,7 +211,70 @@ export default function MobilePulseSheet({
             </button>
           </div>
 
-          {/* 1. Goals */}
+          {/* 1. Pinned sessions */}
+          <PulseSpoilerSection
+            id="pinned"
+            title="Закреплённые сессии"
+            icon={<Pin className={cn('h-3.5 w-3.5', resolvedPinnedRows.length > 0 ? 'text-primary' : 'text-muted-foreground')} />}
+            open={spoilers.open.pinned}
+            onToggle={() => spoilers.toggle('pinned')}
+            tone={resolvedPinnedRows.length > 0 ? 'accent' : 'default'}
+            badge={(
+              <span
+                className={cn(
+                  'rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none',
+                  resolvedPinnedRows.length > 0 ? 'bg-primary/15 text-primary' : 'text-muted-foreground',
+                )}
+              >
+                {resolvedPinnedRows.length}
+              </span>
+            )}
+          >
+            {resolvedPinnedRows.length === 0 ? (
+              <div className="px-3 py-2 text-xs leading-snug text-muted-foreground">
+                Нажми булавку в списке чатов или удерживай сессию на рабочем столе → «Закрепить сессию».
+              </div>
+            ) : (
+              <div>
+                <div className="divide-y divide-border/50">
+                  {visiblePinnedRows.map((row) => (
+                    <div
+                      key={row.sessionId}
+                      className="flex items-center gap-2 px-2.5 py-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onOpenSession(row);
+                          onClose();
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        <AttentionStatusDot item={row.item} />
+                        <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
+                          {row.title || 'Новая сессия'}
+                        </span>
+                        <span className="flex-shrink-0 text-[10.5px] text-muted-foreground">{row.projectName}</span>
+                      </button>
+                      <MobilePulseUnpinButton sessionId={row.sessionId} onTogglePin={onTogglePinSession} />
+                    </div>
+                  ))}
+                </div>
+                {resolvedPinnedRows.length > PINNED_PREVIEW_LIMIT && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllPinned((prev) => !prev)}
+                    className="flex w-full items-center justify-between border-t border-border/60 bg-background/40 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                  >
+                    <span>{showAllPinned ? 'Свернуть' : 'Показать все закреплённые'}</span>
+                    <span className="font-mono">{resolvedPinnedRows.length}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </PulseSpoilerSection>
+
+          {/* 2. Goals */}
           <PulseGoalsSection
             open={spoilers.open.goals}
             onToggle={() => spoilers.toggle('goals')}
@@ -276,58 +355,13 @@ export default function MobilePulseSheet({
             onNavigate={onClose}
           />
 
-          {/* 4. Bots */}
+          {/* 6. Bots */}
           <PulseBotsSection
             enabled={open}
             open={spoilers.open.bots}
             onToggle={() => spoilers.toggle('bots')}
             onNavigate={onClose}
           />
-
-          {/* 5. Pinned sessions */}
-          <PulseSpoilerSection
-            id="pinned"
-            title="Закреплённые сессии"
-            icon={<Pin className="h-3.5 w-3.5 text-muted-foreground" />}
-            open={spoilers.open.pinned}
-            onToggle={() => spoilers.toggle('pinned')}
-            badge={(
-              <span className="rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-muted-foreground">
-                {pinnedRows.length}
-              </span>
-            )}
-          >
-            {pinnedRows.length === 0 ? (
-              <div className="px-3 py-2 text-xs leading-snug text-muted-foreground">
-                Удерживай сессию на рабочем столе или нажми «⋯» → «Закрепить сессию».
-              </div>
-            ) : (
-              <div className="divide-y divide-border/50">
-                {pinnedRows.map((row) => (
-                  <div
-                    key={row.sessionId}
-                    className="flex items-center gap-2 px-2.5 py-2"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenSession(row);
-                        onClose();
-                      }}
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                    >
-                      <AttentionStatusDot item={row.item} />
-                      <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
-                        {row.title || 'Новая сессия'}
-                      </span>
-                      <span className="flex-shrink-0 text-[10.5px] text-muted-foreground">{row.projectName}</span>
-                    </button>
-                    <MobilePulseUnpinButton sessionId={row.sessionId} onTogglePin={onTogglePinSession} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </PulseSpoilerSection>
         </div>
       </div>
     </div>

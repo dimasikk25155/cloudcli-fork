@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { UI_PREFERENCES_SYNC_EVENT, type UiPreferencesSyncDetail } from '../../../hooks/uiPreferencesStore';
 import { authenticatedFetch } from '../../../utils/api';
 import type { Project } from '../../../types/app';
+import type { AttentionItem } from '../../attention/types';
 import { attentionStore } from '../../attention/useAttention';
 import {
   buildDismissedRecentChats,
@@ -55,6 +56,7 @@ export function useRecentChats({
 }: UseRecentChatsInput): {
   rows: RecentChatRow[];
   dismissedRows: RecentChatRow[];
+  allItems: readonly AttentionItem[];
   total: number;
   excludedProjectIds: string[];
   toggleExcludeProject: (projectId: string) => void;
@@ -339,6 +341,7 @@ export function useRecentChats({
   return {
     rows,
     dismissedRows,
+    allItems: items,
     total: all.length,
     excludedProjectIds,
     toggleExcludeProject,

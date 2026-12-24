@@ -155,21 +155,30 @@ test('normalizePulseSpoilers parses valid values and falls back to defaults', ()
   assert.deepEqual(
     normalizePulseSpoilers(JSON.stringify({ goals: false, bots: true, extra: 'ignored' })),
     {
+      pinned: true,
       goals: false,
       waiting: true,
       billing: true,
       deadlines: false,
       bots: true,
-      pinned: false,
     },
   );
 });
 
-test('PulsePanel renders always-pinned panel with spoilers (goals + waiting open, rest collapsed) and without quick start', () => {
+test('PulsePanel renders Pinned sessions at the very top (open by default) above Goals and Waiting, even when pinnedRows are outside recent rows', () => {
+  const offBoardPinnedRow: RecentChatRow = {
+    ...row,
+    sessionId: 's-pinned-old',
+    title: 'Закреп вне ленты',
+    item: { ...item, sessionId: 's-pinned-old', title: 'Закреп вне ленты', state: 'done', unread: false },
+    state: 'done',
+    unread: false,
+  };
   const pinnedHtml = renderToStaticMarkup(React.createElement(PulsePanel, {
     width: 350,
     rows: [row],
-    pinnedSessionIds: ['s-1'],
+    pinnedSessionIds: ['s-pinned-old'],
+    pinnedRows: [offBoardPinnedRow],
     activeFilter: 'all',
     widgetsEnabled: false,
     onWidthChange: noop,
@@ -180,22 +189,29 @@ test('PulsePanel renders always-pinned panel with spoilers (goals + waiting open
   assert.match(pinnedHtml, /data-pulse-panel="pinned"/);
   assert.match(pinnedHtml, /data-pulse-toggle-all/);
   assert.match(pinnedHtml, /role="separator"/);
+  assert.match(pinnedHtml, /data-pulse-spoiler="pinned" data-pulse-spoiler-open="true"/);
   assert.match(pinnedHtml, /data-pulse-spoiler="goals" data-pulse-spoiler-open="true"/);
   assert.match(pinnedHtml, /data-pulse-spoiler="waiting" data-pulse-spoiler-open="true"/);
   assert.match(pinnedHtml, /data-pulse-spoiler="billing" data-pulse-spoiler-open="true"/);
   assert.match(pinnedHtml, /data-pulse-spoiler="deadlines" data-pulse-spoiler-open="false"/);
   assert.match(pinnedHtml, /data-pulse-spoiler="bots" data-pulse-spoiler-open="false"/);
-  assert.match(pinnedHtml, /data-pulse-spoiler="pinned" data-pulse-spoiler-open="false"/);
+  assert.match(pinnedHtml, /Закреплённые сессии/);
+  assert.match(pinnedHtml, /Закреп вне ленты/);
   assert.match(pinnedHtml, /Цели/);
   assert.match(pinnedHtml, /Ждут ответа/);
   assert.match(pinnedHtml, /Счета и списания/);
   assert.match(pinnedHtml, /Ближайшие 30 дней/);
   assert.match(pinnedHtml, /Боты/);
-  assert.match(pinnedHtml, /Закреплённые сессии/);
   assert.match(pinnedHtml, /350px/);
   assert.doesNotMatch(pinnedHtml, /Быстрый старт сессии/);
   assert.doesNotMatch(pinnedHtml, /data-pulse-edge-tab/);
   assert.doesNotMatch(pinnedHtml, /data-pulse-pin-toggle/);
+
+  // Pinned sessions must appear at the very top, before Goals and Waiting.
+  const pinnedPos = pinnedHtml.indexOf('data-pulse-spoiler="pinned"');
+  const goalsPos = pinnedHtml.indexOf('data-pulse-spoiler="goals"');
+  const waitingPos = pinnedHtml.indexOf('data-pulse-spoiler="waiting"');
+  assert.ok(pinnedPos > 0 && goalsPos > pinnedPos && waitingPos > goalsPos);
 });
 
 test('MobileHomeBoardView hides Pulse for non-admins and MobilePulseSheet shows deadlines and bots without quick start', () => {
@@ -276,15 +292,18 @@ test('MobileHomeBoardView hides Pulse for non-admins and MobilePulseSheet shows 
     onTogglePinSession: noop,
   }));
   assert.match(sheetOpenHtml, /data-mobile-pulse-sheet/);
+  assert.match(sheetOpenHtml, /data-pulse-spoiler="pinned" data-pulse-spoiler-open="true"/);
   assert.match(sheetOpenHtml, /data-pulse-spoiler="goals" data-pulse-spoiler-open="true"/);
   assert.match(sheetOpenHtml, /data-pulse-spoiler="waiting" data-pulse-spoiler-open="true"/);
   assert.match(sheetOpenHtml, /data-pulse-spoiler="deadlines" data-pulse-spoiler-open="false"/);
   assert.match(sheetOpenHtml, /data-pulse-spoiler="bots" data-pulse-spoiler-open="false"/);
-  assert.match(sheetOpenHtml, /data-pulse-spoiler="pinned" data-pulse-spoiler-open="false"/);
   assert.match(sheetOpenHtml, /Цели/);
   assert.match(sheetOpenHtml, /Ждут ответа/);
   assert.match(sheetOpenHtml, /Ближайшие 30 дней/);
   assert.match(sheetOpenHtml, /Боты/);
   assert.match(sheetOpenHtml, /Закреплённые сессии/);
   assert.doesNotMatch(sheetOpenHtml, /Быстрый старт сессии/);
+  const mobilePinnedPos = sheetOpenHtml.indexOf('data-pulse-spoiler="pinned"');
+  const mobileGoalsPos = sheetOpenHtml.indexOf('data-pulse-spoiler="goals"');
+  assert.ok(mobilePinnedPos > 0 && mobileGoalsPos > mobilePinnedPos);
 });

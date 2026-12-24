@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -35,6 +35,7 @@ import ToolPanelsHost from '../tools/ToolPanelsHost';
 import { SessionIdeasReviewHost } from '../improvement-ideas/SessionIdeasReviewModal';
 import { sessionIdeasGate } from '../improvement-ideas/sessionIdeasGate';
 import { getOpenSidebarProject, onProjectSessionsRequest } from '../sidebar/utils/openProjectSessions';
+import { sidebarGroupsStore, useSidebarGroups } from '../sidebar/groups/useSidebarGroups';
 import { SidebarAutoHideContext, useSidebarAutoHide } from '../sidebar/hooks/useSidebarAutoHide';
 import { useRecentChats } from '../sidebar/hooks/useRecentChats';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
@@ -42,7 +43,11 @@ import HomeBoardView from '../home-board/HomeBoardView';
 import MobileHomeBoardView from '../home-board/MobileHomeBoardView';
 import MobilePulseSheet from '../home-board/MobilePulseSheet';
 import PulsePanel from '../home-board/PulsePanel';
-import type { BoardStatusFilter } from '../home-board/homeBoardModel';
+import {
+  mergePinnedSessionIds,
+  resolvePinnedSessionRows,
+  type BoardStatusFilter,
+} from '../home-board/homeBoardModel';
 import { useHomeBoardConfig } from '../home-board/useHomeBoardConfig';
 import { QuickSettingsPanel } from '../quick-settings-panel';
 import type { Project } from '../../types/app';
@@ -155,12 +160,59 @@ function AppContentInner() {
   const [mobilePulseOpen, setMobilePulseOpen] = useState(false);
   const lastEscAtRef = useRef(0);
   const homeBoard = useHomeBoardConfig(boardEnabled);
+  const sidebarGroups = useSidebarGroups();
   const recentFeed = useRecentChats({
     enabled: boardEnabled,
     projects,
     query: '',
     selectedSessionId: selectedSession?.id ?? null,
   });
+
+  const mergedPinnedSessionIds = useMemo(
+    () => mergePinnedSessionIds({
+      sidebarPins: sidebarGroups.tree.pins,
+      boardPinnedSessionIds: homeBoard.config.pinnedSessionIds,
+      groupsEnabled: sidebarGroups.enabled,
+    }),
+    [sidebarGroups.enabled, sidebarGroups.tree.pins, homeBoard.config.pinnedSessionIds],
+  );
+
+  const effectiveHomeBoardConfig = useMemo(
+    () => ({
+      ...homeBoard.config,
+      pinnedSessionIds: mergedPinnedSessionIds,
+    }),
+    [homeBoard.config, mergedPinnedSessionIds],
+  );
+
+  const pinnedBoardRows = useMemo(
+    () => resolvePinnedSessionRows({
+      pinnedSessionIds: mergedPinnedSessionIds,
+      recentRows: recentFeed.rows,
+      allAttentionItems: recentFeed.allItems,
+      projects,
+    }),
+    [mergedPinnedSessionIds, recentFeed.rows, recentFeed.allItems, projects],
+  );
+
+  const handleTogglePinSession = useCallback((targetSessionId: string) => {
+    const inSidebarPins = sidebarGroups.enabled && sidebarGroups.tree.pins.includes(targetSessionId);
+    const inBoardPins = homeBoard.config.pinnedSessionIds.includes(targetSessionId);
+    if (inSidebarPins || inBoardPins) {
+      if (inSidebarPins) {
+        void sidebarGroupsStore.unpin(targetSessionId);
+      }
+      if (inBoardPins) {
+        homeBoard.togglePinSession(targetSessionId);
+      }
+      return;
+    }
+    if (sidebarGroups.enabled) {
+      void sidebarGroupsStore.pin(targetSessionId);
+      return;
+    }
+    homeBoard.togglePinSession(targetSessionId);
+  }, [homeBoard, sidebarGroups.enabled, sidebarGroups.tree.pins]);
 
   const showDesktopPulse = isDesktopBoard && isHome && isAdmin;
   const showMobilePulse = isMobileBoard && isHome && isAdmin;
@@ -509,7 +561,7 @@ function AppContentInner() {
       rows={recentFeed.rows}
       dismissedRows={recentFeed.dismissedRows}
       excludedProjectIds={recentFeed.excludedProjectIds}
-      config={homeBoard.config}
+      config={effectiveHomeBoardConfig}
       filter={boardFilter}
       query={boardQuery}
       undo={recentFeed.undo}
@@ -526,7 +578,7 @@ function AppContentInner() {
       onResetAllLayout={homeBoard.resetAllCardRects}
       onUndoLayoutReset={homeBoard.restoreLayoutUndo}
       onTogglePinProject={homeBoard.togglePinProject}
-      onTogglePinSession={homeBoard.togglePinSession}
+      onTogglePinSession={handleTogglePinSession}
       onReorderProjects={homeBoard.reorderProjects}
       onReorderSessions={homeBoard.reorderSessions}
       onResetOrder={homeBoard.resetProjectOrder}
@@ -549,14 +601,14 @@ function AppContentInner() {
       rows={recentFeed.rows}
       dismissedRows={recentFeed.dismissedRows}
       excludedProjectIds={recentFeed.excludedProjectIds}
-      config={homeBoard.config}
+      config={effectiveHomeBoardConfig}
       filter={boardFilter}
       query={navQuery}
       undo={recentFeed.undo}
       restoring={recentFeed.restoring}
       onFilterChange={setBoardFilter}
       onTogglePinProject={homeBoard.togglePinProject}
-      onTogglePinSession={homeBoard.togglePinSession}
+      onTogglePinSession={handleTogglePinSession}
       onOpenSession={handleOpenBoardRow}
       onCloseChat={handleCloseBoardChat}
       onResetFeed={recentFeed.resetFeed}
@@ -690,13 +742,14 @@ function AppContentInner() {
         <PulsePanel
           width={homeBoard.config.pulseWidth}
           rows={recentFeed.rows}
-          pinnedSessionIds={homeBoard.config.pinnedSessionIds}
+          pinnedSessionIds={mergedPinnedSessionIds}
+          pinnedRows={pinnedBoardRows}
           activeFilter={boardFilter}
           onWidthChange={homeBoard.setPulseWidth}
           onFilterClick={handlePulseFilterClick}
           onOpenSession={handleOpenBoardRow}
           onOpenSessionId={handleOpenSessionId}
-          onTogglePinSession={homeBoard.togglePinSession}
+          onTogglePinSession={handleTogglePinSession}
           onHideSession={handleCloseBoardChat}
           onRenameSession={handleRenameBoardSession}
           onArchiveSession={handleArchiveBoardSession}
@@ -707,13 +760,14 @@ function AppContentInner() {
         <MobilePulseSheet
           open={mobilePulseOpen}
           rows={recentFeed.rows}
-          pinnedSessionIds={homeBoard.config.pinnedSessionIds}
+          pinnedSessionIds={mergedPinnedSessionIds}
+          pinnedRows={pinnedBoardRows}
           activeFilter={boardFilter}
           onClose={() => setMobilePulseOpen(false)}
           onFilterClick={handlePulseFilterClick}
           onOpenSession={handleOpenBoardRow}
           onOpenSessionId={handleOpenSessionId}
-          onTogglePinSession={homeBoard.togglePinSession}
+          onTogglePinSession={handleTogglePinSession}
         />
       )}
 

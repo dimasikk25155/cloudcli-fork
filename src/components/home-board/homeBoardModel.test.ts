@@ -13,7 +13,9 @@ import {
   fitCardRectToWidth,
   formatCompactAge,
   groupRecentRowsByProject,
+  mergePinnedSessionIds,
   moveIdInList,
+  resolvePinnedSessionRows,
 } from './homeBoardModel.js';
 import { CARD_MIN_H, CARD_MIN_W, CARD_SNAP, DEFAULT_HOME_BOARD_CONFIG } from './homeBoardStore.js';
 
@@ -253,4 +255,69 @@ test('findFreeCardRect places a new project without overlapping existing cards',
       placed.y + placed.h > rect.y;
     assert.equal(overlaps, false, `New card ${JSON.stringify(placed)} overlapped ${JSON.stringify(rect)}`);
   }
+});
+
+test('mergePinnedSessionIds puts newest sidebar pins first, merges legacy board pins, and deduplicates', () => {
+  assert.deepEqual(
+    mergePinnedSessionIds({
+      sidebarPins: ['old-pin', 'mid-pin', 'newest-pin'],
+      boardPinnedSessionIds: ['mid-pin', 'legacy-board-pin'],
+      groupsEnabled: true,
+    }),
+    ['newest-pin', 'mid-pin', 'old-pin', 'legacy-board-pin'],
+  );
+
+  // When modGroups is off, fall back strictly to boardPinnedSessionIds.
+  assert.deepEqual(
+    mergePinnedSessionIds({
+      sidebarPins: ['old-pin', 'newest-pin'],
+      boardPinnedSessionIds: ['legacy-1', 'legacy-1', 'legacy-2'],
+      groupsEnabled: false,
+    }),
+    ['legacy-1', 'legacy-2'],
+  );
+});
+
+test('resolvePinnedSessionRows resolves pinned chats even when outside recentRows and skips archived/missing ones', () => {
+  const projectA: Project = {
+    projectId: 'p-a',
+    displayName: 'Alpha',
+    fullPath: '/tmp/alpha',
+    path: '/tmp/alpha',
+    sessions: [
+      { id: 's-proj-only', name: 'Только из проекта', provider: 'grok', updated_at: '2026-12-20T10:00:00.000Z' },
+    ],
+  };
+  const projectB = makeProject('p-b', 'Beta');
+  const recentRow = makeRow('s-recent', 'p-a', 'Alpha', 'working', 5000, 'Свежий чат');
+  const olderAttentionItem: AttentionItem = {
+    sessionId: 's-old-attention',
+    projectId: 'p-b',
+    projectName: 'Beta',
+    provider: 'claude',
+    title: 'Старый закреп',
+    state: 'waiting',
+    reason: 'text_question',
+    detail: { question: 'Продолжаем?' },
+    updatedAt: '2026-12-10T10:00:00.000Z',
+    unread: true,
+  };
+
+  const resolved = resolvePinnedSessionRows({
+    pinnedSessionIds: ['s-old-attention', 's-recent', 's-archived-or-gone', 's-proj-only'],
+    recentRows: [recentRow],
+    allAttentionItems: [recentRow.item, olderAttentionItem],
+    projects: [projectA, projectB],
+  });
+
+  assert.deepEqual(
+    resolved.map((r) => r.sessionId),
+    ['s-old-attention', 's-recent', 's-proj-only'],
+  );
+  assert.equal(resolved[0].title, 'Старый закреп');
+  assert.equal(resolved[0].state, 'waiting');
+  assert.equal(resolved[0].projectName, 'Beta');
+  assert.equal(resolved[2].title, 'Только из проекта');
+  assert.equal(resolved[2].provider, 'grok');
+  assert.equal(resolved[2].state, 'done');
 });

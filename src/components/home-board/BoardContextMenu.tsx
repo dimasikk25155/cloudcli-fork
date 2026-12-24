@@ -69,10 +69,13 @@ export default function BoardContextMenu({
 }: BoardContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
-  const sessionPinKey = target?.kind === 'session' ? actionKeys.boardPinSession(target.row.sessionId) : null;
+  const sessionSidebarPinKey = target?.kind === 'session' ? actionKeys.sidebarPin(target.row.sessionId) : null;
+  const sessionBoardPinKey = target?.kind === 'session' ? actionKeys.boardPinSession(target.row.sessionId) : null;
   const sessionRenameKey = target?.kind === 'session' ? actionKeys.sessionRename(target.row.sessionId) : null;
   const projectPinKey = target?.kind === 'project' ? actionKeys.boardPinProject(target.projectId) : null;
-  const isSessionPinPending = useActionPending(sessionPinKey);
+  const isSessionSidebarPinPending = useActionPending(sessionSidebarPinKey);
+  const isSessionBoardPinPending = useActionPending(sessionBoardPinKey);
+  const isSessionPinPending = isSessionSidebarPinPending || isSessionBoardPinPending;
   const isSessionRenamePending = useActionPending(sessionRenameKey);
   const isProjectPinPending = useActionPending(projectPinKey);
 
@@ -169,8 +172,13 @@ export default function BoardContextMenu({
             disabled={isSessionPinPending}
             className={`${itemCls} disabled:cursor-wait disabled:opacity-60`}
             onClick={() => {
-              if (isSessionPinPending && sessionPinKey) {
-                reliableActionQueue.nudge(sessionPinKey);
+              if (isSessionPinPending) {
+                if (isSessionSidebarPinPending && sessionSidebarPinKey) {
+                  reliableActionQueue.nudge(sessionSidebarPinKey);
+                }
+                if (isSessionBoardPinPending && sessionBoardPinKey) {
+                  reliableActionQueue.nudge(sessionBoardPinKey);
+                }
                 onClose();
                 return;
               }

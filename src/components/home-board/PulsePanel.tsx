@@ -29,6 +29,7 @@ export type PulsePanelProps = {
   width: number;
   rows: RecentChatRow[];
   pinnedSessionIds: string[];
+  pinnedRows?: RecentChatRow[];
   activeFilter: BoardStatusFilter;
   widgetsEnabled?: boolean;
   onWidthChange: (width: number) => void;
@@ -43,17 +44,22 @@ export type PulsePanelProps = {
 
 const noop = () => undefined;
 const noopAsync = async () => undefined;
+const PINNED_PREVIEW_LIMIT = 8;
 
 function PulseUnpinButton({ sessionId, onTogglePin }: { sessionId: string; onTogglePin: (sessionId: string) => void }) {
-  const key = actionKeys.boardPinSession(sessionId);
-  const pending = useActionPending(key);
+  const sidebarKey = actionKeys.sidebarPin(sessionId);
+  const boardKey = actionKeys.boardPinSession(sessionId);
+  const sidebarPending = useActionPending(sidebarKey);
+  const boardPending = useActionPending(boardKey);
+  const pending = sidebarPending || boardPending;
   return (
     <button
       type="button"
       disabled={pending}
       onClick={() => {
         if (pending) {
-          reliableActionQueue.nudge(key);
+          if (sidebarPending) reliableActionQueue.nudge(sidebarKey);
+          if (boardPending) reliableActionQueue.nudge(boardKey);
           return;
         }
         onTogglePin(sessionId);
@@ -74,6 +80,7 @@ export default function PulsePanel({
   width,
   rows,
   pinnedSessionIds,
+  pinnedRows: pinnedRowsProp,
   activeFilter,
   widgetsEnabled = true,
   onWidthChange,
@@ -89,15 +96,23 @@ export default function PulsePanel({
   const dragWidthRef = useRef<number | null>(null);
   const [contextMenu, setContextMenu] = useState<BoardContextMenuTarget | null>(null);
   const [renameTarget, setRenameTarget] = useState<{ sessionId: string; title: string } | null>(null);
+  const [showAllPinned, setShowAllPinned] = useState(false);
   const spoilers = usePulseSpoilers();
 
   const counts = useMemo(() => computeBoardCounts(rows), [rows]);
   const waitingRows = useMemo(() => rows.filter((r) => r.state === 'waiting'), [rows]);
   const pinnedSet = useMemo(() => new Set(pinnedSessionIds), [pinnedSessionIds]);
-  const pinnedRows = useMemo(
-    () => rows.filter((r) => pinnedSet.has(r.sessionId)),
-    [rows, pinnedSet],
-  );
+  const resolvedPinnedRows = useMemo(() => {
+    if (pinnedRowsProp) return pinnedRowsProp;
+    if (pinnedSessionIds.length === 0) return [];
+    const byId = new Map(rows.map((r) => [r.sessionId, r]));
+    return pinnedSessionIds
+      .map((id) => byId.get(id))
+      .filter((r): r is RecentChatRow => Boolean(r));
+  }, [pinnedRowsProp, pinnedSessionIds, rows]);
+  const visiblePinnedRows = showAllPinned
+    ? resolvedPinnedRows
+    : resolvedPinnedRows.slice(0, PINNED_PREVIEW_LIMIT);
 
   const handleResizeStart = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -244,7 +259,68 @@ export default function PulsePanel({
             </button>
           </div>
 
-          {/* 1. Goals (top priority) */}
+          {/* 1. Pinned sessions (top priority) */}
+          <PulseSpoilerSection
+            id="pinned"
+            title="Закреплённые сессии"
+            icon={<Pin className={cn('h-3.5 w-3.5', resolvedPinnedRows.length > 0 ? 'text-primary' : 'text-muted-foreground')} />}
+            open={spoilers.open.pinned}
+            onToggle={() => spoilers.toggle('pinned')}
+            tone={resolvedPinnedRows.length > 0 ? 'accent' : 'default'}
+            badge={(
+              <span
+                className={cn(
+                  'rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none',
+                  resolvedPinnedRows.length > 0 ? 'bg-primary/15 text-primary' : 'text-muted-foreground',
+                )}
+              >
+                {resolvedPinnedRows.length}
+              </span>
+            )}
+          >
+            {resolvedPinnedRows.length === 0 ? (
+              <div className="px-2.5 py-2 text-[11.2px] leading-snug text-muted-foreground">
+                Нажми булавку в списке чатов или кликни правой кнопкой по сессии на рабочем столе → «Закрепить сессию» — она появится здесь.
+              </div>
+            ) : (
+              <div>
+                <div className="divide-y divide-border/50">
+                  {visiblePinnedRows.map((row) => (
+                    <div
+                      key={row.sessionId}
+                      onContextMenu={(event) => openSessionContextMenu(event, row)}
+                      className="group flex items-center gap-2 px-2 py-1.5 hover:bg-muted/40"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onOpenSession(row)}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        <AttentionStatusDot item={row.item} />
+                        <span className="min-w-0 flex-1 truncate text-xs text-foreground">
+                          {row.title || 'Новая сессия'}
+                        </span>
+                        <span className="flex-shrink-0 text-[10px] text-muted-foreground">{row.projectName}</span>
+                      </button>
+                      <PulseUnpinButton sessionId={row.sessionId} onTogglePin={onTogglePinSession} />
+                    </div>
+                  ))}
+                </div>
+                {resolvedPinnedRows.length > PINNED_PREVIEW_LIMIT && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllPinned((prev) => !prev)}
+                    className="flex w-full items-center justify-between border-t border-border/60 bg-background/40 px-2.5 py-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                  >
+                    <span>{showAllPinned ? 'Свернуть' : 'Показать все закреплённые'}</span>
+                    <span className="font-mono">{resolvedPinnedRows.length}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </PulseSpoilerSection>
+
+          {/* 2. Goals */}
           <PulseGoalsSection
             open={spoilers.open.goals}
             onToggle={() => spoilers.toggle('goals')}
@@ -319,55 +395,12 @@ export default function PulsePanel({
             onToggle={() => spoilers.toggle('deadlines')}
           />
 
-          {/* 4. Bots health */}
+          {/* 6. Bots health */}
           <PulseBotsSection
             enabled={widgetsEnabled}
             open={spoilers.open.bots}
             onToggle={() => spoilers.toggle('bots')}
           />
-
-          {/* 5. Pinned sessions */}
-          <PulseSpoilerSection
-            id="pinned"
-            title="Закреплённые сессии"
-            icon={<Pin className="h-3.5 w-3.5 text-muted-foreground" />}
-            open={spoilers.open.pinned}
-            onToggle={() => spoilers.toggle('pinned')}
-            badge={(
-              <span className="rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-muted-foreground">
-                {pinnedRows.length}
-              </span>
-            )}
-          >
-            {pinnedRows.length === 0 ? (
-              <div className="px-2.5 py-2 text-[11.2px] leading-snug text-muted-foreground">
-                Кликни правой кнопкой по любой сессии на рабочем столе → «Закрепить сессию» — она появится здесь.
-              </div>
-            ) : (
-              <div className="divide-y divide-border/50">
-                {pinnedRows.map((row) => (
-                  <div
-                    key={row.sessionId}
-                    onContextMenu={(event) => openSessionContextMenu(event, row)}
-                    className="group flex items-center gap-2 px-2 py-1.5 hover:bg-muted/40"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onOpenSession(row)}
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                    >
-                      <AttentionStatusDot item={row.item} />
-                      <span className="min-w-0 flex-1 truncate text-xs text-foreground">
-                        {row.title || 'Новая сессия'}
-                      </span>
-                      <span className="flex-shrink-0 text-[10px] text-muted-foreground">{row.projectName}</span>
-                    </button>
-                    <PulseUnpinButton sessionId={row.sessionId} onTogglePin={onTogglePinSession} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </PulseSpoilerSection>
         </div>
 
         <div className="flex flex-shrink-0 items-center justify-between border-t border-border bg-background/60 px-3 py-1.5 text-[10.5px] text-muted-foreground">

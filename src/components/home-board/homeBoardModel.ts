@@ -1,6 +1,8 @@
-import type { Project } from '../../types/app';
+import { displayChatTitle } from '../../../shared/relay-rules';
+import type { Project, ProjectSession } from '../../types/app';
 import type { AttentionItem } from '../attention/types';
-import type { RecentChatRow } from '../sidebar/utils/recentChats';
+import { knownProvider } from '../attention/utils/provider';
+import { recentActivityAt, type RecentChatRow } from '../sidebar/utils/recentChats';
 
 import {
   CARD_MIN_H,
@@ -78,6 +80,146 @@ export function moveIdInList(ids: readonly string[], fromId: string, toId: strin
   const [moved] = next.splice(fromIdx, 1);
   next.splice(toIdx, 0, moved);
   return next;
+}
+
+/**
+ * Unifies sidebar pins (`session_pins`, ordered oldest→newest) with legacy
+ * `homeBoardConfig.pinnedSessionIds` (newest→oldest) into a single
+ * newest-pinned-first list without duplicates.
+ */
+export function mergePinnedSessionIds(input: {
+  sidebarPins: readonly string[];
+  boardPinnedSessionIds: readonly string[];
+  groupsEnabled: boolean;
+}): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (rawId: string) => {
+    const id = rawId.trim();
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  };
+
+  if (input.groupsEnabled) {
+    for (let i = input.sidebarPins.length - 1; i >= 0; i -= 1) {
+      push(input.sidebarPins[i]);
+    }
+  }
+  for (const id of input.boardPinnedSessionIds) {
+    push(id);
+  }
+  return out;
+}
+
+const parseTimestampMs = (value: unknown): number => {
+  if (typeof value !== 'string' || !value.trim()) return 0;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+/**
+ * Resolves pinned session IDs to renderable rows in pin order, independent of
+ * the desktop feed's `sinceAt`, `dismissed`, or `excludedProjectIds` filters.
+ * Archived/missing sessions (absent from both attention items and active
+ * project sessions) are skipped.
+ */
+export function resolvePinnedSessionRows(input: {
+  pinnedSessionIds: readonly string[];
+  recentRows: readonly RecentChatRow[];
+  allAttentionItems: readonly AttentionItem[];
+  projects: readonly Project[];
+}): RecentChatRow[] {
+  if (input.pinnedSessionIds.length === 0) return [];
+
+  const recentById = new Map<string, RecentChatRow>();
+  for (const row of input.recentRows) {
+    recentById.set(row.sessionId, row);
+  }
+
+  const attentionById = new Map<string, AttentionItem>();
+  for (const item of input.allAttentionItems) {
+    attentionById.set(item.sessionId, item);
+  }
+
+  const projectById = new Map<string, Project>();
+  const sessionEntryById = new Map<string, { session: ProjectSession; project: Project }>();
+  for (const project of input.projects) {
+    projectById.set(project.projectId, project);
+    for (const session of project.sessions ?? []) {
+      sessionEntryById.set(String(session.id), { session, project });
+    }
+  }
+
+  const resolved: RecentChatRow[] = [];
+  for (const sessionId of input.pinnedSessionIds) {
+    const fromRecent = recentById.get(sessionId);
+    if (fromRecent) {
+      resolved.push(fromRecent);
+      continue;
+    }
+
+    const attention = attentionById.get(sessionId);
+    const sessionEntry = sessionEntryById.get(sessionId);
+    if (attention) {
+      const project = projectById.get(attention.projectId) ?? sessionEntry?.project ?? null;
+      const session = sessionEntry?.session ?? null;
+      const projectName = project?.displayName || attention.projectName || '';
+      const title = displayChatTitle(session?.summary || session?.name || session?.title || attention.title || '');
+      resolved.push({
+        sessionId,
+        projectId: project?.projectId || attention.projectId,
+        projectName,
+        title,
+        provider: knownProvider(attention.provider),
+        state: attention.state,
+        unread: attention.unread,
+        activityAt: recentActivityAt(attention, session),
+        project,
+        item: attention,
+      });
+      continue;
+    }
+
+    if (sessionEntry) {
+      const { session, project } = sessionEntry;
+      const rawUpdatedAt =
+        session.lastPromptAt ||
+        session.updated_at ||
+        session.lastActivity ||
+        session.createdAt ||
+        session.created_at ||
+        '';
+      const title = displayChatTitle(session.summary || session.name || session.title || '');
+      const provider = knownProvider(session.provider || session.__provider || '');
+      const syntheticItem: AttentionItem = {
+        sessionId,
+        projectId: project.projectId,
+        projectName: project.displayName,
+        provider: provider ?? 'claude',
+        title: title || null,
+        state: 'done',
+        reason: null,
+        detail: null,
+        updatedAt: typeof rawUpdatedAt === 'string' ? rawUpdatedAt : '',
+        unread: false,
+      };
+      resolved.push({
+        sessionId,
+        projectId: project.projectId,
+        projectName: project.displayName,
+        title,
+        provider,
+        state: 'done',
+        unread: false,
+        activityAt: parseTimestampMs(rawUpdatedAt),
+        project,
+        item: syntheticItem,
+      });
+    }
+  }
+
+  return resolved;
 }
 
 export function computeBoardCounts(rows: readonly RecentChatRow[]): BoardCounts {
