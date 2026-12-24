@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Pin, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, Loader2, Pin, Plus } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { Button } from '../../../../shared/view/ui';
@@ -13,7 +13,9 @@ import { previewSessionRows, SESSION_PREVIEW_SIZE, SESSION_PREVIEW_STEP } from '
 import { pinnedFirst } from '../../groups/groupsModel';
 import { sidebarGroupsStore, useSidebarGroups } from '../../groups/useSidebarGroups';
 import { useModEnabled } from '../../../../hooks/useModEnabled';
+import { useActionPending } from '../../../../hooks/useActionQueue';
 import { HIDE_PROJECTS } from '../../../../utils/instanceConfig';
+import { actionKeys, reliableActionQueue } from '../../../../utils/reliableActionQueue';
 import { useSessionMoveControl } from '../../sessionMove/SessionMoveContext';
 
 import SidebarSessionItem from './SidebarSessionItem';
@@ -24,14 +26,24 @@ import SidebarSessionItem from './SidebarSessionItem';
  * swallows pointer/click events: no navigation, no reorder drag.
  */
 function PinToggle({ sessionId, pinned }: { sessionId: string; pinned: boolean }) {
-  const toggle = () => void (pinned ? sidebarGroupsStore.unpin(sessionId) : sidebarGroupsStore.pin(sessionId));
+  const key = actionKeys.sidebarPin(sessionId);
+  const pending = useActionPending(key);
+  const toggle = () => {
+    if (pending) {
+      reliableActionQueue.nudge(key);
+      return;
+    }
+    void (pinned ? sidebarGroupsStore.unpin(sessionId) : sidebarGroupsStore.pin(sessionId));
+  };
   return (
     <span
       role="button"
       tabIndex={0}
       aria-pressed={pinned}
-      aria-label={pinned ? 'Открепить чат' : 'Закрепить чат наверху'}
-      title={pinned ? 'Открепить' : 'Закрепить наверху'}
+      aria-busy={pending || undefined}
+      aria-disabled={pending || undefined}
+      aria-label={pending ? 'Запрос отправлен, пожалуйста, ожидайте' : (pinned ? 'Открепить чат' : 'Закрепить чат наверху')}
+      title={pending ? 'Запрос отправлен, пожалуйста, ожидайте…' : (pinned ? 'Открепить' : 'Закрепить наверху')}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.preventDefault();
@@ -45,9 +57,15 @@ function PinToggle({ sessionId, pinned }: { sessionId: string; pinned: boolean }
           toggle();
         }
       }}
-      className={`-mr-1 grid h-4 w-4 flex-shrink-0 cursor-pointer place-items-center rounded hover:bg-accent ${pinned ? 'text-primary' : 'text-muted-foreground opacity-0 focus:opacity-100 group-hover/pin:opacity-100 [@media(hover:none)]:opacity-40'}`}
+      className={`-mr-1 grid h-4 w-4 flex-shrink-0 place-items-center rounded hover:bg-accent ${
+        pending
+          ? 'cursor-wait text-primary opacity-100'
+          : pinned
+            ? 'cursor-pointer text-primary'
+            : 'cursor-pointer text-muted-foreground opacity-0 focus:opacity-100 group-hover/pin:opacity-100 [@media(hover:none)]:opacity-40'
+      }`}
     >
-      <Pin className="h-3 w-3" aria-hidden />
+      {pending ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <Pin className="h-3 w-3" aria-hidden />}
     </span>
   );
 }

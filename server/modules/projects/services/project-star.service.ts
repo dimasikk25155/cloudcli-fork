@@ -52,9 +52,11 @@ export function applyLegacyStarredProjectIds(projectIds: string[]): ApplyLegacyS
 }
 
 /**
- * Flips `projects.isStarred` for one project and returns the new state.
+ * Sets or flips `projects.isStarred` for one project and returns the new state.
+ * Passing an explicit `desiredStarred` makes retries idempotent so duplicate or
+ * retried requests can never accidentally flip the state back.
  */
-export function toggleProjectStar(projectId: string): ToggleProjectStarResult {
+export function toggleProjectStar(projectId: string, desiredStarred?: boolean): ToggleProjectStarResult {
   const normalizedProjectId = normalizeProjectId(projectId);
   if (!normalizedProjectId) {
     throw new AppError('projectId is required', {
@@ -71,7 +73,9 @@ export function toggleProjectStar(projectId: string): ToggleProjectStarResult {
     });
   }
 
-  const nextStarredState = !Boolean(project.isStarred);
+  const nextStarredState = typeof desiredStarred === 'boolean'
+    ? desiredStarred
+    : !Boolean(project.isStarred);
   projectsDb.updateProjectIsStarredById(normalizedProjectId, nextStarredState);
 
   return { isStarred: nextStarredState };

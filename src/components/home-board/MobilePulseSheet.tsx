@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo } from 'react';
-import { Activity, Bell, ChevronsDownUp, ChevronsUpDown, Pin, X } from 'lucide-react';
+import { Activity, Bell, ChevronsDownUp, ChevronsUpDown, Loader2, Pin, X } from 'lucide-react';
 
+import { useActionPending } from '../../hooks/useActionQueue';
 import { cn } from '../../lib/utils';
+import { actionKeys, reliableActionQueue } from '../../utils/reliableActionQueue';
 import AttentionStatusDot from '../attention/view/AttentionStatusDot';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 
@@ -19,6 +21,38 @@ import {
   type BoardStatusFilter,
 } from './homeBoardModel';
 import { usePulseSpoilers } from './pulseSpoilers';
+
+function MobilePulseUnpinButton({
+  sessionId,
+  onTogglePin,
+}: {
+  sessionId: string;
+  onTogglePin: (sessionId: string) => void;
+}) {
+  const key = actionKeys.boardPinSession(sessionId);
+  const pending = useActionPending(key);
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() => {
+        if (pending) {
+          reliableActionQueue.nudge(key);
+          return;
+        }
+        onTogglePin(sessionId);
+      }}
+      aria-label={pending ? 'Запрос отправлен, пожалуйста, ожидайте' : 'Открепить сессию'}
+      title={pending ? 'Запрос отправлен, пожалуйста, ожидайте…' : 'Открепить'}
+      className={cn(
+        'inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui text-muted-foreground hover:bg-muted hover:text-foreground',
+        pending && 'cursor-wait text-primary',
+      )}
+    >
+      {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
+    </button>
+  );
+}
 
 export type MobilePulseSheetProps = {
   open: boolean;
@@ -288,14 +322,7 @@ export default function MobilePulseSheet({
                       </span>
                       <span className="flex-shrink-0 text-[10.5px] text-muted-foreground">{row.projectName}</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onTogglePinSession(row.sessionId)}
-                      aria-label="Открепить сессию"
-                      className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui text-muted-foreground hover:bg-muted hover:text-foreground"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
+                    <MobilePulseUnpinButton sessionId={row.sessionId} onTogglePin={onTogglePinSession} />
                   </div>
                 ))}
               </div>

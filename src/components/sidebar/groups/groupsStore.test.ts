@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { createReliableActionQueue } from '../../../utils/reliableActionQueue';
+
 import { createGroupsStore } from './groupsStore';
 
 test('an action sends the change and takes the answered tree; a refusal keeps the old tree', async () => {
@@ -27,4 +29,33 @@ test('an action sends the change and takes the answered tree; a refusal keeps th
   status = 200;
   await store.unpin('s 1');
   assert.deepEqual([calls[2].url, calls[2].method], ['/api/sidebar-groups/pins/s%201', 'DELETE']);
+});
+
+test('queued pin deduplicates repeat clicks and retries after a transient offline error', async () => {
+  const queue = createReliableActionQueue({ backoffMs: [10], doneVisibleMs: 10 });
+  const calls: string[] = [];
+  let attempt = 0;
+  const store = createGroupsStore(async (url, init) => {
+    attempt += 1;
+    calls.push(`${init?.method} ${url}`);
+    if (attempt === 1) {
+      throw new TypeError('Failed to fetch');
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: { groups: [], pins: ['s-retry'] } }),
+    };
+  }, { queue });
+
+  const first = store.pin('s-retry');
+  // Repeat click while first pin is retrying must be ignored (no unpin flip-flop).
+  const second = store.unpin('s-retry');
+
+  await Promise.all([first, second]);
+  assert.deepEqual(calls, [
+    'PUT /api/sidebar-groups/pins/s-retry',
+    'PUT /api/sidebar-groups/pins/s-retry',
+  ]);
+  assert.deepEqual(store.get().pins, ['s-retry']);
 });

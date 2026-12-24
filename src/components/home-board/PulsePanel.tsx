@@ -1,7 +1,9 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Activity, Bell, ChevronsDownUp, ChevronsUpDown, Pin, X } from 'lucide-react';
+import { Activity, Bell, ChevronsDownUp, ChevronsUpDown, Loader2, Pin, X } from 'lucide-react';
 
+import { useActionPending } from '../../hooks/useActionQueue';
 import { cn } from '../../lib/utils';
+import { actionKeys, reliableActionQueue } from '../../utils/reliableActionQueue';
 import AttentionStatusDot from '../attention/view/AttentionStatusDot';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 
@@ -41,6 +43,32 @@ export type PulsePanelProps = {
 
 const noop = () => undefined;
 const noopAsync = async () => undefined;
+
+function PulseUnpinButton({ sessionId, onTogglePin }: { sessionId: string; onTogglePin: (sessionId: string) => void }) {
+  const key = actionKeys.boardPinSession(sessionId);
+  const pending = useActionPending(key);
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() => {
+        if (pending) {
+          reliableActionQueue.nudge(key);
+          return;
+        }
+        onTogglePin(sessionId);
+      }}
+      title={pending ? 'Запрос отправлен, пожалуйста, ожидайте…' : 'Открепить'}
+      aria-label={pending ? 'Запрос отправлен, пожалуйста, ожидайте' : 'Открепить сессию'}
+      className={cn(
+        'inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-muted-foreground transition-opacity hover:bg-muted hover:text-foreground focus:opacity-100',
+        pending ? 'cursor-wait text-primary opacity-100' : 'opacity-0 group-hover:opacity-100',
+      )}
+    >
+      {pending ? <Loader2 className="h-3 w-3 animate-spin" /> : <X className="h-3 w-3" />}
+    </button>
+  );
+}
 
 export default function PulsePanel({
   width,
@@ -334,15 +362,7 @@ export default function PulsePanel({
                       </span>
                       <span className="flex-shrink-0 text-[10px] text-muted-foreground">{row.projectName}</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onTogglePinSession(row.sessionId)}
-                      title="Открепить"
-                      aria-label="Открепить сессию"
-                      className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 focus:opacity-100"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
+                    <PulseUnpinButton sessionId={row.sessionId} onTogglePin={onTogglePinSession} />
                   </div>
                 ))}
               </div>

@@ -3,7 +3,9 @@ import { Check, Edit2, Loader2, Star, X } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { cn } from '../../../../../lib/utils';
+import { useActionPending } from '../../../../../hooks/useActionQueue';
 import type { LLMProvider, Project, ProjectSession } from '../../../../../types/app';
+import { actionKeys, reliableActionQueue } from '../../../../../utils/reliableActionQueue';
 import type { AttentionItem } from '../../../../attention/types';
 import { attentionGroupOf } from '../../../../attention/utils/attentionModel';
 import SessionProviderLogo from '../../../../llm-logo-provider/SessionProviderLogo';
@@ -59,6 +61,10 @@ export default function SidebarInboxSessionRow({
   const isSelected = selectedSession?.id === session.id;
   const isEditing = editingSession === session.id;
   const editingRef = useRef<HTMLDivElement>(null);
+  const pinKey = actionKeys.sidebarPin(session.id);
+  const renameKey = actionKeys.sessionRename(session.id);
+  const isPinPending = useActionPending(pinKey);
+  const isRenamePending = useActionPending(renameKey);
 
   const effectiveAttention = attentionOn ? attention : undefined;
   const attentionGroup = effectiveAttention ? attentionGroupOf(effectiveAttention) : null;
@@ -78,6 +84,10 @@ export default function SidebarInboxSessionRow({
     : previewText;
 
   const saveEdit = () => {
+    if (isRenamePending) {
+      reliableActionQueue.nudge(renameKey);
+      return;
+    }
     onSaveEditingSession(project.projectId, session.id, editingSessionName, session.__provider);
   };
 
@@ -108,6 +118,10 @@ export default function SidebarInboxSessionRow({
   const handleTogglePin = (event: MouseEvent | KeyboardEvent) => {
     event.preventDefault();
     event.stopPropagation();
+    if (isPinPending) {
+      reliableActionQueue.nudge(pinKey);
+      return;
+    }
     if (isPinned) {
       void sidebarGroupsStore.unpin(session.id);
     } else {
@@ -157,8 +171,10 @@ export default function SidebarInboxSessionRow({
               role="button"
               tabIndex={0}
               aria-pressed={isPinned}
-              aria-label={isPinned ? 'Убрать из избранного' : 'В избранное'}
-              title={isPinned ? 'Убрать из избранного' : 'В избранное'}
+              aria-busy={isPinPending || undefined}
+              aria-disabled={isPinPending || undefined}
+              aria-label={isPinPending ? 'Запрос отправлен, пожалуйста, ожидайте' : (isPinned ? 'Убрать из избранного' : 'В избранное')}
+              title={isPinPending ? 'Запрос отправлен, пожалуйста, ожидайте…' : (isPinned ? 'Убрать из избранного' : 'В избранное')}
               onClick={handleTogglePin}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
@@ -167,10 +183,18 @@ export default function SidebarInboxSessionRow({
               }}
               className={cn(
                 'flex h-4 w-4 flex-shrink-0 items-center justify-center rounded transition-colors hover:text-warning',
-                isPinned ? 'text-warning' : 'text-muted-foreground/45 opacity-60 group-hover:opacity-100',
+                isPinPending
+                  ? 'cursor-wait text-primary opacity-100'
+                  : isPinned
+                    ? 'text-warning'
+                    : 'text-muted-foreground/45 opacity-60 group-hover:opacity-100',
               )}
             >
-              <Star className={cn('h-3 w-3', isPinned && 'fill-current')} aria-hidden />
+              {isPinPending ? (
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+              ) : (
+                <Star className={cn('h-3 w-3', isPinned && 'fill-current')} aria-hidden />
+              )}
             </span>
 
             {isProcessing ? (
@@ -268,15 +292,23 @@ export default function SidebarInboxSessionRow({
         <div className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
           <button
             type="button"
+            disabled={isRenamePending}
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
+              if (isRenamePending) {
+                reliableActionQueue.nudge(renameKey);
+                return;
+              }
               onStartEditingSession(session.id, sessionView.sessionName);
             }}
-            title={t('tooltips.editSessionName')}
-            className="flex h-6 w-6 items-center justify-center rounded bg-card text-muted-foreground shadow-sm ring-1 ring-border hover:text-foreground"
+            title={isRenamePending ? 'Запрос отправлен, пожалуйста, ожидайте…' : t('tooltips.editSessionName')}
+            className={cn(
+              'flex h-6 w-6 items-center justify-center rounded bg-card text-muted-foreground shadow-sm ring-1 ring-border hover:text-foreground',
+              isRenamePending && 'cursor-wait text-primary',
+            )}
           >
-            <Edit2 className="h-3 w-3" />
+            {isRenamePending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Edit2 className="h-3 w-3" />}
           </button>
           <button
             type="button"

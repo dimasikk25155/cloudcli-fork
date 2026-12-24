@@ -5,12 +5,15 @@ import type { ServerEvent } from '../../../contexts/WebSocketContext';
 import { useModEnabled } from '../../../hooks/useModEnabled';
 import type { GatewayEventKind } from '../../../types/app';
 import { authenticatedFetch } from '../../../utils/api';
+import { reliableActionQueue } from '../../../utils/reliableActionQueue';
 
 import { createGroupsStore } from './groupsStore';
 
 const SIDEBAR_GROUPS_CHANGED: GatewayEventKind = 'sidebar_groups_changed';
 
-export const sidebarGroupsStore = createGroupsStore(authenticatedFetch);
+export const sidebarGroupsStore = createGroupsStore(authenticatedFetch, {
+  queue: reliableActionQueue,
+});
 
 /**
  * Mount once in the sidebar. With the «Группы и закрепы» mod on, keeps the

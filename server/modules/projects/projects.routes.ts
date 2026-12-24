@@ -332,7 +332,9 @@ router.post(
   asyncHandler(async (req, res) => {
     assertProjectAccess(req, typeof req.params.projectId === 'string' ? req.params.projectId : '');
     const projectId = typeof req.params.projectId === 'string' ? req.params.projectId : '';
-    const { isStarred } = toggleProjectStar(projectId);
+    const rawBody = req.body && typeof req.body === 'object' ? (req.body as { isStarred?: unknown }) : null;
+    const desiredStarred = typeof rawBody?.isStarred === 'boolean' ? rawBody.isStarred : undefined;
+    const { isStarred } = toggleProjectStar(projectId, desiredStarred);
     res.json({ success: true, isStarred });
   }),
 );

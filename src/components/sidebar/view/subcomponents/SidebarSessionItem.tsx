@@ -12,6 +12,8 @@ import type { SessionLinkRef } from '../../../../../shared/session-links';
 import { createSessionViewModel, getSessionLinkLines } from '../../utils/utils';
 import SessionProviderLogo, { isQwenModel } from '../../../llm-logo-provider/SessionProviderLogo';
 import { useModEnabled } from '../../../../hooks/useModEnabled';
+import { useActionPending } from '../../../../hooks/useActionQueue';
+import { actionKeys, reliableActionQueue } from '../../../../utils/reliableActionQueue';
 import { useAttentionItem } from '../../../attention/useAttention';
 import { attentionGroupOf } from '../../../attention/utils/attentionModel';
 import AttentionStatusDot from '../../../attention/view/AttentionStatusDot';
@@ -96,6 +98,8 @@ export default function SidebarSessionItem({
   const sessionView = createSessionViewModel(session, currentTime, t);
   const isSelected = selectedSession?.id === session.id;
   const isEditing = editingSession === session.id;
+  const renameKey = actionKeys.sessionRename(session.id);
+  const isRenaming = useActionPending(renameKey);
   const compactSessionAge = formatCompactSessionAge(sessionView.sessionTime, currentTime);
   const editingContainerRef = useRef<HTMLDivElement>(null);
   const mobileEditingContainerRef = useRef<HTMLDivElement>(null);
@@ -200,6 +204,10 @@ export default function SidebarSessionItem({
   };
 
   const saveEditedSession = () => {
+    if (isRenaming) {
+      reliableActionQueue.nudge(renameKey);
+      return;
+    }
     onSaveEditingSession(project.projectId, session.id, editingSessionName, session.__provider);
   };
 
@@ -377,14 +385,26 @@ export default function SidebarSessionItem({
                 </div>
 
                 <button
-                  className="ml-1 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui-md bg-muted/50 opacity-70 transition-transform active:scale-95"
+                  disabled={isRenaming}
+                  className={cn(
+                    'ml-1 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui-md bg-muted/50 transition-transform active:scale-95',
+                    isRenaming ? 'cursor-wait opacity-100' : 'opacity-70',
+                  )}
                   onClick={(event) => {
                     event.stopPropagation();
+                    if (isRenaming) {
+                      reliableActionQueue.nudge(renameKey);
+                      return;
+                    }
                     onStartEditingSession(session.id, sessionView.sessionName);
                   }}
-                  title={t('tooltips.editSessionName')}
+                  title={isRenaming ? 'Запрос отправлен, пожалуйста, ожидайте…' : t('tooltips.editSessionName')}
                 >
-                  <Edit2 className="h-3.5 w-3.5 text-muted-foreground" />
+                  {isRenaming ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                  ) : (
+                    <Edit2 className="h-3.5 w-3.5 text-muted-foreground" />
+                  )}
                 </button>
 
                 <button
@@ -515,14 +535,26 @@ export default function SidebarSessionItem({
             ) : (
               <>
                 <button
-                  className="flex h-6 w-6 items-center justify-center rounded-ui-sm bg-secondary transition-colors duration-fast ease-ui hover:bg-secondary/70"
+                  disabled={isRenaming}
+                  className={cn(
+                    'flex h-6 w-6 items-center justify-center rounded-ui-sm bg-secondary transition-colors duration-fast ease-ui hover:bg-secondary/70',
+                    isRenaming && 'cursor-wait opacity-100',
+                  )}
                   onClick={(event) => {
                     event.stopPropagation();
+                    if (isRenaming) {
+                      reliableActionQueue.nudge(renameKey);
+                      return;
+                    }
                     onStartEditingSession(session.id, sessionView.sessionName);
                   }}
-                  title={t('tooltips.editSessionName')}
+                  title={isRenaming ? 'Запрос отправлен, пожалуйста, ожидайте…' : t('tooltips.editSessionName')}
                 >
-                  <Edit2 className="h-3 w-3 text-muted-foreground" />
+                  {isRenaming ? (
+                    <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                  ) : (
+                    <Edit2 className="h-3 w-3 text-muted-foreground" />
+                  )}
                 </button>
                 <button
                   className={cn(

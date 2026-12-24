@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 
 import { api } from '../utils/api';
+import { actionKeys, reliableActionQueue, runFetchAttempt } from '../utils/reliableActionQueue';
 import type { ServerEvent } from '../contexts/WebSocketContext';
 import type {
   AppTab,
@@ -821,6 +822,12 @@ export function useProjectsState({
   }, [locationState, navigate, sessionId]);
 
   const handleToggleStar = useCallback((projectId: string) => {
+    const key = actionKeys.projectStar(projectId);
+    if (reliableActionQueue.isPending(key)) {
+      reliableActionQueue.nudge(key);
+      return;
+    }
+
     let previousStar = false;
     setProjects((previousProjects) => {
       const current = previousProjects.find((project) => project.projectId === projectId);
@@ -831,27 +838,36 @@ export function useProjectsState({
           : project
       ));
     });
+    const nextStar = !previousStar;
 
-    void api.toggleProjectStar(projectId)
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error('star-failed');
-        }
-        const payload = (await response.json()) as { isStarred?: boolean };
+    reliableActionQueue.enqueue({
+      key,
+      label: nextStar ? 'Закрепление проекта' : 'Открепление проекта',
+      doneLabel: nextStar ? 'Проект закреплён' : 'Проект откреплён',
+      run: (signal) =>
+        runFetchAttempt(
+          () => api.toggleProjectStar(projectId, { isStarred: nextStar, signal }),
+          {
+            fallbackError: 'Не удалось обновить закрепление проекта',
+            parseSuccess: async (response) => (await response.json()) as { isStarred?: boolean },
+          },
+        ),
+      onSuccess: (payload) => {
         setProjects((previousProjects) => previousProjects.map((project) => (
           project.projectId === projectId
             ? { ...project, isStarred: Boolean(payload.isStarred) }
             : project
         )));
-      })
-      .catch((error) => {
-        console.error('[projects] Failed to toggle star:', error);
+      },
+      onPermanentError: (message) => {
+        console.error('[projects] Failed to toggle star:', message);
         setProjects((previousProjects) => previousProjects.map((project) => (
           project.projectId === projectId
             ? { ...project, isStarred: previousStar }
             : project
         )));
-      });
+      },
+    });
   }, []);
 
   const handleSessionSelect = useCallback(

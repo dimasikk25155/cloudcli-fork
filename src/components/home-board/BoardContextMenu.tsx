@@ -7,13 +7,16 @@ import {
   ExternalLink,
   EyeOff,
   FolderOpen,
+  Loader2,
   Pencil,
   Pin,
   Plus,
   RotateCcw,
 } from 'lucide-react';
 
+import { useActionPending } from '../../hooks/useActionQueue';
 import type { Project } from '../../types/app';
+import { actionKeys, reliableActionQueue } from '../../utils/reliableActionQueue';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 
 export type BoardContextMenuTarget =
@@ -66,6 +69,12 @@ export default function BoardContextMenu({
 }: BoardContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
+  const sessionPinKey = target?.kind === 'session' ? actionKeys.boardPinSession(target.row.sessionId) : null;
+  const sessionRenameKey = target?.kind === 'session' ? actionKeys.sessionRename(target.row.sessionId) : null;
+  const projectPinKey = target?.kind === 'project' ? actionKeys.boardPinProject(target.projectId) : null;
+  const isSessionPinPending = useActionPending(sessionPinKey);
+  const isSessionRenamePending = useActionPending(sessionRenameKey);
+  const isProjectPinPending = useActionPending(projectPinKey);
 
   useLayoutEffect(() => {
     if (!target || typeof window === 'undefined') return;
@@ -135,26 +144,52 @@ export default function BoardContextMenu({
           <button
             type="button"
             role="menuitem"
-            className={itemCls}
+            disabled={isSessionRenamePending}
+            className={`${itemCls} disabled:cursor-wait disabled:opacity-60`}
             onClick={() => {
+              if (isSessionRenamePending && sessionRenameKey) {
+                reliableActionQueue.nudge(sessionRenameKey);
+                onClose();
+                return;
+              }
               onRequestRename(target.row);
               onClose();
             }}
           >
-            <Pencil className="h-3.5 w-3.5 text-primary" />
-            <span>Переименовать…</span>
+            {isSessionRenamePending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+            ) : (
+              <Pencil className="h-3.5 w-3.5 text-primary" />
+            )}
+            <span>{isSessionRenamePending ? 'Переименовываю…' : 'Переименовать…'}</span>
           </button>
           <button
             type="button"
             role="menuitem"
-            className={itemCls}
+            disabled={isSessionPinPending}
+            className={`${itemCls} disabled:cursor-wait disabled:opacity-60`}
             onClick={() => {
+              if (isSessionPinPending && sessionPinKey) {
+                reliableActionQueue.nudge(sessionPinKey);
+                onClose();
+                return;
+              }
               onTogglePinSession(target.row.sessionId);
               onClose();
             }}
           >
-            <Pin className="h-3.5 w-3.5 text-muted-foreground" />
-            <span>{target.pinned ? 'Открепить сессию' : 'Закрепить сессию'}</span>
+            {isSessionPinPending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+            ) : (
+              <Pin className="h-3.5 w-3.5 text-muted-foreground" />
+            )}
+            <span>
+              {isSessionPinPending
+                ? 'Запрос отправлен, ожидайте…'
+                : target.pinned
+                  ? 'Открепить сессию'
+                  : 'Закрепить сессию'}
+            </span>
           </button>
           <button
             type="button"
@@ -232,14 +267,30 @@ export default function BoardContextMenu({
             <button
               type="button"
               role="menuitem"
-              className={itemCls}
+              disabled={isProjectPinPending}
+              className={`${itemCls} disabled:cursor-wait disabled:opacity-60`}
               onClick={() => {
+                if (isProjectPinPending && projectPinKey) {
+                  reliableActionQueue.nudge(projectPinKey);
+                  onClose();
+                  return;
+                }
                 onTogglePinProject(target.projectId);
                 onClose();
               }}
             >
-              <Pin className="h-3.5 w-3.5 text-muted-foreground" />
-              <span>{target.pinned ? 'Открепить блок' : 'Закрепить блок'}</span>
+              {isProjectPinPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+              ) : (
+                <Pin className="h-3.5 w-3.5 text-muted-foreground" />
+              )}
+              <span>
+                {isProjectPinPending
+                  ? 'Запрос отправлен, ожидайте…'
+                  : target.pinned
+                    ? 'Открепить блок'
+                    : 'Закрепить блок'}
+              </span>
             </button>
           )}
           {target.hasCustomRect && onResetCardRect && (

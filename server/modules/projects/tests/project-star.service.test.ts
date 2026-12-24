@@ -71,6 +71,39 @@ test('toggleProjectStar flips star state and persists it', () => {
   }
 });
 
+test('toggleProjectStar with explicit desiredStarred is idempotent across retries', () => {
+  const originalGetProjectById = projectsDb.getProjectById;
+  const originalUpdateProjectIsStarredById = projectsDb.updateProjectIsStarredById;
+
+  let storedStarred = 1;
+
+  try {
+    projectsDb.getProjectById = () =>
+      ({
+        project_id: 'project-1',
+        project_path: '/workspace/project-1',
+        custom_project_name: 'project-1',
+        isStarred: storedStarred,
+        isArchived: 0,
+      }) as ProjectRow;
+    projectsDb.updateProjectIsStarredById = (_projectId: string, isStarred: boolean) => {
+      storedStarred = isStarred ? 1 : 0;
+    };
+
+    // Retrying `desiredStarred: true` when already starred must stay true (no flip-flop).
+    assert.equal(toggleProjectStar('project-1', true).isStarred, true);
+    assert.equal(storedStarred, 1);
+
+    assert.equal(toggleProjectStar('project-1', false).isStarred, false);
+    assert.equal(storedStarred, 0);
+    assert.equal(toggleProjectStar('project-1', false).isStarred, false);
+    assert.equal(storedStarred, 0);
+  } finally {
+    projectsDb.getProjectById = originalGetProjectById;
+    projectsDb.updateProjectIsStarredById = originalUpdateProjectIsStarredById;
+  }
+});
+
 test('applyLegacyStarredProjectIds stars only valid, unstarred projects', () => {
   const originalGetProjectById = projectsDb.getProjectById;
   const originalUpdateProjectIsStarredById = projectsDb.updateProjectIsStarredById;

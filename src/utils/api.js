@@ -73,10 +73,11 @@ export const api = {
     const queryString = params.toString();
     return authenticatedFetch(`/api/providers/sessions/${encodeURIComponent(sessionId)}/messages${queryString ? `?${queryString}` : ''}`);
   },
-  renameProject: (projectId, displayName) =>
+  renameProject: (projectId, displayName, options = {}) =>
     authenticatedFetch(`/api/projects/${projectId}/rename`, {
       method: 'PUT',
       body: JSON.stringify({ displayName }),
+      ...(options.signal ? { signal: options.signal } : {}),
     }),
   restoreProject: (projectId) =>
     authenticatedFetch(`/api/projects/${encodeURIComponent(projectId)}/restore`, {
@@ -111,10 +112,11 @@ export const api = {
     authenticatedFetch(`/api/providers/sessions/${sessionId}/restore`, {
       method: 'POST',
     }),
-  renameSession: (sessionId, summary) =>
+  renameSession: (sessionId, summary, options = {}) =>
     authenticatedFetch(`/api/providers/sessions/${sessionId}`, {
       method: 'PUT',
       body: JSON.stringify({ summary }),
+      ...(options.signal ? { signal: options.signal } : {}),
     }),
   nightshift: () => authenticatedFetch('/api/nightshift'),
   // `hardDelete` => server `?force=true` (remove DB row + Claude *.jsonl + sessions rows for path).
@@ -142,9 +144,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ projectIds }),
     }),
-  toggleProjectStar: (projectId) =>
+  toggleProjectStar: (projectId, options = {}) =>
     authenticatedFetch(`/api/projects/${encodeURIComponent(projectId)}/toggle-star`, {
       method: 'POST',
+      ...(typeof options.isStarred === 'boolean'
+        ? { body: JSON.stringify({ isStarred: options.isStarred }) }
+        : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
     }),
   readFile: (projectId, filePath) =>
     authenticatedFetch(`/api/projects/${projectId}/file?filePath=${encodeURIComponent(filePath)}`),

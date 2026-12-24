@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 
 import { api } from '../../../utils/api';
+import { actionKeys, reliableActionQueue, runFetchAttempt } from '../../../utils/reliableActionQueue';
 import { usePaletteOps } from '../../../contexts/PaletteOpsContext';
 import type { Project, ProjectSession, LLMProvider } from '../../../types/app';
 import type { SessionActivityMap } from '../../../hooks/useSessionProtection';
@@ -492,6 +493,12 @@ export function useSidebarController({
   );
 
   const toggleStarProject = useCallback((projectId: string) => {
+    const key = actionKeys.projectStar(projectId);
+    if (reliableActionQueue.isPending(key)) {
+      reliableActionQueue.nudge(key);
+      return;
+    }
+
     const previousStarState = resolveProjectStarState(projectId);
     const optimisticStarState = !previousStarState;
     const latestSequence = (starToggleSequenceByProjectRef.current.get(projectId) ?? 0) + 1;
@@ -503,49 +510,40 @@ export function useSidebarController({
       return next;
     });
 
-    const updateStar = async () => {
-      try {
-        const response = await api.toggleProjectStar(projectId);
-        if (!response.ok) {
-          const payload = (await response.json()) as { error?: string | { message?: string } };
-          const errorPayload = payload.error;
-          const message =
-            typeof errorPayload === 'string'
-              ? errorPayload
-              : errorPayload && typeof errorPayload === 'object' && errorPayload.message
-                ? errorPayload.message
-                : t('messages.updateProjectError');
-          throw new Error(message);
-        }
-
-        const payload = (await response.json()) as { isStarred?: boolean };
-        const isLatestSequence = starToggleSequenceByProjectRef.current.get(projectId) === latestSequence;
-        if (!isLatestSequence) {
+    reliableActionQueue.enqueue({
+      key,
+      label: optimisticStarState ? 'Закрепление проекта' : 'Открепление проекта',
+      doneLabel: optimisticStarState ? 'Проект закреплён' : 'Проект откреплён',
+      run: (signal) =>
+        runFetchAttempt(
+          () => api.toggleProjectStar(projectId, { isStarred: optimisticStarState, signal }),
+          {
+            fallbackError: t('messages.updateProjectError'),
+            parseSuccess: async (response) => (await response.json()) as { isStarred?: boolean },
+          },
+        ),
+      onSuccess: (payload) => {
+        if (starToggleSequenceByProjectRef.current.get(projectId) !== latestSequence) {
           return;
         }
-
         setOptimisticStarByProjectId((previous) => {
           const next = new Map(previous);
           next.set(projectId, Boolean(payload.isStarred));
           return next;
         });
-      } catch (error) {
-        const isLatestSequence = starToggleSequenceByProjectRef.current.get(projectId) === latestSequence;
-        if (!isLatestSequence) {
+      },
+      onPermanentError: (message) => {
+        if (starToggleSequenceByProjectRef.current.get(projectId) !== latestSequence) {
           return;
         }
-
         setOptimisticStarByProjectId((previous) => {
           const next = new Map(previous);
           next.set(projectId, previousStarState);
           return next;
         });
-        console.error('[Sidebar] Failed to toggle project star:', error);
-        alert(t('messages.updateProjectError'));
-      }
-    };
-
-    void updateStar();
+        console.error('[Sidebar] Failed to toggle project star:', message);
+      },
+    });
   }, [resolveProjectStarState, t]);
 
   const isProjectStarred = useCallback(
@@ -754,19 +752,30 @@ export function useSidebarController({
     // `projectId` is the DB primary key; the rename API resolves the path
     // through the `projects` table before writing the new display name.
     async (projectId: string) => {
-      try {
-        const response = await api.renameProject(projectId, editingName);
-        if (response.ok) {
-          await paletteOps.refreshProjects();
-        } else {
-          console.error('Failed to rename project');
-        }
-      } catch (error) {
-        console.error('Error renaming project:', error);
-      } finally {
-        setEditingProject(null);
-        setEditingName('');
+      const trimmed = editingName.trim();
+      setEditingProject(null);
+      setEditingName('');
+      if (!trimmed) {
+        return;
       }
+      const key = actionKeys.projectRename(projectId);
+      const { promise } = reliableActionQueue.enqueue({
+        key,
+        label: 'Переименование проекта',
+        doneLabel: 'Проект переименован',
+        run: (signal) =>
+          runFetchAttempt(
+            () => api.renameProject(projectId, trimmed, { signal }),
+            { fallbackError: 'Не удалось переименовать проект' },
+          ),
+        onSuccess: async () => {
+          await paletteOps.refreshProjects();
+        },
+        onPermanentError: (message) => {
+          console.error('[Sidebar] Failed to rename project:', message);
+        },
+      });
+      await promise;
     },
     [editingName, paletteOps],
   );
@@ -969,26 +978,29 @@ export function useSidebarController({
     // existing sidebar callback signatures; backend rename only needs sessionId.
     async (_projectId: string, sessionId: string, summary: string, _provider: LLMProvider) => {
       const trimmed = summary.trim();
+      setEditingSession(null);
+      setEditingSessionName('');
       if (!trimmed) {
-        setEditingSession(null);
-        setEditingSessionName('');
         return;
       }
-      try {
-        const response = await api.renameSession(sessionId, trimmed);
-        if (response.ok) {
-          await onRefresh();
-        } else {
-          console.error('[Sidebar] Failed to rename session:', response.status);
-          alert(t('messages.renameSessionFailed'));
-        }
-      } catch (error) {
-        console.error('[Sidebar] Error renaming session:', error);
-        alert(t('messages.renameSessionError'));
-      } finally {
-        setEditingSession(null);
-        setEditingSessionName('');
-      }
+      const key = actionKeys.sessionRename(sessionId);
+      const { promise } = reliableActionQueue.enqueue({
+        key,
+        label: 'Переименование сессии',
+        doneLabel: 'Сессия переименована',
+        run: (signal) =>
+          runFetchAttempt(
+            () => api.renameSession(sessionId, trimmed, { signal }),
+            { fallbackError: t('messages.renameSessionFailed') },
+          ),
+        onSuccess: async () => {
+          await Promise.all([Promise.resolve(onRefresh()), attentionStore.refresh()]);
+        },
+        onPermanentError: (message) => {
+          console.error('[Sidebar] Failed to rename session:', message);
+        },
+      });
+      await promise;
     },
     [onRefresh, t],
   );

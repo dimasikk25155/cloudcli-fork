@@ -5,6 +5,13 @@ import type { ServerEvent } from '../../contexts/WebSocketContext';
 import { UI_PREFERENCES_SYNC_EVENT, type UiPreferencesSyncDetail } from '../../hooks/uiPreferencesStore';
 import type { GatewayEventKind } from '../../types/app';
 import { authenticatedFetch } from '../../utils/api';
+import {
+  actionKeys,
+  DEFAULT_ATTEMPT_TIMEOUT_MS,
+  reliableActionQueue,
+  RETRY_BACKOFF_MS,
+  runFetchAttempt,
+} from '../../utils/reliableActionQueue';
 
 import { moveIdInList } from './homeBoardModel';
 import {
@@ -45,6 +52,8 @@ export function useHomeBoardConfig(enabled: boolean) {
   const localMutatedRef = useRef(false);
   const serverLoadedRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryAttemptRef = useRef(0);
   const pendingSaveRef = useRef<HomeBoardConfig | null>(null);
   const savesInFlightRef = useRef(0);
   const needsPullAfterSaveRef = useRef(false);
@@ -90,18 +99,40 @@ export function useHomeBoardConfig(enabled: boolean) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    if (retryTimerRef.current !== null) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     const payload = pendingSaveRef.current;
     if (!payload) return;
     pendingSaveRef.current = null;
 
     savesInFlightRef.current += 1;
+    const controller = options?.keepalive ? null : new AbortController();
+    const timeoutId = controller
+      ? setTimeout(() => controller.abort(), DEFAULT_ATTEMPT_TIMEOUT_MS)
+      : null;
+
+    let shouldRetry = false;
     authenticatedFetch('/api/settings/ui-preferences', {
       method: 'PUT',
       body: JSON.stringify({ homeBoardConfig: JSON.stringify(payload) }),
       ...(options?.keepalive ? { keepalive: true } : {}),
+      ...(controller ? { signal: controller.signal } : {}),
     })
-      .then((response) => (response.ok ? response.json() : null))
+      .then(async (response) => {
+        if (!response.ok) {
+          const retryable = response.status === 0 || response.status === 408 || response.status === 429 || response.status >= 500;
+          if (retryable) {
+            shouldRetry = true;
+          }
+          return null;
+        }
+        retryAttemptRef.current = 0;
+        return response.json();
+      })
       .then((data) => {
+        if (!data) return;
         serverLoadedRef.current = true;
         // If another device saved an even newer layout, reconcile with the server's winner.
         const canonical = normalizeHomeBoardConfig(data?.preferences?.homeBoardConfig);
@@ -112,10 +143,25 @@ export function useHomeBoardConfig(enabled: boolean) {
         }
       })
       .catch((error) => {
+        shouldRetry = true;
         console.warn('Failed to sync home board config to account:', error);
       })
       .finally(() => {
+        if (timeoutId !== null) clearTimeout(timeoutId);
         savesInFlightRef.current = Math.max(0, savesInFlightRef.current - 1);
+        if (shouldRetry && !options?.keepalive) {
+          if (!pendingSaveRef.current) {
+            pendingSaveRef.current = payload;
+          }
+          const delay = RETRY_BACKOFF_MS[Math.min(retryAttemptRef.current, RETRY_BACKOFF_MS.length - 1)] ?? 5_000;
+          retryAttemptRef.current += 1;
+          if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
+          retryTimerRef.current = setTimeout(() => {
+            retryTimerRef.current = null;
+            flushSave();
+          }, delay);
+          return;
+        }
         if (pendingSaveRef.current) {
           flushSave();
         } else if (needsPullAfterSaveRef.current && savesInFlightRef.current === 0) {
@@ -180,7 +226,10 @@ export function useHomeBoardConfig(enabled: boolean) {
     };
 
     const unsubscribeWs = subscribeSocket((event: ServerEvent) => {
-      if (event.kind === UI_PREFERENCES_CHANGED || event.kind === 'websocket_reconnected') {
+      if (event.kind === 'websocket_reconnected') {
+        if (pendingSaveRef.current) flushSave();
+        else pullFromServer();
+      } else if (event.kind === UI_PREFERENCES_CHANGED) {
         pullFromServer();
       }
     });
@@ -221,6 +270,10 @@ export function useHomeBoardConfig(enabled: boolean) {
       if (saveTimerRef.current !== null) {
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
+      }
+      if (retryTimerRef.current !== null) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
       }
       if (undoTimerRef.current !== null) {
         clearTimeout(undoTimerRef.current);
@@ -351,25 +404,111 @@ export function useHomeBoardConfig(enabled: boolean) {
     }));
   }, [layoutUndo, persist]);
 
-  const togglePinProject = useCallback((projectId: string) => {
-    persist((c) => {
-      const exists = c.pinnedProjectIds.includes(projectId);
-      const pinnedProjectIds = exists
-        ? c.pinnedProjectIds.filter((id) => id !== projectId)
-        : [projectId, ...c.pinnedProjectIds];
-      return { ...c, pinnedProjectIds };
+  const persistQueuedPin = useCallback((
+    key: string,
+    label: string,
+    doneLabel: string,
+    updater: (current: HomeBoardConfig) => HomeBoardConfig,
+  ) => {
+    if (reliableActionQueue.isPending(key)) {
+      reliableActionQueue.nudge(key);
+      return;
+    }
+
+    localMutatedRef.current = true;
+    const current = configRef.current;
+    const updated = updater(current);
+    if (updated === current) return;
+
+    const stamped = stampHomeBoardConfig(current, updated);
+    configRef.current = stamped;
+    setConfig(stamped);
+    writeStoredHomeBoardConfig(stamped);
+
+    if (saveTimerRef.current !== null) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (retryTimerRef.current !== null) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    pendingSaveRef.current = null;
+
+    reliableActionQueue.enqueue({
+      key,
+      label,
+      doneLabel,
+      run: async (signal) => {
+        savesInFlightRef.current += 1;
+        try {
+          return await runFetchAttempt(
+            () => authenticatedFetch('/api/settings/ui-preferences', {
+              method: 'PUT',
+              body: JSON.stringify({ homeBoardConfig: JSON.stringify(configRef.current) }),
+              signal,
+            }),
+            {
+              fallbackError: 'Не удалось сохранить закрепление',
+              parseSuccess: (response) => response.json(),
+            },
+          );
+        } finally {
+          savesInFlightRef.current = Math.max(0, savesInFlightRef.current - 1);
+        }
+      },
+      onSuccess: (raw) => {
+        serverLoadedRef.current = true;
+        retryAttemptRef.current = 0;
+        const data = raw as { preferences?: { homeBoardConfig?: unknown } } | null;
+        const canonical = normalizeHomeBoardConfig(data?.preferences?.homeBoardConfig);
+        if (canonical && canonical.updatedAt > configRef.current.updatedAt) {
+          configRef.current = canonical;
+          setConfig(canonical);
+          writeStoredHomeBoardConfig(canonical);
+        }
+        if (pendingSaveRef.current) {
+          flushSave();
+        } else if (needsPullAfterSaveRef.current && savesInFlightRef.current === 0) {
+          needsPullAfterSaveRef.current = false;
+          pullFromServer();
+        }
+      },
+      onPermanentError: () => {
+        pullFromServer();
+      },
     });
-  }, [persist]);
+  }, [flushSave, pullFromServer]);
+
+  const togglePinProject = useCallback((projectId: string) => {
+    const exists = configRef.current.pinnedProjectIds.includes(projectId);
+    persistQueuedPin(
+      actionKeys.boardPinProject(projectId),
+      exists ? 'Открепление блока' : 'Закрепление блока',
+      exists ? 'Блок откреплён' : 'Блок закреплён',
+      (c) => {
+        const pinnedProjectIds = c.pinnedProjectIds.includes(projectId)
+          ? c.pinnedProjectIds.filter((id) => id !== projectId)
+          : [projectId, ...c.pinnedProjectIds];
+        return { ...c, pinnedProjectIds };
+      },
+    );
+  }, [persistQueuedPin]);
 
   const togglePinSession = useCallback((sessionId: string) => {
-    persist((c) => {
-      const exists = c.pinnedSessionIds.includes(sessionId);
-      const pinnedSessionIds = exists
-        ? c.pinnedSessionIds.filter((id) => id !== sessionId)
-        : [sessionId, ...c.pinnedSessionIds];
-      return { ...c, pinnedSessionIds };
-    });
-  }, [persist]);
+    const exists = configRef.current.pinnedSessionIds.includes(sessionId);
+    persistQueuedPin(
+      actionKeys.boardPinSession(sessionId),
+      exists ? 'Открепление сессии' : 'Закрепление сессии',
+      exists ? 'Сессия откреплена' : 'Сессия закреплена',
+      (c) => {
+        const pinnedSessionIds = c.pinnedSessionIds.includes(sessionId)
+          ? c.pinnedSessionIds.filter((id) => id !== sessionId)
+          : [sessionId, ...c.pinnedSessionIds];
+        return { ...c, pinnedSessionIds };
+      },
+    );
+  }, [persistQueuedPin]);
 
   const reorderProjects = useCallback((visibleIds: readonly string[], fromId: string, toId: string) => {
     if (fromId === toId) return;

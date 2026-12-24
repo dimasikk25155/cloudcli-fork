@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, ChevronRight, Pencil, Star, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Loader2, Pencil, Star, X } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { Button } from '../../../../shared/view/ui';
 import { cn } from '../../../../lib/utils';
+import { useActionPending } from '../../../../hooks/useActionQueue';
+import { actionKeys, reliableActionQueue } from '../../../../utils/reliableActionQueue';
 import type { Project, ProjectSession, LLMProvider } from '../../../../types/app';
 import type { SessionActivityMap } from '../../../../hooks/useSessionProtection';
 import type { SessionWithProvider } from '../../types/types';
@@ -98,10 +100,24 @@ export default function SidebarProjectItem({
   // after the projectName → projectId migration.
   const isSelected = selectedProject?.projectId === project.projectId;
   const isEditing = editingProject === project.projectId;
+  const starKey = actionKeys.projectStar(project.projectId);
+  const renameKey = actionKeys.projectRename(project.projectId);
+  const isStarPending = useActionPending(starKey);
+  const isRenamePending = useActionPending(renameKey);
   const toggleProject = () => onToggleProject(project.projectId);
-  const toggleStarProject = () => onToggleStarProject(project.projectId);
+  const toggleStarProject = () => {
+    if (isStarPending) {
+      reliableActionQueue.nudge(starKey);
+      return;
+    }
+    onToggleStarProject(project.projectId);
+  };
 
   const saveProjectName = () => {
+    if (isRenamePending) {
+      reliableActionQueue.nudge(renameKey);
+      return;
+    }
     onSaveProjectName(project.projectId);
   };
 
@@ -298,28 +314,40 @@ export default function SidebarProjectItem({
                 <button
                   type="button"
                   role="menuitem"
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-foreground active:bg-accent/70"
+                  disabled={isStarPending}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-foreground active:bg-accent/70 disabled:cursor-wait disabled:opacity-60"
                   onClick={() => {
                     closeCardMenu();
                     toggleStarProject();
                   }}
                 >
-                  <Star className={cn('h-4 w-4', isStarred && 'fill-current text-warning')} />
-                  {isStarred
-                    ? t('projects.unpinProject', 'Открепить')
-                    : t('projects.pinProject', 'Закрепить')}
+                  {isStarPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  ) : (
+                    <Star className={cn('h-4 w-4', isStarred && 'fill-current text-warning')} />
+                  )}
+                  {isStarPending
+                    ? 'Запрос отправлен, ожидайте…'
+                    : isStarred
+                      ? t('projects.unpinProject', 'Открепить')
+                      : t('projects.pinProject', 'Закрепить')}
                 </button>
                 <button
                   type="button"
                   role="menuitem"
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-foreground active:bg-accent/70"
+                  disabled={isRenamePending}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-foreground active:bg-accent/70 disabled:cursor-wait disabled:opacity-60"
                   onClick={() => {
                     closeCardMenu();
                     onStartEditingProject(project);
                   }}
                 >
-                  <Pencil className="h-4 w-4" />
-                  {t('projects.renameProject')}
+                  {isRenamePending ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  ) : (
+                    <Pencil className="h-4 w-4" />
+                  )}
+                  {isRenamePending ? 'Переименовываю…' : t('projects.renameProject')}
                 </button>
               </div>
             </div>,
@@ -399,22 +427,34 @@ export default function SidebarProjectItem({
             ) : (
               <>
                 <div
+                  aria-busy={isStarPending || undefined}
+                  aria-disabled={isStarPending || undefined}
                   className={cn(
-                    'flex h-6 w-6 cursor-pointer items-center justify-center rounded opacity-40 transition-opacity group-hover:opacity-100',
-                    isStarred && 'opacity-100',
+                    'flex h-6 w-6 items-center justify-center rounded transition-opacity',
+                    isStarPending
+                      ? 'cursor-wait opacity-100'
+                      : isStarred
+                        ? 'cursor-pointer opacity-100'
+                        : 'cursor-pointer opacity-40 group-hover:opacity-100',
                   )}
                   onClick={(event) => {
                     event.stopPropagation();
                     toggleStarProject();
                   }}
-                  title={isStarred ? t('tooltips.removeFromFavorites') : t('tooltips.addToFavorites')}
+                  title={isStarPending
+                    ? 'Запрос отправлен, пожалуйста, ожидайте…'
+                    : (isStarred ? t('tooltips.removeFromFavorites') : t('tooltips.addToFavorites'))}
                 >
-                  <Star
-                    className={cn(
-                      'h-3 w-3',
-                      isStarred ? 'fill-current text-warning' : 'text-muted-foreground',
-                    )}
-                  />
+                  {isStarPending ? (
+                    <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                  ) : (
+                    <Star
+                      className={cn(
+                        'h-3 w-3',
+                        isStarred ? 'fill-current text-warning' : 'text-muted-foreground',
+                      )}
+                    />
+                  )}
                 </div>
                 {isExpanded ? (
                   <ChevronDown className="h-4 w-4 text-muted-foreground transition-colors group-hover:text-foreground" />

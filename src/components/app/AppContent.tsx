@@ -23,6 +23,8 @@ import { useUiPreferencesSync } from '../../hooks/useUiPreferencesSync';
 import { useAttentionSync, attentionStore } from '../attention/useAttention';
 import { useGoalsBoardSync } from '../goals-board/useGoalsBoard';
 import { api } from '../../utils/api';
+import { actionKeys, reliableActionQueue, runFetchAttempt } from '../../utils/reliableActionQueue';
+import { ActionStatusToast } from './ActionStatusToast';
 import { useTheme } from '../../contexts/ThemeContext';
 import ThemeBackground from '../branding/ThemeBackground';
 import LiveWallpaperCycleButton from '../branding/LiveWallpaperCycleButton';
@@ -207,15 +209,24 @@ function AppContentInner() {
   }, [goHome, isHome]);
 
   const handleRenameBoardSession = useCallback(async (targetSessionId: string, nextTitle: string) => {
-    const response = await api.renameSession(targetSessionId, nextTitle);
-    if (!response.ok) {
-      const payload = await response.json().catch(() => null);
-      const message = typeof payload?.error === 'string'
-        ? payload.error
-        : `Не удалось переименовать сессию (${response.status})`;
-      throw new Error(message);
+    const key = actionKeys.sessionRename(targetSessionId);
+    const { promise } = reliableActionQueue.enqueue({
+      key,
+      label: 'Переименование сессии',
+      doneLabel: 'Сессия переименована',
+      run: (signal) =>
+        runFetchAttempt(
+          () => api.renameSession(targetSessionId, nextTitle, { signal }),
+          { fallbackError: 'Не удалось переименовать сессию' },
+        ),
+      onSuccess: async () => {
+        await Promise.all([refreshProjectsSilently(), attentionStore.refresh()]);
+      },
+    });
+    const outcome = await promise;
+    if (!outcome.ok) {
+      throw new Error(outcome.error);
     }
-    await Promise.all([refreshProjectsSilently(), attentionStore.refresh()]);
   }, [refreshProjectsSilently]);
 
   const handleCloseBoardChat = useCallback((row: RecentChatRow) => {
@@ -728,6 +739,7 @@ function AppContentInner() {
       <SessionIdeasReviewHost onOpenSession={(targetSessionId) => navigateToSession(targetSessionId)} />
 
       <ClientUpdateBanner />
+      <ActionStatusToast />
 
       <CommandPalette
         selectedProject={selectedProject}
