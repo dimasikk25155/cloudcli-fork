@@ -72,10 +72,10 @@ test('shouldShowLaunchSplash respects explicit ?splash=1 override', () => {
 });
 
 test('resolveSplashAssetUrl handles root and reverse-proxy basenames cleanly', () => {
-  assert.equal(resolveSplashAssetUrl('', SPLASH_VIDEO_PATH), '/splash/neo3-gold-coin-v4.mp4');
-  assert.equal(resolveSplashAssetUrl('/', SPLASH_POSTER_PATH), '/splash/neo3-gold-coin-poster-v4.jpg');
-  assert.equal(resolveSplashAssetUrl('/ai', SPLASH_VIDEO_PATH), '/ai/splash/neo3-gold-coin-v4.mp4');
-  assert.equal(resolveSplashAssetUrl('/ai/', SPLASH_POSTER_PATH), '/ai/splash/neo3-gold-coin-poster-v4.jpg');
+  assert.equal(resolveSplashAssetUrl('', SPLASH_VIDEO_PATH), '/splash/neo3-gold-coin-v5.mp4');
+  assert.equal(resolveSplashAssetUrl('/', SPLASH_POSTER_PATH), '/splash/neo3-gold-coin-poster-v5.jpg');
+  assert.equal(resolveSplashAssetUrl('/ai', SPLASH_VIDEO_PATH), '/ai/splash/neo3-gold-coin-v5.mp4');
+  assert.equal(resolveSplashAssetUrl('/ai/', SPLASH_POSTER_PATH), '/ai/splash/neo3-gold-coin-poster-v5.jpg');
 });
 
 test('sessionStorage helpers persist the flag and tolerate blocked storage', () => {

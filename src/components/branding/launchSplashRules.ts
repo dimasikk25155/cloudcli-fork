@@ -4,8 +4,8 @@
  */
 
 export const SPLASH_STORAGE_KEY = 'neo3.launchSplash.shown';
-export const SPLASH_VIDEO_PATH = '/splash/neo3-gold-coin-v4.mp4';
-export const SPLASH_POSTER_PATH = '/splash/neo3-gold-coin-poster-v4.jpg';
+export const SPLASH_VIDEO_PATH = '/splash/neo3-gold-coin-v5.mp4';
+export const SPLASH_POSTER_PATH = '/splash/neo3-gold-coin-poster-v5.jpg';
 
 /** Smooth overlay fade-out duration in milliseconds. */
 export const SPLASH_FADE_MS = 300;
