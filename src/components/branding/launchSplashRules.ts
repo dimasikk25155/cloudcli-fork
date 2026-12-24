@@ -4,13 +4,13 @@
  */
 
 export const SPLASH_STORAGE_KEY = 'neo3.launchSplash.shown';
-export const SPLASH_VIDEO_PATH = '/splash/neo3-gold-coin-v1.mp4';
-export const SPLASH_POSTER_PATH = '/splash/neo3-gold-coin-poster-v1.jpg';
+export const SPLASH_VIDEO_PATH = '/splash/neo3-gold-coin-v2.mp4';
+export const SPLASH_POSTER_PATH = '/splash/neo3-gold-coin-poster-v2.jpg';
 
 /** Smooth overlay fade-out duration in milliseconds. */
 export const SPLASH_FADE_MS = 300;
 /** Hard upper bound so the splash can never trap the user even if video stalls. */
-export const SPLASH_MAX_DURATION_MS = 3800;
+export const SPLASH_MAX_DURATION_MS = 4000;
 /** Bail out early if the video has not started playing at all (e.g. blocked autoplay). */
 export const SPLASH_START_TIMEOUT_MS = 1400;
 
