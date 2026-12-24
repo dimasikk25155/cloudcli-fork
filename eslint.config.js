@@ -190,6 +190,7 @@ export default tseslint.config(
             "server/shared/neo3-session.ts", // NEO3_SESSION=1 marker passed to engine child processes
             "server/shared/neo3-guards-plugin.js", // Neo3 foreground-loop guard plugin loader for Claude SDK sessions
             "server/shared/relay-note-permission.ts", // auto-relay handoff note write permission check
+            "server/shared/gemini-orchestrator-presets.ts", // virtual Antigravity Opus->Helium/Neon Orchestrator presets mapped to official agy --settings
           ], // classify shared utility files so modules can depend on them explicitly
           mode: "file",
         },

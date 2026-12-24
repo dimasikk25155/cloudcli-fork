@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 
 import { resolveAgyCommandEnv } from '@/modules/providers/list/gemini/agy-proxy.js';
+import { buildOpusOrchestratorOptions } from '@/shared/gemini-orchestrator-presets.js';
 import type { IProviderModels } from '@/shared/interfaces.js';
 import { getContextWindow } from '@/shared/token-pricing.js';
 import type {
@@ -130,6 +131,21 @@ export function buildGeminiCatalog(rows: AgyModelRow[]): ProviderModelsDefinitio
       contextWindow: getContextWindow(row.id),
       ...(row.label ? { description: row.label } : {}),
     });
+  }
+
+  const opusOrchestrators = buildOpusOrchestratorOptions(rows);
+  if (opusOrchestrators.length > 0) {
+    let insertAt = -1;
+    for (let i = 0; i < options.length; i += 1) {
+      if (options[i]?.value.startsWith('gemini-pro-orchestrator')) {
+        insertAt = i + 1;
+      }
+    }
+    if (insertAt >= 0) {
+      options.splice(insertAt, 0, ...opusOrchestrators);
+    } else {
+      options.push(...opusOrchestrators);
+    }
   }
 
   const defaultId = options.some((option) => option.value === GEMINI_MODEL_ID)

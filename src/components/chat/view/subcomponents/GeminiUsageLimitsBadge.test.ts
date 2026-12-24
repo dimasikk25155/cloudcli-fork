@@ -70,6 +70,8 @@ test('selectGeminiLimitPool picks thirdParty pool for Claude/GPT models and Gemi
   assert.equal(selectGeminiLimitPool(SAMPLE_USAGE, 'gemini-4-neon').active?.name, 'Gemini Models');
   assert.equal(selectGeminiLimitPool(SAMPLE_USAGE, 'claude-sonnet-5-5').active?.name, 'Claude and GPT models');
   assert.equal(selectGeminiLimitPool(SAMPLE_USAGE, 'claude-sonnet-5-5').secondary?.name, 'Gemini Models');
+  assert.equal(selectGeminiLimitPool(SAMPLE_USAGE, 'gemini-pro-orchestrator-opus-helium').active?.name, 'Claude and GPT models');
+  assert.equal(selectGeminiLimitPool(SAMPLE_USAGE, 'gemini-pro-orchestrator-opus-helium').secondary?.name, 'Gemini Models');
 });
 
 test('GeminiUsageLimitsBadge renders compact composer-meter chip with 5ч and 7д', () => {

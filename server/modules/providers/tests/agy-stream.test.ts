@@ -123,6 +123,60 @@ test('the Gemini 4 chip becomes --model plus --effort, and an old suffixed id ke
   assert.equal(otherWithChip[otherWithChip.indexOf('--effort') + 1], 'medium');
 });
 
+test('Opus Orchestrator presets pass --model gemini-pro-orchestrator + --settings without --effort', () => {
+  const heliumDefault = buildAgyArgs({
+    prompt: 'plan and build',
+    model: 'gemini-pro-orchestrator-opus-helium',
+    effort: 'default',
+    permissionMode: 'bypassPermissions',
+    conversationId: null,
+  });
+  assert.equal(heliumDefault[heliumDefault.indexOf('--model') + 1], 'gemini-pro-orchestrator');
+  assert.equal(heliumDefault.includes('--effort'), false);
+  const heliumSettings = JSON.parse(heliumDefault[heliumDefault.indexOf('--settings') + 1]);
+  assert.deepEqual(heliumSettings, {
+    orchestrator: {
+      planner: 'claude-opus-5-5-medium',
+      executor: 'gemini-helium-high',
+    },
+  });
+
+  const neonHighOpus56 = buildAgyArgs({
+    prompt: 'hard task',
+    model: 'gemini-pro-orchestrator-opus-neon',
+    effort: 'high',
+    permissionMode: 'bypassPermissions',
+    conversationId: 'conv-42',
+    catalogOptions: [
+      {
+        value: 'claude-opus-5-5',
+        label: 'Claude Opus 5.5',
+        effort: { default: 'high', values: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }] },
+      },
+      {
+        value: 'claude-opus-5-6',
+        label: 'Claude Opus 5.6',
+        effort: { default: 'high', values: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }] },
+      },
+      {
+        value: 'gemini-4-neon',
+        label: 'Gemini Neon',
+        effort: { default: 'high', values: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }] },
+      },
+    ],
+  });
+  assert.equal(neonHighOpus56[neonHighOpus56.indexOf('--model') + 1], 'gemini-pro-orchestrator');
+  assert.equal(neonHighOpus56.includes('--effort'), false);
+  assert.equal(neonHighOpus56[neonHighOpus56.indexOf('--conversation') + 1], 'conv-42');
+  const neonSettings = JSON.parse(neonHighOpus56[neonHighOpus56.indexOf('--settings') + 1]);
+  assert.deepEqual(neonSettings, {
+    orchestrator: {
+      planner: 'claude-opus-5-6-high',
+      executor: 'gemini-4-neon-high',
+    },
+  });
+});
+
 test('agy stream shows the live answer once and keeps the conversation id', () => {
   const created = provider.normalizeMessage({
     event: 'init',

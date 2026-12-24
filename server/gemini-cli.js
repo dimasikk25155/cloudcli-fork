@@ -15,6 +15,10 @@ import {
 } from './modules/providers/index.js';
 import { notifyRunFailed, notifyRunStopped } from './services/notification-orchestrator.js';
 import {
+  isOpusOrchestratorPreset,
+  resolveOpusOrchestratorLaunch,
+} from './shared/gemini-orchestrator-presets.js';
+import {
   appendImagesInputTag,
   isAllowedImageSourcePath,
   normalizeImageDescriptors,
@@ -112,20 +116,33 @@ export function resolveAgyPermissionArgs(permissionMode) {
 }
 
 const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
-const AGY_FAMILY_WITH_EFFORT = /^(gemini-4-(?:hydrogen|neon|carbon)|claude-(?:opus|sonnet)-5-5)(?:-(low|medium|high|xhigh))?$/;
+const AGY_FAMILY_WITH_EFFORT = /^(gemini-(?:4-(?:hydrogen|neon|carbon)|helium)|claude-(?:opus|sonnet)-\d+(?:-\d+)*)(?:-(low|medium|high|xhigh))?$/;
 
 /**
- * Resolves `--model` and `--effort` for Antigravity CLI.
+ * Resolves `--model`, `--effort`, and optional `--settings` for Antigravity CLI.
  *
  * Omitted models default to `gemini-4-neon` at `high`. Both `gemini-4-neon`
  * and `gemini-4-hydrogen` default to `high` when the composer chip is `default`.
+ * Virtual Opus Orchestrator presets (`gemini-pro-orchestrator-opus-*`) map onto
+ * `gemini-pro-orchestrator` plus `--settings` overriding `orchestrator.planner`
+ * and `orchestrator.executor` (standalone `--effort` is omitted because `agy`
+ * does not accept `--effort` on Orchestrator).
  * Any known effort-suffixed family id (`gemini-4-neon-medium`, `claude-opus-5-5-high`, …)
  * collapses to its stem and preserves its suffix unless the effort chip chose
  * another level. Other model ids (`gemini-pro-orchestrator*`, custom ids) pass
  * through untouched and only receive `--effort` when explicitly chosen.
  */
-export function resolveAgyLaunch(model, effort) {
+export function resolveAgyLaunch(model, effort, catalogOptions = undefined) {
   const raw = typeof model === 'string' ? model.trim() : '';
+  const opusOrchestrator = resolveOpusOrchestratorLaunch(raw, effort, catalogOptions);
+  if (opusOrchestrator) {
+    return {
+      model: opusOrchestrator.model,
+      effort: null,
+      settings: opusOrchestrator.settings,
+    };
+  }
+
   const familyMatch = AGY_FAMILY_WITH_EFFORT.exec(raw);
   const stem = familyMatch?.[1] || '';
   const suffixEffort = familyMatch?.[2] || '';
@@ -136,26 +153,32 @@ export function resolveAgyLaunch(model, effort) {
     return {
       model: 'gemini-4-neon',
       effort: explicit || 'high',
+      settings: null,
     };
   }
-  if (stem === 'gemini-4-neon' || stem === 'gemini-4-hydrogen') {
+  if (stem === 'gemini-4-neon' || stem === 'gemini-4-hydrogen' || stem === 'gemini-helium') {
     return {
       model: stem,
       effort: explicit || suffixEffort || 'high',
+      settings: null,
     };
   }
   if (stem) {
     return {
       model: stem,
       effort: explicit || suffixEffort || null,
+      settings: null,
     };
   }
-  return { model: raw, effort: explicit || null };
+  return { model: raw, effort: explicit || null, settings: null };
 }
 
-/** Argv for one headless Antigravity turn. The conversation id comes back on the init event. */
-export function buildAgyArgs({ prompt, model, effort, permissionMode, conversationId }) {
-  const launch = resolveAgyLaunch(model, effort);
+/**
+ * Argv for one headless Antigravity turn. The conversation id comes back on the init event.
+ * @param {{ prompt: string, model?: string | null, effort?: string | null, permissionMode?: string | null, conversationId?: string | null, catalogOptions?: ReadonlyArray<any> }} input
+ */
+export function buildAgyArgs({ prompt, model, effort, permissionMode, conversationId, catalogOptions }) {
+  const launch = resolveAgyLaunch(model, effort, catalogOptions);
   const args = [
     '-p', prompt,
     '--output-format', 'stream-json',
@@ -166,6 +189,9 @@ export function buildAgyArgs({ prompt, model, effort, permissionMode, conversati
   }
   if (launch.effort) {
     args.push('--effort', launch.effort);
+  }
+  if (launch.settings) {
+    args.push('--settings', JSON.stringify(launch.settings));
   }
   if (conversationId) {
     args.push('--conversation', conversationId);
@@ -434,7 +460,9 @@ async function spawnGemini(command, options = {}, ws) {
       return;
     }
     if (response.event === 'init' && response.init && typeof response.init.model === 'string') {
-      activeModelId = response.init.model;
+      if (!isOpusOrchestratorPreset(activeModelId)) {
+        activeModelId = response.init.model;
+      }
     }
     if (response.event === 'step_update' && response.step_update && typeof response.step_update === 'object') {
       const step = response.step_update;
@@ -455,6 +483,9 @@ async function spawnGemini(command, options = {}, ws) {
       providerModelsService.resolveResumeEffort('gemini', sessionId, effort),
     ]);
     activeModelId = resolvedModel || activeModelId;
+    const geminiCatalog = isOpusOrchestratorPreset(resolvedModel)
+      ? await providerModelsService.getSupportedModels('gemini').catch(() => null)
+      : null;
     const promptWithImages = buildAgyPromptWithImages(command?.trim() || '', images, workingDir);
 
     const effectiveJail = options.jail?.root
@@ -520,6 +551,7 @@ async function spawnGemini(command, options = {}, ws) {
         effort: resolvedEffort,
         permissionMode,
         conversationId: resolvedSessionId || null,
+        catalogOptions: geminiCatalog?.OPTIONS,
       });
 
       const childEnv = buildAgyProcessEnv(process.env, envOptions, proxyEnv, geminiHomeOverride);

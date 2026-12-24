@@ -42,7 +42,7 @@ export function subscribeGeminiLimits(listener: () => void): () => void {
 export function isAntigravityThirdPartyModel(model: string | null | undefined): boolean {
   const id = (model ?? '').trim().toLowerCase();
   if (!id) return false;
-  return /^(claude-|gpt-|o\d)/i.test(id);
+  return /^(claude-|gpt-|o\d|gemini-pro-orchestrator-opus-)/i.test(id);
 }
 
 export function selectGeminiLimitPool(

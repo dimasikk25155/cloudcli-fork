@@ -66,14 +66,44 @@ test('a Pro listing collapses each family and keeps orchestrators', () => {
     ['gemini-4-hydrogen', 'Gemini 4 Hydrogen'],
     ['gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'],
     ['gemini-pro-orchestrator', 'Orchestrator (Carbon)'],
+    ['gemini-pro-orchestrator-opus-neon', 'Orchestrator (Opus → Neon)'],
     ['claude-opus-5-5', 'Claude Opus 5.5'],
     ['claude-sonnet-5-5', 'Claude Sonnet 5.5'],
   ]);
   assert.equal(catalog.DEFAULT, 'gemini-4-neon');
   assert.equal(catalog.OPTIONS[0]?.contextWindow, 1_000_000);
   assert.equal(catalog.OPTIONS[5]?.contextWindow, 1_000_000);
+  assert.equal(catalog.OPTIONS[5]?.effort?.default, 'medium');
+  assert.equal(catalog.OPTIONS[6]?.contextWindow, 1_000_000);
   assert.deepEqual(catalog.OPTIONS[0]?.effort?.values.map((level) => level.value), ['low', 'medium', 'high', 'xhigh']);
   assert.deepEqual(catalog.OPTIONS[1]?.effort?.values.map((level) => level.value), ['low', 'medium', 'high']);
+});
+
+test('Opus Orchestrator presets include Helium and Neon and auto-pick Opus 5.6 when available', () => {
+  const catalog = buildGeminiCatalog(parseAgyModelsListing([
+    'gemini-4-neon-high\tGemini Neon (High)',
+    'gemini-4-neon-medium\tGemini Neon (Medium)',
+    'gemini-helium-high\tGemini Helium (High)',
+    'gemini-helium-medium\tGemini Helium (Medium)',
+    'gemini-pro-orchestrator-neon\tOrchestrator (Neon)',
+    'gemini-pro-orchestrator\tOrchestrator (Carbon)',
+    'claude-opus-5-5-medium\tClaude Opus 5.5 (Medium)',
+    'claude-opus-5-5-high\tClaude Opus 5.5 (High)',
+    'claude-opus-5-6-low\tClaude Opus 5.6 (Low)',
+    'claude-opus-5-6-medium\tClaude Opus 5.6 (Medium)',
+    'claude-opus-5-6-high\tClaude Opus 5.6 (High)',
+  ].join('\n')));
+
+  const opusHelium = catalog.OPTIONS.find((o) => o.value === 'gemini-pro-orchestrator-opus-helium');
+  const opusNeon = catalog.OPTIONS.find((o) => o.value === 'gemini-pro-orchestrator-opus-neon');
+  assert.ok(opusHelium);
+  assert.ok(opusNeon);
+  assert.equal(opusHelium.label, 'Orchestrator (Opus → Helium)');
+  assert.equal(opusNeon.label, 'Orchestrator (Opus → Neon)');
+  assert.match(opusHelium.description ?? '', /Opus 5\.6/);
+  assert.equal(opusHelium.effort?.default, 'medium');
+  assert.deepEqual(opusHelium.effort?.values.map((v) => v.value), ['low', 'medium', 'high']);
+  assert.equal(opusHelium.contextWindow, 1_000_000);
 });
 
 test('another family from agy models stays its own row under the same catalog', () => {

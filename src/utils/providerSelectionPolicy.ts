@@ -6,7 +6,7 @@ export type SelectableProvider = typeof SELECTABLE_PROVIDERS[number];
 /** Default Gemini 4 row. Effort-suffixed ids (`gemini-4-neon-<effort>`) collapse onto their stem. */
 export const GEMINI_MODEL_ID = 'gemini-4-neon';
 
-const GEMINI_SUFIX_FAMILY = /^(gemini-4-(?:hydrogen|neon|carbon)|claude-(?:opus|sonnet)-5-5)-(low|medium|high|xhigh)$/;
+const GEMINI_SUFIX_FAMILY = /^(gemini-(?:4-(?:hydrogen|neon|carbon)|helium)|claude-(?:opus|sonnet)-\d+(?:-\d+)*)-(low|medium|high|xhigh)$/;
 
 /** Old menu rows or raw CLI init events stored the level in the model id. The chip owns it now. */
 export function canonicalGeminiModel(model: string | null | undefined): string | null {
