@@ -223,10 +223,11 @@ test('зимнее оформление поля ввода: высокий сн
   assert.match(snowfallBlock, /height:\s*clamp\(160px,\s*24vh,\s*220px\)/);
 });
 
-test('кнопка выбора модели не схлопывается до нуля и не заезжает под соседние кнопки', () => {
+test('кнопки режима, размышления и модели компактны и не схлопываются друг под друга', () => {
   const modelWrapTag = composerSource.match(/<div\s+ref=\{modelDropdownRef\}[^>]*>/)?.[0] ?? '';
   assert.match(modelWrapTag, /\bcomposer-model-wrap\b/, 'у обёртки выбора модели должен быть класс composer-model-wrap');
   assert.doesNotMatch(modelWrapTag, /\bmin-w-0\b/, 'min-w-0 на обёртке модели сжимает её до 0px под EffortControl');
+  assert.match(composerSource, /<SessionProviderLogo[\s\S]*?composer-chip-label truncate/, 'у кнопки модели должен быть значок провайдера и сворачиваемая подпись');
 
   const wrapBlock = css.match(/\.composer-model-wrap\s*\{([^}]*)\}/)?.[1] ?? '';
   assert.match(wrapBlock, /min-width:\s*[1-9][\d.]*(?:rem|px)/, 'у .composer-model-wrap должен быть ненулевой min-width');
@@ -236,12 +237,19 @@ test('кнопка выбора модели не схлопывается до 
 
   assert.match(
     css,
+    /\.composer-chip\.glass-pill\.composer-chip-iconic\s*\{[^}]*width:\s*36px/,
+    'режим работы и размышление должны быть компактными круглыми кнопками-иконками',
+  );
+
+  assert.match(
+    css,
     /\.composer-tools\s*>\s*:not\(\.composer-model-wrap\)\s*\{[^}]*flex-shrink:\s*0/,
     'остальные кнопки ряда (включая «+» в Tooltip) не должны сжиматься',
   );
 
-  const medium = css.match(/@container composer \(max-width: (\d+)px\)\s*\{\s*\.composer-meters\s*\{([^}]*)\}/);
-  assert.ok(medium, 'при средней ширине поля ввода показания должны уходить на отдельную строку');
-  assert.ok(Number(medium[1]) >= 760, 'порог переноса показаний слишком узкий для десктопа с кнопкой «Рабочий стол»');
-  assert.match(medium[2], /flex-basis:\s*100%/);
+  const compactModel = css.match(/@container composer \(max-width: (\d+)px\)\s*\{([\s\S]*?)\n {2}\}/);
+  assert.ok(compactModel, 'при сужении поля ввода кнопка модели должна сворачиваться в значок провайдера');
+  assert.ok(Number(compactModel[1]) >= 680, 'порог сворачивания модели в значок слишком узкий для десктопа с кнопкой «Рабочий стол»');
+  assert.match(compactModel[2], /\.composer-chip\.glass-pill\.composer-chip-model\s*\{[^}]*width:\s*36px/);
+  assert.match(compactModel[2], /\.composer-chip-model \.composer-chip-label[\s\S]*display:\s*none/);
 });

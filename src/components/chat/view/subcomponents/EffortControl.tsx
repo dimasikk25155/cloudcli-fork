@@ -92,7 +92,7 @@ export default function EffortControl({ modelLabel, effort, defaultEffort, optio
         в окне по нажатию. Значок — не молния: она у режима работы. */}
     <button ref={anchor} type="button" className={`${CHIP_ICONIC} composer-chip-effort`}
       aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? popupId : undefined}
-      aria-label={`Уровень размышления: ${label}`} title="Уровень размышления"
+      aria-label={`Уровень размышления: ${label}`} title={`Уровень размышления: ${label}`}
       onClick={() => setOpen(value => !value)}>
       <Brain size={16} aria-hidden="true" /><ChipLabel>{label}</ChipLabel>
     </button>

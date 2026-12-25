@@ -1789,7 +1789,7 @@
 
   .composer-model-wrap {
     flex: 0 1 auto;
-    min-width: 5.5rem;
+    min-width: 6.5rem;
     max-width: 100%;
   }
 
@@ -1828,12 +1828,24 @@
     white-space: nowrap;
   }
 
+  /* Режим работы (молния/спидометр) и уровень размышления (мозг) —
+     компактные круглые кнопки-иконки, чтобы в ряду оставалось больше места
+     под модель и показания. Подпись — в tooltip, aria-label и меню. */
+  .composer-chip.glass-pill.composer-chip-iconic {
+    width: 36px;
+    padding: 0;
+  }
+
+  .composer-chip.glass-pill.composer-chip-iconic .composer-chip-label {
+    display: none;
+  }
+
   /* Название модели сжимается и обрезается многоточием, но держит читаемый
-     минимум (5.5rem = 88px), чтобы пилюля не схлопывалась до нуля и не
+     минимум (6.5rem = 104px), чтобы пилюля не схлопывалась до нуля и не
      заезжала под соседнюю кнопку уровня размышления. */
   .composer-chip.glass-pill.composer-chip-model {
     flex-shrink: 1;
-    min-width: 5.5rem;
+    min-width: 6.5rem;
     max-width: 100%;
   }
 
@@ -1853,14 +1865,24 @@
     height: 40px;
   }
 
-  /* При средней ширине поля ввода (кнопка «Рабочий стол» рядом, открытый
-     сайдбар или узкое окно) показания уходят на верхнюю строку, освобождая
-     ряд кнопок для выбора модели без обрезки и наложения. */
-  @container composer (max-width: 840px) {
-    .composer-meters {
-      order: -1;
-      flex-basis: 100%;
-      flex-wrap: wrap;
+  /* Когда поле ввода сжимается (кнопка «Рабочий стол», открытый сайдбар,
+     узкое окно), кнопка модели тоже сворачивается в круглый значок провайдера:
+     все пять кнопок, показания и отправка умещаются в один ряд без переноса. */
+  @container composer (max-width: 720px) {
+    .composer-model-wrap {
+      min-width: 0;
+      flex-shrink: 0;
+    }
+
+    .composer-chip.glass-pill.composer-chip-model {
+      width: 36px;
+      min-width: 36px;
+      padding: 0;
+    }
+
+    .composer-chip-model .composer-chip-label,
+    .composer-chip-model .composer-chip-chevron {
+      display: none;
     }
   }
 
@@ -1873,6 +1895,17 @@
 
     .composer-chip.glass-pill.composer-chip-iconic {
       width: 36px;
+      padding: 0;
+    }
+
+    .composer-model-wrap {
+      min-width: 0;
+      flex-shrink: 0;
+    }
+
+    .composer-chip.glass-pill.composer-chip-model {
+      width: 36px;
+      min-width: 36px;
       padding: 0;
     }
 
@@ -1892,6 +1925,17 @@
 
     .composer-chip.glass-pill.composer-chip-iconic {
       width: 36px;
+      padding: 0;
+    }
+
+    .composer-model-wrap {
+      min-width: 0;
+      flex-shrink: 0;
+    }
+
+    .composer-chip.glass-pill.composer-chip-model {
+      width: 36px;
+      min-width: 36px;
       padding: 0;
     }
 

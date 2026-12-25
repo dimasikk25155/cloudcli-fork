@@ -54,6 +54,7 @@ import PromptCacheChip from './PromptCacheChip';
 import EffortControl from './EffortControl';
 import ComposerWinterFrost from './ComposerWinterFrost';
 import UsageLimitsBadge from './UsageLimitsBadge';
+import SessionProviderLogo from '../../../llm-logo-provider/SessionProviderLogo';
 import { queuedHoldLabel } from '../../queued/queuedHoldLabel';
 import QueuedMessageCard from './QueuedMessageCard';
 import MemorySuggestionBanner from '../../../attention/memory/MemorySuggestionBanner';
@@ -869,9 +870,14 @@ export default function ChatComposer({
                   aria-haspopup="menu"
                   aria-expanded={isModelDropdownOpen}
                   aria-label={`${t('input.selectModel')}: ${selectedModelLabel ?? t('input.modelLabel')}`}
-                  title={t('input.selectModel')}
+                  title={`${t('input.selectModel')}: ${selectedModelLabel ?? t('input.modelLabel')}`}
                 >
-                  <span className="truncate">{selectedModelLabel ?? t('input.modelLabel')}</span>
+                  <SessionProviderLogo
+                    provider={provider}
+                    model={model}
+                    className="h-4 w-4 shrink-0"
+                  />
+                  <span className="composer-chip-label truncate">{selectedModelLabel ?? t('input.modelLabel')}</span>
                   <ChevronDown className={`composer-chip-chevron h-3 w-3 text-muted-foreground transition-transform ${isModelDropdownOpen ? 'rotate-180' : ''}`} />
                 </button>
 
