@@ -32,6 +32,8 @@ type RecentChatsListProps = {
   dismissedRows?: RecentChatRow[];
   onRestoreDismissed?: (sessionId: string) => void;
   onResetFeed?: () => void;
+  /** True when clicking ✕ archives the session globally (synced with projects and board). */
+  archiveOnClose?: boolean;
   onOpen: (row: RecentChatRow) => void;
   onClose: (row: RecentChatRow) => void;
   onUndo: () => void;
@@ -58,6 +60,7 @@ export default function RecentChatsList({
   dismissedRows = [],
   onRestoreDismissed,
   onResetFeed,
+  archiveOnClose = false,
   onOpen,
   onClose,
   onUndo,
@@ -102,7 +105,9 @@ export default function RecentChatsList({
           <span className="min-w-0 truncate">
             {undo.kind === 'reset'
               ? t('recent.feedCleared', 'Список очищен')
-              : t('recent.hiddenFromList', 'Скрыто из «Всех сессий»')}
+              : undo.kind === 'archive'
+                ? t('recent.archived', 'Чат в архиве')
+                : t('recent.hiddenFromList', 'Скрыто из «Всех сессий»')}
           </span>
           <button
             type="button"
@@ -337,7 +342,7 @@ export default function RecentChatsList({
             aria-current={isSelected ? 'true' : undefined}
             className={cn(
               'group flex items-center gap-1 rounded-ui-md transition-colors',
-              isSelected ? 'bg-primary/10' : 'hover:bg-accent/50',
+              isSelected ? 'bg-primary text-primary-foreground shadow-sm' : 'hover:bg-accent/50',
             )}
           >
             <button
@@ -357,13 +362,21 @@ export default function RecentChatsList({
                 size="sm"
               />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[11px] leading-tight text-muted-foreground" data-recent-project>
+                <span
+                  className={cn(
+                    'block truncate text-[11px] leading-tight',
+                    isSelected ? 'text-primary-foreground/75' : 'text-muted-foreground',
+                  )}
+                  data-recent-project
+                >
                   {row.projectName}
                 </span>
                 <span
                   className={cn(
-                    'block truncate text-[13px] leading-snug text-foreground',
-                    row.unread ? 'font-semibold' : 'font-normal',
+                    'block truncate text-[13px] leading-snug',
+                    isSelected
+                      ? 'font-semibold text-primary-foreground'
+                      : cn('text-foreground', row.unread ? 'font-semibold' : 'font-normal'),
                   )}
                   data-recent-title
                 >
@@ -375,10 +388,17 @@ export default function RecentChatsList({
             <button
               type="button"
               onClick={() => onClose(row)}
-              aria-label={t('recent.hideFromList', 'Скрыть из «Всех сессий»')}
-              title={t('recent.hideFromList', 'Скрыть из «Всех сессий»')}
+              aria-label={archiveOnClose
+                ? t('recent.closeChat', 'Архивировать чат')
+                : t('recent.hideFromList', 'Скрыть из «Всех сессий»')}
+              title={archiveOnClose
+                ? t('recent.closeChat', 'Архивировать чат')
+                : t('recent.hideFromList', 'Скрыть из «Всех сессий»')}
               className={cn(
-                'relative mr-1 flex flex-shrink-0 touch-manipulation items-center justify-center rounded-ui-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
+                'relative mr-1 flex flex-shrink-0 touch-manipulation items-center justify-center rounded-ui-md transition-colors',
+                isSelected
+                  ? 'text-primary-foreground/80 hover:bg-primary-foreground/15 hover:text-primary-foreground'
+                  : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                 isMobile ? 'h-11 w-11' : 'h-7 w-7 opacity-60 group-hover:opacity-100',
               )}
             >

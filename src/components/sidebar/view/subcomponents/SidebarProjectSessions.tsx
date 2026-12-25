@@ -25,7 +25,7 @@ import SidebarSessionItem from './SidebarSessionItem';
  * It lives inside the card link, so it is a span (no button inside <a>) and
  * swallows pointer/click events: no navigation, no reorder drag.
  */
-function PinToggle({ sessionId, pinned }: { sessionId: string; pinned: boolean }) {
+function PinToggle({ sessionId, pinned, selected = false }: { sessionId: string; pinned: boolean; selected?: boolean }) {
   const key = actionKeys.sidebarPin(sessionId);
   const pending = useActionPending(key);
   const toggle = () => {
@@ -57,12 +57,18 @@ function PinToggle({ sessionId, pinned }: { sessionId: string; pinned: boolean }
           toggle();
         }
       }}
-      className={`-mr-1 grid h-4 w-4 flex-shrink-0 place-items-center rounded hover:bg-accent ${
+      className={`-mr-1 grid h-4 w-4 flex-shrink-0 place-items-center rounded ${
+        selected ? 'hover:bg-primary-foreground/15' : 'hover:bg-accent'
+      } ${
         pending
-          ? 'cursor-wait text-primary opacity-100'
+          ? `cursor-wait opacity-100 ${selected ? 'text-primary-foreground' : 'text-primary'}`
           : pinned
-            ? 'cursor-pointer text-primary'
-            : 'cursor-pointer text-muted-foreground opacity-0 focus:opacity-100 group-hover/pin:opacity-100 [@media(hover:none)]:opacity-40'
+            ? `cursor-pointer ${selected ? 'text-primary-foreground' : 'text-primary'}`
+            : `cursor-pointer opacity-0 focus:opacity-100 group-hover/pin:opacity-100 ${
+                selected
+                  ? 'text-primary-foreground/75 [@media(hover:none)]:opacity-60'
+                  : 'text-muted-foreground [@media(hover:none)]:opacity-40'
+              }`
       }`}
     >
       {pending ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <Pin className="h-3 w-3" aria-hidden />}
@@ -260,7 +266,11 @@ export default function SidebarProjectSessions({
               session={session}
               index={index}
               pinControl={groupsOn ? (
-                <PinToggle sessionId={String(session.id)} pinned={pins.includes(String(session.id))} />
+                <PinToggle
+                  sessionId={String(session.id)}
+                  pinned={pins.includes(String(session.id))}
+                  selected={selectedId === String(session.id)}
+                />
               ) : undefined}
               isDragging={drag?.sessionId === String(session.id)}
               dragOffsetY={drag?.sessionId === String(session.id) ? drag.offsetY : 0}

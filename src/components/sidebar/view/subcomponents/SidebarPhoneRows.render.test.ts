@@ -30,10 +30,10 @@ const session = {
   __provider: 'claude',
 };
 
-const render = () => renderToStaticMarkup(React.createElement(SidebarProjectItem, {
+const render = (selectedSession: typeof session | null = null) => renderToStaticMarkup(React.createElement(SidebarProjectItem, {
   project,
   selectedProject: null,
-  selectedSession: null,
+  selectedSession: selectedSession as never,
   isExpanded: true,
   isDeleting: false,
   isStarred: true,
@@ -96,4 +96,20 @@ test('the computer sidebar keeps its sizes: 28 px icon, 14 px names', () => {
   assert.doesNotMatch(desktop.slice(0, 4000), /h-\[3\.25rem\]/);
   const desktopRow = html.slice(html.indexOf('hidden md:block'));
   assert.match(desktopRow, /truncate text-sm font-normal text-foreground">Пункты под спойлер/);
+});
+
+test('the open session card gets a solid primary fill with high-contrast text on desktop and phone', () => {
+  const html = render(session);
+  const desktopRow = html.slice(html.indexOf('hidden md:block'));
+  assert.match(desktopRow, /data-selected="true"/);
+  assert.match(desktopRow, /aria-current="page"/);
+  assert.match(desktopRow, /bg-primary text-primary-foreground/);
+  assert.match(desktopRow, /font-semibold text-primary-foreground">Пункты под спойлер/);
+  assert.doesNotMatch(desktopRow, /bg-primary\/5/);
+
+  const phoneRow = html.slice(html.indexOf('class="md:hidden"', html.indexOf('data-session-row')), html.indexOf('hidden md:block'));
+  assert.match(phoneRow, /data-selected="true"/);
+  assert.match(phoneRow, /bg-primary text-primary-foreground/);
+  assert.match(phoneRow, /font-semibold text-primary-foreground">Пункты под спойлер/);
+  assert.doesNotMatch(phoneRow, /bg-primary\/5/);
 });

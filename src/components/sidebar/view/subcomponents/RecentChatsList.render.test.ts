@@ -54,6 +54,9 @@ test('an unnamed chat reads «Новая сессия»; unread is bold; the ope
   assert.ok(titleOf(2));
   assert.match(html, /data-recent-chat="s3"[^>]*aria-current="true"|aria-current="true"[^>]*data-recent-chat="s3"/);
   assert.equal(html.match(/aria-current/g)?.length, 1);
+  const openTag = tagWith(html, 'data-recent-chat="s3"');
+  assert.ok(classesOf(openTag).has('bg-primary'), 'open row uses solid primary fill');
+  assert.ok(classesOf(openTag).has('text-primary-foreground'), 'open row uses contrasting foreground');
 });
 
 test('the status dot shows only when showStatus is on', () => {

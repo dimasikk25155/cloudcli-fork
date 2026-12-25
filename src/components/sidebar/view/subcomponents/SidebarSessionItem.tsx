@@ -10,7 +10,7 @@ import type { SessionWithProvider } from '../../types/types';
 import { agentLabel } from '../../utils/agentLabel';
 import type { SessionLinkRef } from '../../../../../shared/session-links';
 import { createSessionViewModel, getSessionLinkLines } from '../../utils/utils';
-import SessionProviderLogo, { isQwenModel } from '../../../llm-logo-provider/SessionProviderLogo';
+import SessionProviderLogo, { isQwenModel, resolveLogoProvider } from '../../../llm-logo-provider/SessionProviderLogo';
 import { useModEnabled } from '../../../../hooks/useModEnabled';
 import { useActionPending } from '../../../../hooks/useActionQueue';
 import { actionKeys, reliableActionQueue } from '../../../../utils/reliableActionQueue';
@@ -116,9 +116,22 @@ export default function SidebarSessionItem({
     ? 'Qwen'
     : t(`projects.providers.${session.__provider}`, session.__provider);
 
+  const logoProvider = resolveLogoProvider(session.__provider, session.model);
+  const isTiledProviderLogo = logoProvider === 'claude' || logoProvider === 'qwen';
+
   const ProviderMark = () => (
     <Tooltip content={providerLabel} position="top">
-      <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-muted-foreground" aria-label={providerLabel}>
+      <span
+        className={cn(
+          'flex h-4 w-4 flex-shrink-0 items-center justify-center',
+          isSelected
+            ? isTiledProviderLogo
+              ? 'rounded-[4px] ring-1 ring-primary-foreground/30'
+              : 'text-primary-foreground'
+            : 'text-muted-foreground',
+        )}
+        aria-label={providerLabel}
+      >
         <SessionProviderLogo provider={session.__provider} model={session.model} className="h-3.5 w-3.5" />
       </span>
     </Tooltip>
@@ -145,7 +158,12 @@ export default function SidebarSessionItem({
   const linkProps = (onActivate: () => void) => ({
     role: 'link' as const,
     tabIndex: 0,
-    className: 'block min-w-0 cursor-pointer truncate py-0.5 text-[11px] leading-tight text-muted-foreground hover:text-foreground hover:underline',
+    className: cn(
+      'block min-w-0 cursor-pointer truncate py-0.5 text-[11px] leading-tight hover:underline',
+      isSelected
+        ? 'text-primary-foreground/80 hover:text-primary-foreground'
+        : 'text-muted-foreground hover:text-foreground',
+    ),
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => event.stopPropagation(),
     onClick: (event: { preventDefault: () => void; stopPropagation: () => void }) => {
       event.preventDefault();
@@ -171,7 +189,13 @@ export default function SidebarSessionItem({
     return (
       <div className="mt-0.5 flex min-w-0 flex-col gap-0.5">
         {agentCaption && (
-          <span data-session-agent className="block min-w-0 truncate py-0.5 text-[11px] leading-tight text-primary">
+          <span
+            data-session-agent
+            className={cn(
+              'block min-w-0 truncate py-0.5 text-[11px] leading-tight',
+              isSelected ? 'font-medium text-primary-foreground/90' : 'text-primary',
+            )}
+          >
             {agentCaption}
           </span>
         )}
@@ -214,7 +238,14 @@ export default function SidebarSessionItem({
   // The rank is the card's pinned position, not a live activity ranking — it
   // only moves when a session is created or the user drags the card.
   const RankMark = () => (
-    <span className="flex h-4 min-w-4 flex-shrink-0 items-center justify-center rounded-[3px] border border-muted-foreground/30 px-0.5 text-[10px] leading-none text-muted-foreground">
+    <span
+      className={cn(
+        'flex h-4 min-w-4 flex-shrink-0 items-center justify-center rounded-[3px] border px-0.5 text-[10px] leading-none',
+        isSelected
+          ? 'border-primary-foreground/35 bg-primary-foreground/15 font-semibold text-primary-foreground'
+          : 'border-muted-foreground/30 text-muted-foreground',
+      )}
+    >
       {index + 1}
     </span>
   );
@@ -289,7 +320,7 @@ export default function SidebarSessionItem({
             <div
               role="status"
               aria-label={t('tooltips.activeSessionIndicator')}
-              className="h-2 w-2 animate-pulse rounded-full bg-success"
+              className="h-2 w-2 animate-pulse rounded-full bg-success ring-2 ring-background"
             />
           </Tooltip>
         </div>
@@ -297,16 +328,19 @@ export default function SidebarSessionItem({
 
       <div className="md:hidden">
         <div
+          aria-current={isSelected ? 'page' : undefined}
+          data-selected={isSelected ? 'true' : undefined}
           className={cn(
             // Phone rows: taller card (23.11); 15 px name and narrow margins (29.11)
             // so a longer part of the chat name fits on a full-width drawer.
-            'px-2 py-3 ml-1.5 mr-1 my-1 rounded-ui-md bg-card border active:scale-[0.98] transition-all duration-fast ease-ui relative',
-            isSelected ? 'bg-primary/5 border-primary/20' : '',
-            !isSelected && isProcessing
-              ? 'border-border/60 bg-muted/20'
-              : !isSelected && sessionView.isActive
-              ? 'border-success/30 bg-success/5'
-              : 'border-border/30',
+            'px-2 py-3 ml-1.5 mr-1 my-1 rounded-ui-md border active:scale-[0.98] transition-all duration-fast ease-ui relative',
+            isSelected
+              ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+              : isProcessing
+                ? 'border-border/60 bg-muted/20'
+                : sessionView.isActive
+                  ? 'border-success/30 bg-success/5'
+                  : 'border-border/30 bg-card',
           )}
           onClick={selectMobileSession}
         >
@@ -332,11 +366,14 @@ export default function SidebarSessionItem({
                       onCancelEditingSession();
                     }
                   }}
-                  className="min-w-0 flex-1 rounded-ui-sm border border-border bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                  className="min-w-0 flex-1 rounded-ui-sm border border-border bg-background px-2 py-1 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                   autoFocus
                 />
                 <button
-                  className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui-sm bg-success/10 active:scale-95"
+                  className={cn(
+                    'flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui-sm active:scale-95',
+                    isSelected ? 'bg-background/90' : 'bg-success/10',
+                  )}
                   onClick={(event) => {
                     event.stopPropagation();
                     saveEditedSession();
@@ -346,7 +383,10 @@ export default function SidebarSessionItem({
                   <Check className="h-3.5 w-3.5 text-success" />
                 </button>
                 <button
-                  className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui-sm bg-secondary active:scale-95"
+                  className={cn(
+                    'flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui-sm active:scale-95',
+                    isSelected ? 'bg-background/90' : 'bg-secondary',
+                  )}
                   onClick={(event) => {
                     event.stopPropagation();
                     onCancelEditingSession();
@@ -361,22 +401,47 @@ export default function SidebarSessionItem({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <ProviderMark />
-                    <div className="min-w-0 flex-1 truncate text-[15px] font-normal leading-snug text-foreground">{sessionView.sessionName}</div>
+                    <div
+                      className={cn(
+                        'min-w-0 flex-1 truncate text-[15px] leading-snug',
+                        isSelected ? 'font-semibold text-primary-foreground' : 'font-normal text-foreground',
+                      )}
+                    >
+                      {sessionView.sessionName}
+                    </div>
                     {isProcessing ? (
                       <span className="ml-auto flex-shrink-0">
                         <Tooltip content={t('tooltips.processingSessionIndicator', 'Processing session')} position="top">
-                          <span className="flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground">
+                          <span
+                            className={cn(
+                              'flex h-5 w-5 items-center justify-center rounded-md',
+                              isSelected ? 'text-primary-foreground/85' : 'text-muted-foreground',
+                            )}
+                          >
                             <Loader2 className="h-3 w-3 animate-spin" />
                           </span>
                         </Tooltip>
                       </span>
                     ) : compactSessionAge && (
-                      <span className="ml-auto flex-shrink-0 text-xs text-muted-foreground">{compactSessionAge}</span>
+                      <span
+                        className={cn(
+                          'ml-auto flex-shrink-0 text-xs',
+                          isSelected ? 'text-primary-foreground/80' : 'text-muted-foreground',
+                        )}
+                      >
+                        {compactSessionAge}
+                      </span>
                     )}
                   </div>
                   <div className="mt-0.5 flex items-center">
                     {sessionView.messageCount > 0 && (
-                      <Badge variant="secondary" className="px-1 py-0 text-xs">
+                      <Badge
+                        variant="secondary"
+                        className={cn(
+                          'px-1 py-0 text-xs',
+                          isSelected && 'border-transparent bg-primary-foreground/15 text-primary-foreground',
+                        )}
+                      >
                         {sessionView.messageCount}
                       </Badge>
                     )}
@@ -387,8 +452,9 @@ export default function SidebarSessionItem({
                 <button
                   disabled={isRenaming}
                   className={cn(
-                    'ml-1 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui-md bg-muted/50 transition-transform active:scale-95',
-                    isRenaming ? 'cursor-wait opacity-100' : 'opacity-70',
+                    'ml-1 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui-md transition-transform active:scale-95',
+                    isSelected ? 'bg-primary-foreground/15' : 'bg-muted/50',
+                    isRenaming ? 'cursor-wait opacity-100' : isSelected ? 'opacity-90' : 'opacity-70',
                   )}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -401,14 +467,17 @@ export default function SidebarSessionItem({
                   title={isRenaming ? 'Запрос отправлен, пожалуйста, ожидайте…' : t('tooltips.editSessionName')}
                 >
                   {isRenaming ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                    <Loader2 className={cn('h-3.5 w-3.5 animate-spin', isSelected ? 'text-primary-foreground' : 'text-primary')} />
                   ) : (
-                    <Edit2 className="h-3.5 w-3.5 text-muted-foreground" />
+                    <Edit2 className={cn('h-3.5 w-3.5', isSelected ? 'text-primary-foreground' : 'text-muted-foreground')} />
                   )}
                 </button>
 
                 <button
-                  className="ml-1 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui-md bg-muted/50 opacity-70 transition-transform active:scale-95"
+                  className={cn(
+                    'ml-1 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui-md transition-transform active:scale-95',
+                    isSelected ? 'bg-primary-foreground/15 opacity-90' : 'bg-muted/50 opacity-70',
+                  )}
                   onClick={(event) => {
                     event.stopPropagation();
                     onDeleteSession(session, sessionView.sessionName);
@@ -416,7 +485,7 @@ export default function SidebarSessionItem({
                   title={t('tooltips.closeSession', 'Архивировать или удалить')}
                 >
                   {/* ✕ opens «Архивировать / Удалить навсегда»; a red bin read as instant deletion (23.11). */}
-                  <X className="h-3.5 w-3.5 text-muted-foreground" />
+                  <X className={cn('h-3.5 w-3.5', isSelected ? 'text-primary-foreground' : 'text-muted-foreground')} />
                 </button>
               </>
             )}
@@ -427,17 +496,20 @@ export default function SidebarSessionItem({
       <div className="hidden md:block">
         <a
           href={`/session/${session.id}`}
+          aria-current={isSelected ? 'page' : undefined}
+          data-selected={isSelected ? 'true' : undefined}
           // Native link dragging would hijack the reorder gesture.
           draggable={false}
           className={cn(
             buttonVariants({ variant: 'ghost' }),
-            'h-auto w-full justify-start rounded-ui-md border bg-card p-2 text-left font-normal transition-all duration-fast ease-ui',
-            isSelected ? 'border-primary/20 bg-primary/5' : 'border-border/30',
-            !isSelected && isProcessing
-              ? 'border-border/60 bg-muted/20 hover:bg-muted/25'
-              : !isSelected && sessionView.isActive
-                ? 'border-success/30 bg-success/5 hover:bg-success/10'
-                : 'hover:bg-accent/50',
+            'h-auto w-full justify-start rounded-ui-md border p-2 text-left font-normal transition-all duration-fast ease-ui',
+            isSelected
+              ? 'border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 hover:text-primary-foreground'
+              : isProcessing
+                ? 'border-border/60 bg-muted/20 hover:bg-muted/25'
+                : sessionView.isActive
+                  ? 'border-success/30 bg-success/5 hover:bg-success/10'
+                  : 'border-border/30 bg-card hover:bg-accent/50',
           )}
           // Left-click keeps in-app navigation; Ctrl/Cmd/middle-click and the
           // native right-click menu use the href to open a new tab/window.
@@ -453,7 +525,14 @@ export default function SidebarSessionItem({
             <ProviderMark />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1 truncate text-sm font-normal text-foreground">{sessionView.sessionName}</div>
+                <div
+                  className={cn(
+                    'min-w-0 flex-1 truncate text-sm',
+                    isSelected ? 'font-semibold text-primary-foreground' : 'font-normal text-foreground',
+                  )}
+                >
+                  {sessionView.sessionName}
+                </div>
                 {isProcessing ? (
                   <span
                     className={cn(
@@ -462,7 +541,12 @@ export default function SidebarSessionItem({
                     )}
                   >
                     <Tooltip content={t('tooltips.processingSessionIndicator', 'Processing session')} position="top">
-                      <span className="flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground">
+                      <span
+                        className={cn(
+                          'flex h-5 w-5 items-center justify-center rounded-md',
+                          isSelected ? 'text-primary-foreground/85' : 'text-muted-foreground',
+                        )}
+                      >
                         <Loader2 className="h-3 w-3 animate-spin" />
                       </span>
                     </Tooltip>
@@ -470,7 +554,8 @@ export default function SidebarSessionItem({
                 ) : compactSessionAge && (
                   <span
                     className={cn(
-                      'ml-auto flex-shrink-0 text-[11px] text-muted-foreground transition-opacity duration-200',
+                      'ml-auto flex-shrink-0 text-[11px] transition-opacity duration-200',
+                      isSelected ? 'text-primary-foreground/80' : 'text-muted-foreground',
                       isEditing ? 'opacity-0' : 'group-hover:opacity-0',
                     )}
                   >
@@ -479,7 +564,17 @@ export default function SidebarSessionItem({
                 )}
               </div>
               <div className="mt-0.5 flex items-center">
-                {sessionView.messageCount > 0 && <Badge variant="secondary" className="px-1 py-0 text-xs">{sessionView.messageCount}</Badge>}
+                {sessionView.messageCount > 0 && (
+                  <Badge
+                    variant="secondary"
+                    className={cn(
+                      'px-1 py-0 text-xs',
+                      isSelected && 'border-transparent bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/20',
+                    )}
+                  >
+                    {sessionView.messageCount}
+                  </Badge>
+                )}
               </div>
               {renderSessionLinks(false)}
             </div>
@@ -508,11 +603,14 @@ export default function SidebarSessionItem({
                     }
                   }}
                   onClick={(event) => event.stopPropagation()}
-                  className="w-32 rounded-ui-sm border border-border bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                  className="w-32 rounded-ui-sm border border-border bg-background px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                   autoFocus
                 />
                 <button
-                  className="flex h-6 w-6 items-center justify-center rounded-ui-sm bg-success/10 transition-colors duration-fast ease-ui hover:bg-success/20"
+                  className={cn(
+                    'flex h-6 w-6 items-center justify-center rounded-ui-sm transition-colors duration-fast ease-ui',
+                    isSelected ? 'bg-background/90 hover:bg-background' : 'bg-success/10 hover:bg-success/20',
+                  )}
                   onClick={(event) => {
                     event.stopPropagation();
                     saveEditedSession();
@@ -522,7 +620,10 @@ export default function SidebarSessionItem({
                   <Check className="h-3 w-3 text-success" />
                 </button>
                 <button
-                  className="flex h-6 w-6 items-center justify-center rounded-ui-sm bg-secondary transition-colors duration-fast ease-ui hover:bg-secondary/70"
+                  className={cn(
+                    'flex h-6 w-6 items-center justify-center rounded-ui-sm transition-colors duration-fast ease-ui',
+                    isSelected ? 'bg-background/90 hover:bg-background' : 'bg-secondary hover:bg-secondary/70',
+                  )}
                   onClick={(event) => {
                     event.stopPropagation();
                     onCancelEditingSession();
@@ -537,7 +638,10 @@ export default function SidebarSessionItem({
                 <button
                   disabled={isRenaming}
                   className={cn(
-                    'flex h-6 w-6 items-center justify-center rounded-ui-sm bg-secondary transition-colors duration-fast ease-ui hover:bg-secondary/70',
+                    'flex h-6 w-6 items-center justify-center rounded-ui-sm transition-colors duration-fast ease-ui',
+                    isSelected
+                      ? 'bg-primary-foreground/15 hover:bg-primary-foreground/25'
+                      : 'bg-secondary hover:bg-secondary/70',
                     isRenaming && 'cursor-wait opacity-100',
                   )}
                   onClick={(event) => {
@@ -551,15 +655,17 @@ export default function SidebarSessionItem({
                   title={isRenaming ? 'Запрос отправлен, пожалуйста, ожидайте…' : t('tooltips.editSessionName')}
                 >
                   {isRenaming ? (
-                    <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                    <Loader2 className={cn('h-3 w-3 animate-spin', isSelected ? 'text-primary-foreground' : 'text-primary')} />
                   ) : (
-                    <Edit2 className="h-3 w-3 text-muted-foreground" />
+                    <Edit2 className={cn('h-3 w-3', isSelected ? 'text-primary-foreground' : 'text-muted-foreground')} />
                   )}
                 </button>
                 <button
                   className={cn(
                     'flex h-6 w-6 items-center justify-center rounded-ui-sm transition-colors duration-fast ease-ui',
-                    'bg-secondary hover:bg-secondary/70',
+                    isSelected
+                      ? 'bg-primary-foreground/15 hover:bg-primary-foreground/25'
+                      : 'bg-secondary hover:bg-secondary/70',
                   )}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -567,7 +673,7 @@ export default function SidebarSessionItem({
                   }}
                   title={t('tooltips.closeSession', 'Архивировать или удалить')}
                 >
-                  <X className="h-3 w-3 text-muted-foreground" />
+                  <X className={cn('h-3 w-3', isSelected ? 'text-primary-foreground' : 'text-muted-foreground')} />
                 </button>
               </>
             )}
