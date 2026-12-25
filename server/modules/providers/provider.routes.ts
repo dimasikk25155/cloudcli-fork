@@ -2,7 +2,12 @@ import express, { type Request, type Response } from 'express';
 
 import { appConfigDb, projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { assertCanLinkNewChild, linkSession, relatedSessionIds } from '@/modules/session-links/index.js';
-import { canAccessProject, canAccessSession, chatRunRegistry } from '@/modules/websocket/index.js';
+import {
+  broadcastSessionEvent,
+  canAccessProject,
+  canAccessSession,
+  chatRunRegistry,
+} from '@/modules/websocket/index.js';
 import { providerAuthService } from '@/modules/providers/services/provider-auth.service.js';
 import { providerCapabilitiesService } from '@/modules/providers/services/provider-capabilities.service.js';
 import { mcpServerNamesByScope, providerMcpService, redactMcpServerSecrets } from '@/modules/providers/services/mcp.service.js';
@@ -895,6 +900,17 @@ router.put(
   }),
 );
 
+const broadcastAttentionChanged = (sessionId: string): void => {
+  try {
+    broadcastSessionEvent(
+      JSON.stringify({ kind: 'attention_changed', sessionId, timestamp: new Date().toISOString() }),
+      sessionId,
+    );
+  } catch {
+    // Non-fatal in unit tests or when websocket server is not attached.
+  }
+};
+
 router.delete(
   '/sessions/:sessionId',
   asyncHandler(async (req: Request, res: Response) => {
@@ -907,6 +923,7 @@ router.delete(
       deletedFromDisk,
     });
     broadcastLinkedCards(linked);
+    broadcastAttentionChanged(sessionId);
     res.json(createApiSuccessResponse(result));
   }),
 );
@@ -917,6 +934,7 @@ router.post(
     const sessionId = parseSessionId(req.params.sessionId);
     const result = sessionsService.restoreSessionById(sessionId);
     broadcastLinkedCards(relatedSessionIds(sessionId));
+    broadcastAttentionChanged(sessionId);
     res.json(createApiSuccessResponse(result));
   }),
 );

@@ -44,7 +44,7 @@ export type BoardContextMenuProps = {
   onOpenSession: (row: RecentChatRow) => void;
   onRequestRename: (row: RecentChatRow) => void;
   onTogglePinSession: (sessionId: string) => void;
-  onHideSession: (row: RecentChatRow) => void;
+  onHideSession?: (row: RecentChatRow) => void;
   onArchiveSession: (row: RecentChatRow) => void;
   onNewSession?: (project: Project) => void;
   onOpenProject?: (project: Project) => void;
@@ -212,18 +212,20 @@ export default function BoardContextMenu({
             <Copy className="h-3.5 w-3.5 text-muted-foreground" />
             <span>Скопировать название</span>
           </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={itemCls}
-            onClick={() => {
-              onHideSession(target.row);
-              onClose();
-            }}
-          >
-            <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />
-            <span>Скрыть с доски</span>
-          </button>
+          {onHideSession && (
+            <button
+              type="button"
+              role="menuitem"
+              className={itemCls}
+              onClick={() => {
+                onHideSession(target.row);
+                onClose();
+              }}
+            >
+              <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />
+              <span>Скрыть с доски</span>
+            </button>
+          )}
           <div className="my-1 border-t border-border/60" />
           <button
             type="button"

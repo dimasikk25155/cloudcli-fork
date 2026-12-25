@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
   Ban,
-  EyeOff,
   GripVertical,
   Layers,
   LayoutGrid,
@@ -22,6 +22,7 @@ import ProjectIcon from '../app-icon/ProjectIcon';
 import AttentionStatusDot from '../attention/view/AttentionStatusDot';
 import HomeAllProjectsFolder from '../home/HomeAllProjectsFolder';
 import { isHomeJunkProject } from '../home/homeProjectsModel';
+import type { ArchivedSessionListItem } from '../sidebar/types/types';
 import type { RecentChatRow, RecentChatsUndo } from '../sidebar/utils/recentChats';
 
 import BoardContextMenu, { type BoardContextMenuTarget } from './BoardContextMenu';
@@ -70,7 +71,7 @@ const DENSITY_GRID_STYLE: Record<BoardDensity, React.CSSProperties> = {
   spacious: { gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 390px))', gap: '16px' },
 };
 
-type OpenPopover = null | 'view' | 'excluded' | 'hidden';
+type OpenPopover = null | 'view' | 'excluded' | 'archived';
 
 type ActiveCardDrag = {
   projectId: string;
@@ -86,6 +87,8 @@ export type HomeBoardViewProps = {
   projects: Project[];
   rows: RecentChatRow[];
   dismissedRows: RecentChatRow[];
+  archivedSessions?: ArchivedSessionListItem[];
+  archivedSessionsLoading?: boolean;
   excludedProjectIds: string[];
   config: HomeBoardConfig;
   filter: BoardStatusFilter;
@@ -112,6 +115,8 @@ export type HomeBoardViewProps = {
   onCloseChat: (row: RecentChatRow) => void;
   onRenameSession: (sessionId: string, title: string) => Promise<void>;
   onArchiveSession: (row: RecentChatRow) => void | Promise<void>;
+  onRestoreArchivedSession?: (sessionId: string) => void | Promise<void>;
+  onOpenArchivedSession?: (session: ArchivedSessionListItem) => void;
   onRestoreDismissed: (sessionId: string) => void;
   onToggleExcludeProject: (projectId: string) => void;
   onResetFeed: () => void;
@@ -126,6 +131,8 @@ export default function HomeBoardView({
   projects,
   rows,
   dismissedRows,
+  archivedSessions = [],
+  archivedSessionsLoading = false,
   excludedProjectIds,
   config,
   filter,
@@ -152,6 +159,8 @@ export default function HomeBoardView({
   onCloseChat,
   onRenameSession,
   onArchiveSession,
+  onRestoreArchivedSession,
+  onOpenArchivedSession,
   onRestoreDismissed,
   onToggleExcludeProject,
   onResetFeed,
@@ -168,6 +177,7 @@ export default function HomeBoardView({
   const suppressClickUntilRef = useRef(0);
 
   const [popover, setPopover] = useState<OpenPopover>(null);
+  const [archiveQuery, setArchiveQuery] = useState('');
   const [confirmResetLayout, setConfirmResetLayout] = useState(false);
   const confirmResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [folderOpen, setFolderOpen] = useState(false);
@@ -403,7 +413,22 @@ export default function HomeBoardView({
     if (popover !== 'view' && confirmResetLayout) {
       setConfirmResetLayout(false);
     }
-  }, [popover, confirmResetLayout]);
+    if (popover !== 'archived' && archiveQuery) {
+      setArchiveQuery('');
+    }
+  }, [popover, confirmResetLayout, archiveQuery]);
+
+  const filteredArchivedSessions = useMemo(() => {
+    const q = archiveQuery.trim().toLowerCase();
+    const list = q
+      ? archivedSessions.filter(
+          (session) =>
+            session.sessionTitle.toLowerCase().includes(q) ||
+            session.projectDisplayName.toLowerCase().includes(q),
+        )
+      : archivedSessions;
+    return list.slice(0, 60);
+  }, [archiveQuery, archivedSessions]);
 
   useEffect(() => () => {
     if (confirmResetTimerRef.current !== null) {
@@ -682,10 +707,10 @@ export default function HomeBoardView({
                     type="button"
                     onClick={(event) => {
                       event.stopPropagation();
-                      onCloseChat(row);
+                      onArchiveSession(row);
                     }}
-                    title="Скрыть с рабочего стола (не удаляет)"
-                    aria-label="Скрыть с рабочего стола"
+                    title="В архив (уберёт с рабочего стола и из проекта)"
+                    aria-label="Архивировать сессию"
                     className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/15 hover:text-destructive group-hover:opacity-100 focus:opacity-100"
                   >
                     <X className="h-3 w-3" />
@@ -853,17 +878,20 @@ export default function HomeBoardView({
 
           <button
             type="button"
-            onClick={() => togglePopover('hidden')}
-            title="Скрытые сессии"
+            data-board-archive-button
+            onClick={() => togglePopover('archived')}
+            title="Архив сессий"
+            aria-label="Архив сессий"
             className={cn(
               'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs transition-colors',
-              popover === 'hidden'
+              popover === 'archived'
                 ? 'border-primary/40 bg-accent text-primary'
                 : 'border-border bg-card/60 text-muted-foreground hover:text-foreground',
             )}
           >
-            <EyeOff className="h-3 w-3" />
-            <span className="font-mono text-[10px] text-primary">{dismissedRows.length}</span>
+            <Archive className="h-3 w-3" />
+            <span className="hidden xl:inline">Архив</span>
+            <span className="font-mono text-[10px] text-primary">{archivedSessions.length}</span>
           </button>
 
           <button
@@ -1017,42 +1045,107 @@ export default function HomeBoardView({
             </div>
           )}
 
-          {popover === 'hidden' && (
+          {popover === 'archived' && (
             <div
               role="dialog"
-              aria-label="Скрытые сессии"
-              className="absolute right-0 top-9 z-40 max-h-80 w-80 overflow-y-auto rounded-lg border border-border bg-popover p-2.5 shadow-xl"
+              aria-label="Архив сессий"
+              data-board-archive-popover
+              className="absolute right-0 top-9 z-40 max-h-96 w-80 overflow-y-auto rounded-lg border border-border bg-popover p-2.5 shadow-xl"
             >
               <div className="mb-2 flex items-center justify-between px-1">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Скрытые с рабочего стола ({dismissedRows.length})
+                  Архив ({archivedSessions.length})
                 </span>
               </div>
-              {dismissedRows.length === 0 ? (
-                <div className="px-2 py-4 text-center text-xs text-muted-foreground">
-                  Скрытых сессий нет.
-                </div>
-              ) : (
-                dismissedRows.map((row) => (
-                  <div
-                    key={row.sessionId}
-                    className="flex items-center gap-2 rounded-md border-b border-border/40 px-1.5 py-2 last:border-b-0"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-xs font-medium text-foreground">
-                        {row.title || 'Новая сессия'}
-                      </div>
-                      <div className="truncate text-[11px] text-muted-foreground">{row.projectName}</div>
-                    </div>
+              {archivedSessions.length > 5 && (
+                <div className="mb-2 flex h-7 items-center gap-1.5 rounded-md border border-border bg-input/70 px-2">
+                  <Search className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={archiveQuery}
+                    onChange={(event) => setArchiveQuery(event.target.value)}
+                    placeholder="Поиск в архиве…"
+                    aria-label="Поиск в архиве"
+                    className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
+                  />
+                  {archiveQuery && (
                     <button
                       type="button"
-                      onClick={() => onRestoreDismissed(row.sessionId)}
-                      className="flex-shrink-0 rounded-md border border-primary/35 bg-accent px-2 py-1 text-[11px] font-medium text-primary hover:border-primary"
+                      onClick={() => setArchiveQuery('')}
+                      aria-label="Очистить поиск в архиве"
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              )}
+              {archivedSessionsLoading && archivedSessions.length === 0 ? (
+                <div className="px-2 py-4 text-center text-xs text-muted-foreground">
+                  Загружаю архив…
+                </div>
+              ) : filteredArchivedSessions.length === 0 ? (
+                <div className="px-2 py-4 text-center text-xs text-muted-foreground">
+                  {archiveQuery.trim() ? 'В архиве ничего не нашлось.' : 'В архиве пока пусто.'}
+                </div>
+              ) : (
+                filteredArchivedSessions.map((session) => (
+                  <div
+                    key={session.sessionId}
+                    className="flex items-center gap-2 rounded-md border-b border-border/40 px-1.5 py-2 last:border-b-0"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenArchivedSession?.(session);
+                        setPopover(null);
+                      }}
+                      className="min-w-0 flex-1 text-left transition-colors hover:text-primary"
+                    >
+                      <div className="truncate text-xs font-medium text-foreground">
+                        {session.sessionTitle || 'Новая сессия'}
+                      </div>
+                      <div className="truncate text-[11px] text-muted-foreground">
+                        {session.projectDisplayName}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={restoring}
+                      onClick={() => { void onRestoreArchivedSession?.(session.sessionId); }}
+                      className="flex-shrink-0 rounded-md border border-primary/35 bg-accent px-2 py-1 text-[11px] font-medium text-primary hover:border-primary disabled:opacity-50"
                     >
                       Вернуть
                     </button>
                   </div>
                 ))
+              )}
+              {dismissedRows.length > 0 && (
+                <div className="mt-2 border-t border-border/60 pt-2">
+                  <div className="mb-1 px-1 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Скрытые ранее ({dismissedRows.length})
+                  </div>
+                  {dismissedRows.map((row) => (
+                    <div
+                      key={row.sessionId}
+                      className="flex items-center gap-2 rounded-md border-b border-border/40 px-1.5 py-1.5 last:border-b-0"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-medium text-foreground">
+                          {row.title || 'Новая сессия'}
+                        </div>
+                        <div className="truncate text-[11px] text-muted-foreground">{row.projectName}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onRestoreDismissed(row.sessionId)}
+                        className="flex-shrink-0 rounded-md border border-border px-2 py-1 text-[11px] font-medium text-foreground hover:bg-muted/60"
+                      >
+                        Вернуть
+                      </button>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           )}
@@ -1084,7 +1177,11 @@ export default function HomeBoardView({
           className="flex items-center justify-center gap-3 border-b border-primary/25 bg-accent/80 px-4 py-1.5 text-xs text-foreground"
         >
           <span>
-            {undo.kind === 'reset' ? 'Рабочий стол очищен — завершённые скрыты' : 'Скрыто с рабочего стола (не удалено)'}
+            {undo.kind === 'reset'
+              ? 'Рабочий стол очищен — завершённые скрыты'
+              : undo.kind === 'archive'
+                ? 'Чат в архиве (убран с рабочего стола и из проектов)'
+                : 'Скрыто с рабочего стола (не удалено)'}
           </span>
           <button
             type="button"
@@ -1198,7 +1295,6 @@ export default function HomeBoardView({
         onOpenSession={onOpenSession}
         onRequestRename={(row) => setRenameTarget({ sessionId: row.sessionId, title: row.title || '' })}
         onTogglePinSession={onTogglePinSession}
-        onHideSession={onCloseChat}
         onArchiveSession={onArchiveSession}
         onNewSession={onNewSession}
         onOpenProject={onProjectSelect}

@@ -104,11 +104,39 @@ test('HomeBoardView renders freeform canvas with resize handle and without pin b
   assert.doesNotMatch(html, /data-pulse-toggle/);
   assert.match(html, /Закрепить панель справа\?/);
   assert.match(html, /Все проекты/);
-  assert.match(html, /aria-label="Скрыть с рабочего стола"/);
+  assert.match(html, /data-board-archive-button/);
+  assert.match(html, /aria-label="Архивировать сессию"/);
+  assert.doesNotMatch(html, /aria-label="Скрыть с рабочего стола"/);
   assert.doesNotMatch(html, /aria-label="Закрепить проект"/);
   assert.doesNotMatch(html, /aria-label="Открепить проект"/);
   assert.doesNotMatch(html, /aria-label="Закрепить сессию"/);
   assert.doesNotMatch(html, /aria-label="Открепить сессию"/);
+});
+
+test('HomeBoardView shows archived count on header button and archive undo banner', () => {
+  const html = renderToStaticMarkup(React.createElement(HomeBoardView, {
+    ...baseBoardProps,
+    config: DEFAULT_HOME_BOARD_CONFIG,
+    archivedSessions: [
+      {
+        sessionId: 'arch-1',
+        provider: 'claude',
+        projectId: 'claude-agent',
+        projectPath: '/tmp/claude-agent',
+        projectDisplayName: 'claude agent',
+        sessionTitle: 'Старая сессия',
+        createdAt: null,
+        updatedAt: null,
+        lastActivity: null,
+        isProjectArchived: false,
+      },
+    ],
+    undo: { kind: 'archive', sessionId: 's-1', title: 'Новый дизайн' },
+  }));
+
+  assert.match(html, /data-board-archive-button[\s\S]*?>1</);
+  assert.match(html, /Чат в архиве \(убран с рабочего стола и из проектов\)/);
+  assert.match(html, />Вернуть</);
 });
 
 test('HomeBoardView preserves wide saved card coordinates, hides one-click align button, and shows layout undo banner', () => {
@@ -243,6 +271,7 @@ test('MobileHomeBoardView hides Pulse for non-admins and MobilePulseSheet shows 
   assert.match(adminFeedHtml, /data-mobile-pulse-trigger/);
   assert.match(adminFeedHtml, /data-mobile-board-project="claude-agent"/);
   assert.match(adminFeedHtml, /Все проекты/);
+  assert.match(adminFeedHtml, /aria-label="Архивировать сессию"/);
   assert.doesNotMatch(adminFeedHtml, /aria-label="Закрепить проект"/);
 
   const employeeFeedHtml = renderToStaticMarkup(React.createElement(MobileHomeBoardView, {

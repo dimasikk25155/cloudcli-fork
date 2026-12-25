@@ -101,6 +101,8 @@ type SidebarContentProps = {
   archivedProjects: ArchivedProjectListItem[];
   archivedSessions: ArchivedSessionListItem[];
   archivedSessionsCount: number;
+  archivedProjectFilter?: string | null;
+  onClearArchivedProjectFilter?: () => void;
   isArchivedSessionsLoading: boolean;
   searchFilter: string;
   onSearchFilterChange: (value: string) => void;
@@ -143,6 +145,8 @@ export default function SidebarContent({
   archivedProjects,
   archivedSessions,
   archivedSessionsCount,
+  archivedProjectFilter = null,
+  onClearArchivedProjectFilter,
   isArchivedSessionsLoading,
   searchFilter,
   onSearchFilterChange,
@@ -174,6 +178,10 @@ export default function SidebarContent({
   t,
 }: SidebarContentProps) {
   const groupedArchivedSessions = groupArchivedSessionsByProject(archivedSessions);
+  const filteredArchiveProjectName = archivedProjectFilter
+    ? (projects.find((project) => project.projectId === archivedProjectFilter)?.displayName ?? null)
+    : null;
+  const scopedArchivedCount = archivedProjects.length + archivedSessions.length;
   // Ширина на компьютере — тянется за правый край (SidebarResizeHandle);
   // на телефоне панель — шторка своей ширины, ручки нет.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -327,25 +335,53 @@ export default function SidebarContent({
                 <Archive className="h-6 w-6 text-muted-foreground" />
               </div>
               <h3 className="mb-2 text-base font-medium text-foreground md:mb-1">
-                {archivedSessionsCount > 0
-                  ? t('archived.noMatchingSessions', 'No matching archived items')
-                  : t('archived.emptyTitle', 'No archived items')}
+                {archivedProjectFilter && !searchFilter.trim()
+                  ? (filteredArchiveProjectName
+                      ? `В архиве «${filteredArchiveProjectName}» пусто`
+                      : 'В архиве проекта пусто')
+                  : archivedSessionsCount > 0
+                    ? t('archived.noMatchingSessions', 'No matching archived items')
+                    : t('archived.emptyTitle', 'No archived items')}
               </h3>
               <p className="text-sm text-muted-foreground">
-                {archivedSessionsCount > 0
-                  ? t('archived.tryDifferentSearch', 'Try a different search term.')
-                  : t('archived.emptyDescription', 'Archived workspaces and sessions will appear here when you hide them from the active list.')}
+                {archivedProjectFilter && !searchFilter.trim()
+                  ? 'Заархивированные чаты этого проекта появятся здесь — их всегда можно вернуть.'
+                  : archivedSessionsCount > 0
+                    ? t('archived.tryDifferentSearch', 'Try a different search term.')
+                    : t('archived.emptyDescription', 'Archived workspaces and sessions will appear here when you hide them from the active list.')}
               </p>
+              {archivedProjectFilter && onClearArchivedProjectFilter && archivedSessionsCount > 0 && (
+                <button
+                  type="button"
+                  data-archive-show-all
+                  onClick={onClearArchivedProjectFilter}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-primary/35 bg-accent px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:border-primary"
+                >
+                  Показать весь архив ({archivedSessionsCount})
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-3 px-2">
-              <div className="flex items-center justify-between px-1">
-                <p className="text-xs text-muted-foreground">
-                  {`${archivedSessionsCount} ${t(
-                    archivedSessionsCount === 1 ? 'archived.sessionCountOne' : 'archived.sessionCountOther',
-                    archivedSessionsCount === 1 ? 'archived item' : 'archived items',
-                  )}`}
+              <div className="flex items-center justify-between gap-2 px-1">
+                <p className="min-w-0 truncate text-xs text-muted-foreground">
+                  {filteredArchiveProjectName
+                    ? `Архив: ${filteredArchiveProjectName} (${scopedArchivedCount})`
+                    : `${archivedSessionsCount} ${t(
+                        archivedSessionsCount === 1 ? 'archived.sessionCountOne' : 'archived.sessionCountOther',
+                        archivedSessionsCount === 1 ? 'archived item' : 'archived items',
+                      )}`}
                 </p>
+                {archivedProjectFilter && onClearArchivedProjectFilter && (
+                  <button
+                    type="button"
+                    data-archive-show-all
+                    onClick={onClearArchivedProjectFilter}
+                    className="flex-shrink-0 text-xs font-medium text-primary hover:underline"
+                  >
+                    Весь архив ({archivedSessionsCount})
+                  </button>
+                )}
               </div>
               {archivedProjects.map((project) => {
                 const projectSessions = getAllSessions(project);

@@ -415,7 +415,7 @@ export default function PulsePanel({
         onOpenSession={onOpenSession}
         onRequestRename={(row) => setRenameTarget({ sessionId: row.sessionId, title: row.title || '' })}
         onTogglePinSession={onTogglePinSession}
-        onHideSession={onHideSession ?? noop}
+        onHideSession={onHideSession}
         onArchiveSession={onArchiveSession ?? noop}
       />
 

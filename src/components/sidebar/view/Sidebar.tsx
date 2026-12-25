@@ -10,6 +10,7 @@ import { useSidebarGroupsSync } from '../groups/useSidebarGroups';
 import { useSidebarController } from '../hooks/useSidebarController';
 import { useSidebarAutoHideControl } from '../hooks/useSidebarAutoHide';
 import { useRecentChats } from '../hooks/useRecentChats';
+import { archivedSessionsStore } from '../utils/archivedSessionsStore';
 import { SessionMoveContext } from '../sessionMove/SessionMoveContext';
 import { SessionMoveLayer } from '../sessionMove/SessionMoveLayer';
 import { useSessionMoveController } from '../sessionMove/useSessionMoveController';
@@ -92,6 +93,10 @@ function Sidebar({
     archivedProjects,
     archivedSessions,
     archivedSessionsCount,
+    archivedCountByProject,
+    archivedProjectFilter,
+    openProjectArchive,
+    clearArchivedProjectFilter,
     isArchivedSessionsLoading,
     toggleProject,
     reorderProjectSessions,
@@ -229,6 +234,10 @@ function Sidebar({
     projects,
     query: debouncedSearchQuery,
     selectedSessionId: selectedSession?.id ? String(selectedSession.id) : null,
+    onSessionArchived: onSessionDelete,
+    onSessionRestored: () => {
+      void onRefresh();
+    },
   });
   const recentListProps: ComponentProps<typeof RecentChatsList> = {
     rows: recentChats.rows,
@@ -246,13 +255,14 @@ function Sidebar({
     dismissedRows: recentChats.dismissedRows,
     onRestoreDismissed: recentChats.restoreDismissed,
     onResetFeed: recentChats.resetFeed,
+    archiveOnClose: true,
     onOpen: openRecentChat,
     onClose: (row: RecentChatRow) => {
       void sessionIdeasGate.guardClose({
         sessionId: row.sessionId,
         sessionTitle: row.title || row.item.title || 'Чат',
-        actionKind: 'hide',
-        proceed: () => recentChats.closeChat(row),
+        actionKind: 'archive',
+        proceed: () => { void recentChats.archiveChat(row); },
       });
     },
     onUndo: recentChats.restoreLast,
@@ -316,6 +326,8 @@ function Sidebar({
     onDeleteSession: (session, sessionName) => {
       showDeleteSessionConfirmation(null, session.id, sessionName, session.__provider);
     },
+    archivedCountByProject,
+    onOpenProjectArchive: openProjectArchive,
     t,
   };
 
@@ -384,6 +396,8 @@ function Sidebar({
             archivedProjects={archivedProjects}
             archivedSessions={archivedSessions}
             archivedSessionsCount={archivedSessionsCount}
+            archivedProjectFilter={archivedProjectFilter}
+            onClearArchivedProjectFilter={clearArchivedProjectFilter}
             isArchivedSessionsLoading={isArchivedSessionsLoading}
             searchFilter={searchFilter}
             onSearchFilterChange={setSearchFilter}
@@ -420,7 +434,10 @@ function Sidebar({
             onOpenAttention={attentionOn ? openAttentionHub : undefined}
             sidebarInboxLayout={sidebarInboxLayout}
             onToggleSidebarLayout={() => setPreference('sidebarInboxLayout', !sidebarInboxLayout)}
-            onQuickArchivedSession={(sessionId) => onSessionDelete?.(sessionId)}
+            onQuickArchivedSession={(sessionId) => {
+              onSessionDelete?.(sessionId);
+              void archivedSessionsStore.refresh();
+            }}
             projectListProps={projectListProps}
             t={t}
           />

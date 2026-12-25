@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 
-import { api } from '../../../utils/api';
+import { api, authenticatedFetch } from '../../../utils/api';
 import { actionKeys, reliableActionQueue, runFetchAttempt } from '../../../utils/reliableActionQueue';
 import { usePaletteOps } from '../../../contexts/PaletteOpsContext';
 import type { Project, ProjectSession, LLMProvider } from '../../../types/app';
 import type { SessionActivityMap } from '../../../hooks/useSessionProtection';
 import type {
-  ArchivedProjectListItem,
   ArchivedSessionListItem,
   DeleteProjectConfirmation,
   ProjectSortOrder,
@@ -38,23 +37,16 @@ import {
 } from '../utils/utils';
 import { sortProjects } from '../utils/projectSort';
 import { isSidebarView, readSidebarView, writeSidebarView } from '../utils/recentChats';
+import {
+  readStoredRecentFeedConfig,
+  RECENT_FEED_CONFIG_VERSION,
+  restoreDismissedChat,
+  writeStoredRecentFeedConfig,
+} from '../utils/recentFeedConfig';
+import { archivedSessionsStore, useArchivedSessions } from '../utils/archivedSessionsStore';
 import { attentionStore } from '../../attention/useAttention';
 import { onProjectSessionsRequest, setOpenSidebarProject } from '../utils/openProjectSessions';
 import { useSidebarGroups } from '../groups/useSidebarGroups';
-
-type ArchivedSessionsApiPayload = {
-  success?: boolean;
-  data?: {
-    sessions?: ArchivedSessionListItem[];
-  };
-};
-
-type ArchivedProjectsApiPayload = {
-  success?: boolean;
-  data?: {
-    projects?: ArchivedProjectListItem[];
-  };
-};
 
 type UseSidebarControllerArgs = {
   projects: Project[];
@@ -117,9 +109,13 @@ export function useSidebarController({
   const [deleteConfirmation, setDeleteConfirmation] = useState<DeleteProjectConfirmation | null>(null);
   const [sessionDeleteConfirmation, setSessionDeleteConfirmation] = useState<SessionDeleteConfirmation | null>(null);
   const [searchMode, setSearchMode] = useState<SidebarSearchMode>(readSidebarView);
-  const [archivedProjects, setArchivedProjects] = useState<ArchivedProjectListItem[]>([]);
-  const [archivedSessions, setArchivedSessions] = useState<ArchivedSessionListItem[]>([]);
-  const [isArchivedSessionsLoading, setIsArchivedSessionsLoading] = useState(false);
+  const [archivedProjectFilter, setArchivedProjectFilter] = useState<string | null>(null);
+  const {
+    archivedProjects,
+    archivedSessions,
+    loading: isArchivedSessionsLoading,
+    refresh: fetchArchivedSessions,
+  } = useArchivedSessions(true);
   // Project groups the user unfolded in the Running view. That view keeps
   // every folder shut until a click, so this set is opt-in, not opt-out.
   const [expandedJournalProjects, setExpandedJournalProjects] = useState<Set<string>>(
@@ -175,7 +171,19 @@ export function useSidebarController({
     if (isSidebarView(searchMode)) {
       writeSidebarView(searchMode);
     }
+    if (searchMode !== 'archived') {
+      setArchivedProjectFilter(null);
+    }
   }, [searchMode]);
+
+  const openProjectArchive = useCallback((projectId: string) => {
+    setArchivedProjectFilter(projectId);
+    setSearchMode('archived');
+  }, []);
+
+  const clearArchivedProjectFilter = useCallback(() => {
+    setArchivedProjectFilter(null);
+  }, []);
 
   // Раскрытый проект шторки — для кнопки «новый чат» нижней панели.
   useEffect(() => {
@@ -260,40 +268,6 @@ export function useSidebarController({
   useEffect(() => {
     onRefreshRef.current = onRefresh;
   }, [onRefresh]);
-
-  const fetchArchivedSessions = useCallback(async () => {
-    setIsArchivedSessionsLoading(true);
-
-    try {
-      const [archivedProjectsResponse, archivedSessionsResponse] = await Promise.all([
-        api.archivedProjects(),
-        api.getArchivedSessions(),
-      ]);
-
-      if (!archivedProjectsResponse.ok) {
-        throw new Error(`Failed to load archived projects: ${archivedProjectsResponse.status}`);
-      }
-
-      if (!archivedSessionsResponse.ok) {
-        throw new Error(`Failed to load archived sessions: ${archivedSessionsResponse.status}`);
-      }
-
-      const archivedProjectsPayload = (await archivedProjectsResponse.json()) as ArchivedProjectsApiPayload;
-      const archivedSessionsPayload = (await archivedSessionsResponse.json()) as ArchivedSessionsApiPayload;
-      const nextProjects = Array.isArray(archivedProjectsPayload.data?.projects) ? archivedProjectsPayload.data.projects : [];
-      const archivedProjectIds = new Set(nextProjects.map((project) => project.projectId));
-      const nextStandaloneSessions = Array.isArray(archivedSessionsPayload.data?.sessions)
-        ? archivedSessionsPayload.data.sessions.filter((session) => !session.projectId || !archivedProjectIds.has(session.projectId))
-        : [];
-
-      setArchivedProjects(nextProjects);
-      setArchivedSessions(nextStandaloneSessions);
-    } catch (error) {
-      console.error('[Sidebar] Failed to load archived sessions:', error);
-    } finally {
-      setIsArchivedSessionsLoading(false);
-    }
-  }, []);
 
   const expandJournalProject = useCallback((projectId: string) => {
     setExpandedJournalProjects((previous) => {
@@ -385,10 +359,6 @@ export function useSidebarController({
 
     void migrateLegacyStars();
   }, [onRefresh]);
-
-  useEffect(() => {
-    void fetchArchivedSessions();
-  }, [fetchArchivedSessions]);
 
   useEffect(() => {
     if (searchMode !== 'archived') {
@@ -686,13 +656,25 @@ export function useSidebarController({
     return filterProjects(baseProjects, debouncedSearchQuery);
   }, [debouncedSearchQuery, sortedProjects, runningProjects, searchMode]);
 
+  const archivedCountByProject = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const session of archivedSessions) {
+      if (!session.projectId) continue;
+      counts.set(session.projectId, (counts.get(session.projectId) ?? 0) + 1);
+    }
+    return counts;
+  }, [archivedSessions]);
+
   const filteredArchivedSessions = useMemo(() => {
+    const scoped = archivedProjectFilter
+      ? archivedSessions.filter((session) => session.projectId === archivedProjectFilter)
+      : archivedSessions;
     const normalizedSearch = debouncedSearchQuery.trim().toLowerCase();
     if (!normalizedSearch) {
-      return archivedSessions;
+      return scoped;
     }
 
-    return archivedSessions.filter((session) => {
+    return scoped.filter((session) => {
       const searchableFields = [
         session.sessionTitle,
         session.projectDisplayName,
@@ -702,9 +684,12 @@ export function useSidebarController({
 
       return searchableFields.some((value) => value.toLowerCase().includes(normalizedSearch));
     });
-  }, [archivedSessions, debouncedSearchQuery]);
+  }, [archivedProjectFilter, archivedSessions, debouncedSearchQuery]);
 
   const filteredArchivedProjects = useMemo(() => {
+    if (archivedProjectFilter) {
+      return [];
+    }
     const normalizedSearch = debouncedSearchQuery.trim().toLowerCase();
     if (!normalizedSearch) {
       return archivedProjects;
@@ -734,7 +719,7 @@ export function useSidebarController({
         ].some((value) => value.toLowerCase().includes(normalizedSearch));
       });
     });
-  }, [archivedProjects, debouncedSearchQuery]);
+  }, [archivedProjectFilter, archivedProjects, debouncedSearchQuery]);
 
   const startEditing = useCallback((project: Project) => {
     // `editingProject` is keyed by projectId so it stays stable across
@@ -937,6 +922,7 @@ export function useSidebarController({
 
   const restoreArchivedSession = useCallback(async (sessionId: string) => {
     try {
+      archivedSessionsStore.removeSessionOptimistic(sessionId);
       const response = await api.restoreSession(sessionId);
       if (!response.ok) {
         const errorText = await response.text();
@@ -944,12 +930,27 @@ export function useSidebarController({
           status: response.status,
           error: errorText,
         });
+        void fetchArchivedSessions();
         alert(t('messages.restoreSessionFailed', 'Failed to restore session. Please try again.'));
         return;
       }
 
-      // «Недавние» reads the status list: bring the chat back there now, not
-      // at the next 20 s poll.
+      // Clear any legacy board-local dismissal so the restored session returns to the board too.
+      const storedFeedConfig = readStoredRecentFeedConfig();
+      if (storedFeedConfig && sessionId in storedFeedConfig.dismissed) {
+        const nextConfig = {
+          ...restoreDismissedChat(storedFeedConfig, sessionId),
+          version: RECENT_FEED_CONFIG_VERSION,
+          updatedAt: Math.max(Date.now(), (storedFeedConfig.updatedAt ?? 0) + 1),
+        };
+        writeStoredRecentFeedConfig(nextConfig);
+        void authenticatedFetch('/api/settings/ui-preferences', {
+          method: 'PUT',
+          body: JSON.stringify({ recentFeedConfig: JSON.stringify(nextConfig) }),
+        }).catch(() => undefined);
+      }
+
+      // «Недавние» and «Рабочий стол» read the status list: bring the chat back there now.
       void attentionStore.refresh();
       await Promise.all([
         Promise.resolve(onRefresh()),
@@ -957,6 +958,7 @@ export function useSidebarController({
       ]);
     } catch (error) {
       console.error('[Sidebar] Error restoring session:', error);
+      void fetchArchivedSessions();
       alert(t('messages.restoreSessionError', 'Error restoring session. Please try again.'));
     }
   }, [fetchArchivedSessions, onRefresh, t]);
@@ -1041,6 +1043,10 @@ export function useSidebarController({
     archivedProjects: filteredArchivedProjects,
     archivedSessions: filteredArchivedSessions,
     archivedSessionsCount: archivedProjects.length + archivedSessions.length,
+    archivedCountByProject,
+    archivedProjectFilter,
+    openProjectArchive,
+    clearArchivedProjectFilter,
     isArchivedSessionsLoading,
     toggleProject,
     reorderProjectSessions,

@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { UI_PREFERENCES_SYNC_EVENT, type UiPreferencesSyncDetail } from '../../../hooks/uiPreferencesStore';
-import { authenticatedFetch } from '../../../utils/api';
+import { api, authenticatedFetch } from '../../../utils/api';
 import type { Project } from '../../../types/app';
 import type { AttentionItem } from '../../attention/types';
 import { attentionStore } from '../../attention/useAttention';
+import { archivedSessionsStore } from '../utils/archivedSessionsStore';
 import {
   buildDismissedRecentChats,
   buildRecentChats,
   maxRecentActivityAt,
+  RECENT_ERROR_MS,
   recentBaselineForTopN,
   recentStoreSource,
   type RecentChatRow,
@@ -34,25 +36,31 @@ import {
 export const RECENT_UNDO_MS = 6_000;
 
 type UseRecentChatsInput = {
-  /** True only while the «Все сессии» tab is open. */
+  /** True only while the «Все сессии» tab or workspace board is open. */
   enabled: boolean;
   projects: Project[];
   /** Search query (already debounced). */
   query: string;
   selectedSessionId: string | null;
+  /** Called optimistically when a session is archived from this feed so sidebar projects stay in sync. */
+  onSessionArchived?: (sessionId: string) => void;
+  /** Called after restoring an archived session (or rolling back a failed archive) to refresh sidebar projects. */
+  onSessionRestored?: (sessionId: string) => void | Promise<void>;
 };
 
 /**
- * Data of the «Все сессии» tab: live feed filtered by a zero-baseline cutoff
- * (`sinceAt`), project exclusions (with `million-dollar-idea` pre-excluded),
- * and tab-local dismissed chats. ✕ hides a chat ONLY inside this tab and never
- * touches the global Archive.
+ * Data of the «Все сессии» tab and «Рабочий стол»: live feed filtered by a
+ * zero-baseline cutoff (`sinceAt`) and project exclusions, with synced real
+ * archiving (`archiveChat` / `restoreArchived`) that keeps the board and left
+ * sidebar projects in lockstep.
  */
 export function useRecentChats({
   enabled,
   projects,
   query,
   selectedSessionId,
+  onSessionArchived,
+  onSessionRestored,
 }: UseRecentChatsInput): {
   rows: RecentChatRow[];
   dismissedRows: RecentChatRow[];
@@ -61,6 +69,8 @@ export function useRecentChats({
   excludedProjectIds: string[];
   toggleExcludeProject: (projectId: string) => void;
   closeChat: (row: RecentChatRow) => void;
+  archiveChat: (row: RecentChatRow) => Promise<boolean>;
+  restoreArchived: (sessionId: string) => Promise<boolean>;
   restoreDismissed: (sessionId: string) => void;
   resetFeed: () => void;
   undo: RecentChatsUndo | null;
@@ -78,7 +88,11 @@ export function useRecentChats({
   configRef.current = config;
   const [serverChecked, setServerChecked] = useState(false);
   const [undo, setUndo] = useState<RecentChatsUndo | null>(null);
+  const [optimisticArchivedIds, setOptimisticArchivedIds] = useState<Set<string>>(() => new Set());
+  const [restoring, setRestoring] = useState(false);
+  const [error, setError] = useState<'archive' | 'restore' | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const errorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const localMutatedRef = useRef(false);
   const savesInFlightRef = useRef(0);
 
@@ -205,6 +219,34 @@ export function useRecentChats({
 
   useEffect(() => () => {
     if (undoTimer.current) clearTimeout(undoTimer.current);
+    if (errorTimer.current) clearTimeout(errorTimer.current);
+  }, []);
+
+  // Once the server drops an archived session from the live attention list,
+  // forget its optimistic hide so restoring it later brings it right back.
+  useEffect(() => {
+    if (optimisticArchivedIds.size === 0) return;
+    const present = new Set(items.map((item) => item.sessionId));
+    let changed = false;
+    const next = new Set<string>();
+    for (const id of optimisticArchivedIds) {
+      if (present.has(id)) {
+        next.add(id);
+      } else {
+        changed = true;
+      }
+    }
+    if (changed) {
+      setOptimisticArchivedIds(next);
+    }
+  }, [items, optimisticArchivedIds]);
+
+  const scheduleError = useCallback((kind: 'archive' | 'restore') => {
+    setError(kind);
+    if (errorTimer.current) clearTimeout(errorTimer.current);
+    errorTimer.current = setTimeout(() => {
+      setError((current) => (current === kind ? null : current));
+    }, RECENT_ERROR_MS);
   }, []);
 
   // While config is initializing or migrating, clamp to MAX_SAFE_INTEGER so
@@ -247,13 +289,14 @@ export function useRecentChats({
       ? buildRecentChats({
           items,
           projects,
+          closedIds: optimisticArchivedIds,
           keepId: selectedSessionId,
           sinceAt: effectiveSinceAt,
           excludedProjectIds: excludedSet,
           dismissed,
         })
       : []),
-    [dismissed, effectiveSinceAt, enabled, excludedSet, items, projects, selectedSessionId],
+    [dismissed, effectiveSinceAt, enabled, excludedSet, items, optimisticArchivedIds, projects, selectedSessionId],
   );
 
   const rows = useMemo(
@@ -261,6 +304,7 @@ export function useRecentChats({
       ? buildRecentChats({
           items,
           projects,
+          closedIds: optimisticArchivedIds,
           keepId: selectedSessionId,
           query,
           sinceAt: effectiveSinceAt,
@@ -268,7 +312,7 @@ export function useRecentChats({
           dismissed,
         })
       : all),
-    [all, dismissed, effectiveSinceAt, enabled, excludedSet, items, projects, query, selectedSessionId],
+    [all, dismissed, effectiveSinceAt, enabled, excludedSet, items, optimisticArchivedIds, projects, query, selectedSessionId],
   );
 
   const dismissedRows = useMemo(
@@ -294,6 +338,84 @@ export function useRecentChats({
     persistConfig(dismissRecentChat(getCurrentConfig(), row.sessionId, dismissedAt));
     scheduleUndo({ kind: 'dismiss', sessionId: row.sessionId, title: row.title });
   }, [getCurrentConfig, persistConfig, scheduleUndo]);
+
+  const archiveChat = useCallback(async (row: RecentChatRow): Promise<boolean> => {
+    setError(null);
+    setOptimisticArchivedIds((prev) => {
+      const next = new Set(prev);
+      next.add(row.sessionId);
+      return next;
+    });
+    onSessionArchived?.(row.sessionId);
+    scheduleUndo({ kind: 'archive', sessionId: row.sessionId, title: row.title });
+
+    try {
+      const response = await api.deleteSession(row.sessionId, false);
+      if (!response.ok) {
+        throw new Error(`Archive failed with status ${response.status}`);
+      }
+      await Promise.all([attentionStore.refresh(), archivedSessionsStore.refresh()]);
+      return true;
+    } catch (err) {
+      console.warn('[useRecentChats] Failed to archive session:', err);
+      setOptimisticArchivedIds((prev) => {
+        if (!prev.has(row.sessionId)) return prev;
+        const next = new Set(prev);
+        next.delete(row.sessionId);
+        return next;
+      });
+      setUndo((current) => (
+        current && current.kind === 'archive' && current.sessionId === row.sessionId ? null : current
+      ));
+      scheduleError('archive');
+      void Promise.resolve(onSessionRestored?.(row.sessionId));
+      return false;
+    }
+  }, [onSessionArchived, onSessionRestored, scheduleError, scheduleUndo]);
+
+  const restoreArchived = useCallback(async (sessionId: string): Promise<boolean> => {
+    if (restoring) return false;
+    setRestoring(true);
+    setError(null);
+    // Clear any legacy board-local dismissal so the restored chat also returns to the board.
+    const currentConfig = getCurrentConfig();
+    if (sessionId in currentConfig.dismissed) {
+      persistConfig({
+        ...restoreDismissedChat(currentConfig, sessionId),
+        version: RECENT_FEED_CONFIG_VERSION,
+      });
+    }
+    setOptimisticArchivedIds((prev) => {
+      if (!prev.has(sessionId)) return prev;
+      const next = new Set(prev);
+      next.delete(sessionId);
+      return next;
+    });
+    archivedSessionsStore.removeSessionOptimistic(sessionId);
+
+    try {
+      const response = await api.restoreSession(sessionId);
+      if (!response.ok) {
+        throw new Error(`Restore failed with status ${response.status}`);
+      }
+      setUndo((current) => (
+        current && current.kind === 'archive' && current.sessionId === sessionId ? null : current
+      ));
+      await Promise.all([
+        attentionStore.refresh(),
+        archivedSessionsStore.refresh(),
+        Promise.resolve(onSessionRestored?.(sessionId)),
+      ]);
+      return true;
+    } catch (err) {
+      console.warn('[useRecentChats] Failed to restore archived session:', err);
+      scheduleError('restore');
+      void archivedSessionsStore.refresh();
+      return false;
+    } finally {
+      setRestoring(false);
+    }
+  }, [getCurrentConfig, onSessionRestored, persistConfig, restoring, scheduleError]);
 
   const restoreDismissed = useCallback((sessionId: string) => {
     persistConfig(restoreDismissedChat(getCurrentConfig(), sessionId));
@@ -321,6 +443,10 @@ export function useRecentChats({
   const restoreLast = useCallback(() => {
     if (!undo) return;
     if (undoTimer.current) clearTimeout(undoTimer.current);
+    if (undo.kind === 'archive') {
+      void restoreArchived(undo.sessionId);
+      return;
+    }
     const current = getCurrentConfig();
     if (undo.kind === 'reset') {
       persistConfig({
@@ -336,7 +462,7 @@ export function useRecentChats({
       });
     }
     setUndo(null);
-  }, [getCurrentConfig, persistConfig, undo]);
+  }, [getCurrentConfig, persistConfig, restoreArchived, undo]);
 
   return {
     rows,
@@ -346,11 +472,13 @@ export function useRecentChats({
     excludedProjectIds,
     toggleExcludeProject,
     closeChat,
+    archiveChat,
+    restoreArchived,
     restoreDismissed,
     resetFeed,
     undo,
     restoreLast,
-    restoring: false,
-    error: null,
+    restoring,
+    error,
   };
 }

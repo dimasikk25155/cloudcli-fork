@@ -91,6 +91,12 @@ test('undo bar and archive error', () => {
   assert.match(html, /role="alert"/);
   const resetHtml = render([], { undo: { kind: 'reset', previousSinceAt: 100, previousDismissed: {} } });
   assert.match(resetHtml, /Список очищен/);
+  const archiveHtml = render([row(1)], {
+    undo: { kind: 'archive', sessionId: 's9', title: 'X' },
+    archiveOnClose: true,
+  });
+  assert.match(archiveHtml, /Чат в архиве/);
+  assert.match(archiveHtml, /aria-label="Архивировать чат"/);
   assert.doesNotMatch(render([row(1)]), /Вернуть|role="alert"/);
 });
 

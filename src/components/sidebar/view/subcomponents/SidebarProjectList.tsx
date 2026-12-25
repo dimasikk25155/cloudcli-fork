@@ -52,6 +52,8 @@ export type SidebarProjectListProps = {
   onSaveEditingSession: (projectName: string, sessionId: string, summary: string, provider: LLMProvider) => void;
   onDeleteSession: (session: SessionWithProvider, sessionName: string) => void;
   onReorderSessions: (projectId: string, orderedSessionIds: string[]) => void;
+  archivedCountByProject?: ReadonlyMap<string, number>;
+  onOpenProjectArchive?: (projectId: string) => void;
   t: TFunction;
 };
 
@@ -93,6 +95,8 @@ export default function SidebarProjectList({
   onSaveEditingSession,
   onDeleteSession,
   onReorderSessions,
+  archivedCountByProject,
+  onOpenProjectArchive,
   t,
 }: SidebarProjectListProps) {
   const state = (
@@ -165,6 +169,8 @@ export default function SidebarProjectList({
       onSaveEditingSession={onSaveEditingSession}
       onDeleteSession={onDeleteSession}
       onReorderSessions={onReorderSessions}
+      archivedCount={archivedCountByProject?.get(project.projectId) ?? 0}
+      onOpenArchive={!isJournalView ? onOpenProjectArchive : undefined}
       t={t}
     />
   );

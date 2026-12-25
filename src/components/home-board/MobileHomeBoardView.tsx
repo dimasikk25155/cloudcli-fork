@@ -252,7 +252,11 @@ export default function MobileHomeBoardView({
           className="flex items-center justify-center gap-3 border-b border-primary/25 bg-accent/80 px-4 py-1.5 text-xs text-foreground"
         >
           <span>
-            {undo.kind === 'reset' ? 'Рабочий стол очищен — завершённые скрыты' : 'Скрыто с рабочего стола (не удалено)'}
+            {undo.kind === 'reset'
+              ? 'Рабочий стол очищен — завершённые скрыты'
+              : undo.kind === 'archive'
+                ? 'Чат в архиве'
+                : 'Скрыто с рабочего стола (не удалено)'}
           </span>
           <button
             type="button"
@@ -453,8 +457,8 @@ export default function MobileHomeBoardView({
                             </button>
                             <button
                               type="button"
-                              aria-label="Скрыть с рабочего стола"
-                              onClick={() => onCloseChat(row)}
+                              aria-label="Архивировать сессию"
+                              onClick={() => onArchiveSession(row)}
                               className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-ui text-muted-foreground active:bg-destructive/15 active:text-destructive"
                             >
                               <X className="h-3.5 w-3.5" />
@@ -544,7 +548,6 @@ export default function MobileHomeBoardView({
         onOpenSession={onOpenSession}
         onRequestRename={(row) => setRenameTarget({ sessionId: row.sessionId, title: row.title || '' })}
         onTogglePinSession={onTogglePinSession}
-        onHideSession={onCloseChat}
         onArchiveSession={onArchiveSession}
         onNewSession={onNewSession}
         onOpenProject={openProjectDrawer}

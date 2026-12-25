@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Loader2, Pin, Plus } from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, Loader2, Pin, Plus } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { Button } from '../../../../shared/view/ui';
@@ -100,6 +100,8 @@ type SidebarProjectSessionsProps = {
   onLoadMoreSessions: (projectId: string) => void;
   onNewSession: (project: Project) => void;
   onReorderSessions: (projectId: string, orderedSessionIds: string[]) => void;
+  archivedCount?: number;
+  onOpenArchive?: (projectId: string) => void;
   t: TFunction;
 };
 
@@ -151,6 +153,8 @@ export default function SidebarProjectSessions({
   onLoadMoreSessions,
   onNewSession,
   onReorderSessions,
+  archivedCount = 0,
+  onOpenArchive,
   t,
 }: SidebarProjectSessionsProps) {
   // «Побочный чат» on: children (thread / relay / side chat) under their parent, foldable.
@@ -311,6 +315,24 @@ export default function SidebarProjectSessions({
             </Button>
           )}
         </>
+      )}
+
+      {initialSessionsLoaded && onOpenArchive && (
+        <Button
+          variant="ghost"
+          size="sm"
+          data-project-archive-button={project.projectId}
+          className="h-8 w-full justify-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+          onClick={() => onOpenArchive(project.projectId)}
+        >
+          <Archive className="h-3.5 w-3.5" aria-hidden />
+          <span>Архив</span>
+          {archivedCount > 0 && (
+            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+              {archivedCount}
+            </span>
+          )}
+        </Button>
       )}
     </div>
   );

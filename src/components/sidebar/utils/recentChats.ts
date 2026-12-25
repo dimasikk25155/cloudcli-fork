@@ -249,9 +249,10 @@ export function writeSidebarView(view: SidebarView): void {
   }
 }
 
-/** Undo payload for the 6 s toast bar in «Все сессии». */
+/** Undo payload for the 6 s toast bar in «Все сессии» and the workspace board. */
 export type RecentChatsUndo =
   | { kind?: 'dismiss'; sessionId: string; title: string }
+  | { kind: 'archive'; sessionId: string; title: string }
   | { kind: 'reset'; previousSinceAt: number; previousDismissed: Record<string, number> };
 
 /** How long an archive/restore error stays on screen. */

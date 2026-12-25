@@ -38,6 +38,8 @@ import { getOpenSidebarProject, onProjectSessionsRequest } from '../sidebar/util
 import { sidebarGroupsStore, useSidebarGroups } from '../sidebar/groups/useSidebarGroups';
 import { SidebarAutoHideContext, useSidebarAutoHide } from '../sidebar/hooks/useSidebarAutoHide';
 import { useRecentChats } from '../sidebar/hooks/useRecentChats';
+import type { ArchivedSessionListItem } from '../sidebar/types/types';
+import { useArchivedSessions } from '../sidebar/utils/archivedSessionsStore';
 import type { RecentChatRow } from '../sidebar/utils/recentChats';
 import HomeBoardView from '../home-board/HomeBoardView';
 import MobileHomeBoardView from '../home-board/MobileHomeBoardView';
@@ -161,11 +163,16 @@ function AppContentInner() {
   const lastEscAtRef = useRef(0);
   const homeBoard = useHomeBoardConfig(boardEnabled);
   const sidebarGroups = useSidebarGroups();
+  const { archivedSessions, loading: archivedSessionsLoading } = useArchivedSessions(isDesktopBoard);
   const recentFeed = useRecentChats({
     enabled: boardEnabled,
     projects,
     query: '',
     selectedSessionId: selectedSession?.id ?? null,
+    onSessionArchived: sidebarSharedProps.onSessionDelete,
+    onSessionRestored: () => {
+      void refreshProjectsSilently();
+    },
   });
 
   const mergedPinnedSessionIds = useMemo(
@@ -281,34 +288,27 @@ function AppContentInner() {
     }
   }, [refreshProjectsSilently]);
 
-  const handleCloseBoardChat = useCallback((row: RecentChatRow) => {
-    void sessionIdeasGate.guardClose({
-      sessionId: row.sessionId,
-      sessionTitle: row.title || row.item.title || 'Чат',
-      actionKind: 'hide',
-      proceed: () => recentFeed.closeChat(row),
-    });
-  }, [recentFeed]);
-
   const handleArchiveBoardSession = useCallback((row: RecentChatRow) => {
     void sessionIdeasGate.guardClose({
       sessionId: row.sessionId,
       sessionTitle: row.title || row.item.title || 'Чат',
       actionKind: 'archive',
       proceed: async () => {
-        try {
-          const response = await api.deleteSession(row.sessionId, false);
-          if (!response.ok) {
-            console.warn('[AppContent] Failed to archive session:', response.status);
-            return;
-          }
-          await Promise.all([refreshProjectsSilently(), attentionStore.refresh()]);
-        } catch (error) {
-          console.warn('[AppContent] Failed to archive session:', error);
-        }
+        await recentFeed.archiveChat(row);
       },
     });
-  }, [refreshProjectsSilently]);
+  }, [recentFeed]);
+
+  const handleRestoreBoardArchivedSession = useCallback(async (targetSessionId: string) => {
+    await recentFeed.restoreArchived(targetSessionId);
+  }, [recentFeed]);
+
+  const handleOpenBoardArchivedSession = useCallback((session: ArchivedSessionListItem) => {
+    setMobilePulseOpen(false);
+    if (sessionId !== session.sessionId) {
+      navigateToSession(session.sessionId);
+    }
+  }, [navigateToSession, sessionId]);
 
   useEffect(() => {
     if (!isDesktopBoard || isHome) return;
@@ -560,6 +560,8 @@ function AppContentInner() {
       projects={projects}
       rows={recentFeed.rows}
       dismissedRows={recentFeed.dismissedRows}
+      archivedSessions={archivedSessions}
+      archivedSessionsLoading={archivedSessionsLoading}
       excludedProjectIds={recentFeed.excludedProjectIds}
       config={effectiveHomeBoardConfig}
       filter={boardFilter}
@@ -583,9 +585,11 @@ function AppContentInner() {
       onReorderSessions={homeBoard.reorderSessions}
       onResetOrder={homeBoard.resetProjectOrder}
       onOpenSession={handleOpenBoardRow}
-      onCloseChat={handleCloseBoardChat}
+      onCloseChat={handleArchiveBoardSession}
       onRenameSession={handleRenameBoardSession}
       onArchiveSession={handleArchiveBoardSession}
+      onRestoreArchivedSession={handleRestoreBoardArchivedSession}
+      onOpenArchivedSession={handleOpenBoardArchivedSession}
       onRestoreDismissed={recentFeed.restoreDismissed}
       onToggleExcludeProject={recentFeed.toggleExcludeProject}
       onResetFeed={recentFeed.resetFeed}
@@ -610,7 +614,7 @@ function AppContentInner() {
       onTogglePinProject={homeBoard.togglePinProject}
       onTogglePinSession={handleTogglePinSession}
       onOpenSession={handleOpenBoardRow}
-      onCloseChat={handleCloseBoardChat}
+      onCloseChat={handleArchiveBoardSession}
       onResetFeed={recentFeed.resetFeed}
       onUndo={recentFeed.restoreLast}
       onNewSession={handleNewSession}
@@ -750,7 +754,6 @@ function AppContentInner() {
           onOpenSession={handleOpenBoardRow}
           onOpenSessionId={handleOpenSessionId}
           onTogglePinSession={handleTogglePinSession}
-          onHideSession={handleCloseBoardChat}
           onRenameSession={handleRenameBoardSession}
           onArchiveSession={handleArchiveBoardSession}
         />
