@@ -20,12 +20,12 @@ export const HOVER_POINTER_QUERY = '(hover: hover) and (pointer: fine)';
 type ReadableStorage = Pick<Storage, 'getItem'> | null | undefined;
 type WritableStorage = Pick<Storage, 'setItem'> | null | undefined;
 
-/** По умолчанию — вкл.; `off` — панель закреплена. Сбой чтения = по умолчанию. */
+/** По умолчанию — выкл. (панель закреплена и открыта); `on` — автоскрытие. Сбой чтения = по умолчанию. */
 export function readSidebarAutoHide(storage: ReadableStorage): boolean {
   try {
-    return storage?.getItem(SIDEBAR_AUTOHIDE_KEY) !== 'off';
+    return storage?.getItem(SIDEBAR_AUTOHIDE_KEY) === 'on';
   } catch {
-    return true;
+    return false;
   }
 }
 

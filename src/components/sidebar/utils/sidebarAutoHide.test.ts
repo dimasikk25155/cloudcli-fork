@@ -19,19 +19,20 @@ const memoryStorage = () => {
   };
 };
 
-test('автоскрытие по умолчанию включено, off — закреплено', () => {
+test('по умолчанию панель закреплена (автоскрытие выключено), on — автоскрытие', () => {
   const storage = memoryStorage();
+  assert.equal(readSidebarAutoHide(storage), false);
+  writeSidebarAutoHide(storage, true);
+  assert.equal(storage.map.get(SIDEBAR_AUTOHIDE_KEY), 'on');
   assert.equal(readSidebarAutoHide(storage), true);
   writeSidebarAutoHide(storage, false);
   assert.equal(storage.map.get(SIDEBAR_AUTOHIDE_KEY), 'off');
   assert.equal(readSidebarAutoHide(storage), false);
-  writeSidebarAutoHide(storage, true);
-  assert.equal(readSidebarAutoHide(storage), true);
 });
 
 test('нет хранилища или оно бросает — по умолчанию, без исключения', () => {
-  assert.equal(readSidebarAutoHide(null), true);
-  assert.equal(readSidebarAutoHide({ getItem: () => { throw new Error('denied'); } }), true);
+  assert.equal(readSidebarAutoHide(null), false);
+  assert.equal(readSidebarAutoHide({ getItem: () => { throw new Error('denied'); } }), false);
   assert.doesNotThrow(() => writeSidebarAutoHide({ setItem: () => { throw new Error('quota'); } }, false));
 });
 
