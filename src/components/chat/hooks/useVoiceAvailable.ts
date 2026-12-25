@@ -48,6 +48,9 @@ function readVoiceEnabled(): boolean {
   }
 }
 
+const RETRY_BASE_MS = 3_000;
+const RETRY_MAX_MS = 30_000;
+
 export function useVoiceAvailable(): boolean {
   const [enabled, setEnabled] = useState<boolean>(() =>
     typeof window === 'undefined' ? false : readVoiceEnabled(),
@@ -67,30 +70,79 @@ export function useVoiceAvailable(): boolean {
   useEffect(() => {
     let active = true;
     let requestId = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryDelay = RETRY_BASE_MS;
+    // Track whether the last check failed transiently (network/5xx) rather than
+    // receiving an explicit `{ configured: false }` answer from the server.
+    let needsRetry = false;
+
+    const clearRetry = () => {
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+    };
+
+    const scheduleRetry = () => {
+      clearRetry();
+      const delay = retryDelay;
+      retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS);
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (active && needsRetry) void check();
+      }, delay);
+    };
 
     const check = async () => {
+      clearRetry();
       if (!enabled) {
+        needsRetry = false;
         setAvailable(false);
         return;
       }
       if (readVoiceConfig().baseUrl.trim()) {
+        needsRetry = false;
         setAvailable(true);
         return;
       }
       const id = ++requestId;
       try {
         const result = await checkVoiceHealth();
-        if (active && id === requestId) setAvailable(result);
+        if (active && id === requestId) {
+          needsRetry = false;
+          retryDelay = RETRY_BASE_MS;
+          setAvailable(result);
+        }
       } catch {
-        if (active && id === requestId) setAvailable(false);
+        if (active && id === requestId) {
+          needsRetry = true;
+          setAvailable(false);
+          scheduleRetry();
+        }
       }
+    };
+
+    const retryIfNeeded = () => {
+      if (!active || !needsRetry) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      retryDelay = RETRY_BASE_MS;
+      void check();
     };
 
     void check();
     window.addEventListener(VOICE_CONFIG_SYNC_EVENT, check);
+    window.addEventListener('online', retryIfNeeded);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', retryIfNeeded);
+    }
     return () => {
       active = false;
+      clearRetry();
       window.removeEventListener(VOICE_CONFIG_SYNC_EVENT, check);
+      window.removeEventListener('online', retryIfNeeded);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', retryIfNeeded);
+      }
     };
   }, [enabled]);
 
