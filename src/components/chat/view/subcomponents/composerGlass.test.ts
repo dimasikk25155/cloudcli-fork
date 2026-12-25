@@ -222,3 +222,26 @@ test('зимнее оформление поля ввода: высокий сн
   const snowfallBlock = css.match(/\.composer-snowfall-canvas\s*\{([^}]*)\}/)?.[1] ?? '';
   assert.match(snowfallBlock, /height:\s*clamp\(160px,\s*24vh,\s*220px\)/);
 });
+
+test('кнопка выбора модели не схлопывается до нуля и не заезжает под соседние кнопки', () => {
+  const modelWrapTag = composerSource.match(/<div\s+ref=\{modelDropdownRef\}[^>]*>/)?.[0] ?? '';
+  assert.match(modelWrapTag, /\bcomposer-model-wrap\b/, 'у обёртки выбора модели должен быть класс composer-model-wrap');
+  assert.doesNotMatch(modelWrapTag, /\bmin-w-0\b/, 'min-w-0 на обёртке модели сжимает её до 0px под EffortControl');
+
+  const wrapBlock = css.match(/\.composer-model-wrap\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(wrapBlock, /min-width:\s*[1-9][\d.]*(?:rem|px)/, 'у .composer-model-wrap должен быть ненулевой min-width');
+
+  const modelChipBlock = css.match(/\.composer-chip\.glass-pill\.composer-chip-model\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(modelChipBlock, /min-width:\s*[1-9][\d.]*(?:rem|px)/, 'у .composer-chip-model должен быть ненулевой min-width');
+
+  assert.match(
+    css,
+    /\.composer-tools\s*>\s*:not\(\.composer-model-wrap\)\s*\{[^}]*flex-shrink:\s*0/,
+    'остальные кнопки ряда (включая «+» в Tooltip) не должны сжиматься',
+  );
+
+  const medium = css.match(/@container composer \(max-width: (\d+)px\)\s*\{\s*\.composer-meters\s*\{([^}]*)\}/);
+  assert.ok(medium, 'при средней ширине поля ввода показания должны уходить на отдельную строку');
+  assert.ok(Number(medium[1]) >= 760, 'порог переноса показаний слишком узкий для десктопа с кнопкой «Рабочий стол»');
+  assert.match(medium[2], /flex-basis:\s*100%/);
+});

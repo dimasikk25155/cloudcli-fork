@@ -1783,6 +1783,16 @@
     display: none;
   }
 
+  .composer-tools > :not(.composer-model-wrap) {
+    flex-shrink: 0;
+  }
+
+  .composer-model-wrap {
+    flex: 0 1 auto;
+    min-width: 5.5rem;
+    max-width: 100%;
+  }
+
   .composer-meters {
     display: flex;
     flex: none;
@@ -1818,11 +1828,12 @@
     white-space: nowrap;
   }
 
-  /* Название модели — единственное, что в ряду сжимается: обрезается
-     многоточием, а не переносится на вторую строку. */
+  /* Название модели сжимается и обрезается многоточием, но держит читаемый
+     минимум (5.5rem = 88px), чтобы пилюля не схлопывалась до нуля и не
+     заезжала под соседнюю кнопку уровня размышления. */
   .composer-chip.glass-pill.composer-chip-model {
     flex-shrink: 1;
-    min-width: 0;
+    min-width: 5.5rem;
     max-width: 100%;
   }
 
@@ -1840,6 +1851,17 @@
   .composer-submit.glass-button-primary {
     width: 40px;
     height: 40px;
+  }
+
+  /* При средней ширине поля ввода (кнопка «Рабочий стол» рядом, открытый
+     сайдбар или узкое окно) показания уходят на верхнюю строку, освобождая
+     ряд кнопок для выбора модели без обрезки и наложения. */
+  @container composer (max-width: 840px) {
+    .composer-meters {
+      order: -1;
+      flex-basis: 100%;
+      flex-wrap: wrap;
+    }
   }
 
   @media (max-width: 767px) {

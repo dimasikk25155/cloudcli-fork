@@ -857,7 +857,7 @@ export default function ChatComposer({
             )}
 
             {availableModelOptions.length > 0 && (
-              <div ref={modelDropdownRef} className="relative flex min-w-0 shrink">
+              <div ref={modelDropdownRef} className="composer-model-wrap relative flex shrink">
                 <button
                   ref={modelDropdownButtonRef}
                   type="button"
