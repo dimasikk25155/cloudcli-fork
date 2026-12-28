@@ -17,6 +17,7 @@ import {
 } from '../../../gemini-cli.js';
 import { appendImagesInputTag } from '../../../shared/image-attachments.js';
 import { resolveGeminiJailHomeForConversation } from '../../../shared/user-jail.js';
+import { providerModelsService } from '../index.js';
 import { GeminiSessionsProvider, readGeminiSessionBudget } from '../list/gemini/gemini-sessions.provider.js';
 
 const provider = new GeminiSessionsProvider();
@@ -928,4 +929,86 @@ test('spawnGemini fails fast on content safety filter (exit code 3) and surfaces
   const completes = sent.filter((m) => m.kind === 'complete');
   assert.equal(completes.length, 1);
   assert.equal(completes[0]?.exitCode, 3);
+});
+
+test('spawnGemini resolves Opus Orchestrator presets via providerModelsService.getProviderModels and passes workMode build', async () => {
+  const originalGetProviderModels = providerModelsService.getProviderModels;
+  const requestedProviders: string[] = [];
+  providerModelsService.getProviderModels = async (targetProvider) => {
+    requestedProviders.push(targetProvider);
+    return {
+      models: {
+        DEFAULT: 'gemini-4-neon',
+        OPTIONS: [
+          {
+            value: 'claude-opus-5-6',
+            label: 'Claude Opus 5.6',
+            effort: {
+              default: 'medium',
+              values: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }],
+            },
+          },
+          {
+            value: 'gemini-4-neon',
+            label: 'Gemini Neon',
+            effort: {
+              default: 'high',
+              values: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }, { value: 'xhigh' }],
+            },
+          },
+        ],
+      },
+      cache: {
+        updatedAt: '2026-12-28T12:00:00.000Z',
+        expiresAt: '2026-12-28T12:01:00.000Z',
+        source: 'memory',
+      },
+    };
+  };
+
+  const spawned: Array<{ args: string[]; env: Record<string, string | undefined> }> = [];
+  const sent: Array<Record<string, unknown>> = [];
+
+  try {
+    await spawnGemini('Сделай лендинг', {
+      cwd: process.cwd(),
+      model: 'gemini-pro-orchestrator-opus-neon',
+      effort: 'default',
+      workMode: 'build',
+      permissionMode: 'bypassPermissions',
+      maxAttempts: 1,
+      proxyWaitMs: 0,
+      _spawnFn: (_cmd: string, args: string[], opts: { env: Record<string, string | undefined> }) => {
+        spawned.push({ args, env: opts.env });
+        return createFakeAgyChild((child) => {
+          child.stdout.write(`${JSON.stringify({ event: 'init', conversation_id: 'conv-opus-neon-1', init: { model: 'gemini-pro-orchestrator' } })}\n`);
+          child.stdout.write(`${JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'conv-opus-neon-1', step_index: 1, state: 'DONE', step_type: 'agent_response', text: 'Запускаю автопилот.' } })}\n`);
+          child.stdout.write(`${JSON.stringify({ event: 'result', result: { conversation_id: 'conv-opus-neon-1', status: 'SUCCESS', response: 'Запускаю автопилот.' } })}\n`);
+          child.emit('close', 0);
+        });
+      },
+    }, {
+      send: (msg: Record<string, unknown>) => sent.push(msg),
+      setSessionId: () => {},
+    });
+  } finally {
+    providerModelsService.getProviderModels = originalGetProviderModels;
+  }
+
+  assert.deepEqual(requestedProviders, ['gemini']);
+  assert.equal(spawned.length, 1);
+  const { args, env } = spawned[0];
+  assert.equal(args[args.indexOf('--model') + 1], 'gemini-pro-orchestrator');
+  assert.equal(args.includes('--effort'), false);
+  const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+  assert.deepEqual(settings, {
+    orchestrator: {
+      planner: 'claude-opus-5-6-medium',
+      executor: 'gemini-4-neon-high',
+    },
+  });
+  assert.match(String(env.NEO3_WORK_MODE_TEXT), /WORK MODE: AUTOPILOT/);
+  const completes = sent.filter((m) => m.kind === 'complete');
+  assert.equal(completes.length, 1);
+  assert.equal(completes[0]?.exitCode, 0);
 });

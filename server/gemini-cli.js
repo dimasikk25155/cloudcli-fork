@@ -486,7 +486,10 @@ async function spawnGemini(command, options = {}, ws) {
     ]);
     activeModelId = resolvedModel || activeModelId;
     const geminiCatalog = isOpusOrchestratorPreset(resolvedModel)
-      ? await providerModelsService.getSupportedModels('gemini').catch(() => null)
+      ? await Promise.resolve()
+          .then(() => providerModelsService.getProviderModels('gemini'))
+          .then((result) => result?.models ?? null)
+          .catch(() => null)
       : null;
     const promptWithImages = buildAgyPromptWithImages(command?.trim() || '', images, workingDir);
 
