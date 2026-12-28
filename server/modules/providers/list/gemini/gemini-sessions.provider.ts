@@ -43,10 +43,35 @@ type LiveSessionState = {
   emittedResponseText: boolean;
   emittedTextSteps: Set<number>;
   emittedStepBudget: boolean;
+  lastStepError: string | null;
   thinkingByStep: Map<number, string>;
   emittedToolSteps: Set<number>;
   pendingSubagents: Map<string, PendingGeminiSubagent>;
 };
+
+const CONTENT_SAFETY_ERROR_RE = /blocked by content safety filters|content safety filter/i;
+
+export function extractGeminiErrorText(record: AnyRecord | null | undefined): string {
+  if (!record || typeof record !== 'object') return '';
+  const direct = readOptionalString(record.error)
+    ?? readOptionalString(record.error_message)
+    ?? readOptionalString(record.errorMessage);
+  if (direct) return direct;
+  if (record.error && typeof record.error === 'object') {
+    const nested = readToolErrorText(record.error).trim();
+    if (nested) return nested;
+  }
+  return '';
+}
+
+export function formatGeminiErrorMessage(rawError: string): string {
+  const trimmed = rawError.trim();
+  if (!trimmed) return '';
+  if (CONTENT_SAFETY_ERROR_RE.test(trimmed)) {
+    return 'Фильтр безопасности Google заблокировал ответ (content safety filters) — попробуй переформулировать запрос, убрать системные команды (например, исключения Windows Defender) или переключить модель.';
+  }
+  return trimmed;
+}
 
 const safeSessionId = (value: string | null | undefined): string | null => {
   if (typeof value !== 'string') return null;
@@ -493,6 +518,7 @@ export class GeminiSessionsProvider implements IProviderSessions {
         emittedResponseText: false,
         emittedTextSteps: new Set(),
         emittedStepBudget: false,
+        lastStepError: null,
         thinkingByStep: new Map(),
         emittedToolSteps: new Set(),
         pendingSubagents: new Map(),
@@ -632,6 +658,7 @@ export class GeminiSessionsProvider implements IProviderSessions {
       state.emittedResponseText = false;
       state.emittedTextSteps.clear();
       state.emittedStepBudget = false;
+      state.lastStepError = null;
       state.thinkingByStep.clear();
       state.emittedToolSteps.clear();
       state.pendingSubagents.clear();
@@ -705,6 +732,24 @@ export class GeminiSessionsProvider implements IProviderSessions {
             }));
           }
           this.flushTextStream(state, out, convId);
+          const usage = readObjectRecord(step.usage);
+          if (usage) {
+            state.emittedStepBudget = true;
+            out.push(createNormalizedMessage({
+              sessionId: convId,
+              provider: PROVIDER,
+              kind: 'status',
+              text: 'token_budget',
+              tokenBudget: buildGeminiTokenBudget(usage, state.model),
+            }));
+          }
+        } else if (stepState === 'ERROR') {
+          this.flushThinkingStep(state, stepIndex, out, convId, convKey);
+          this.flushTextStream(state, out, convId);
+          const stepError = extractGeminiErrorText(step);
+          if (stepError) {
+            state.lastStepError = stepError;
+          }
           const usage = readObjectRecord(step.usage);
           if (usage) {
             state.emittedStepBudget = true;
@@ -816,6 +861,13 @@ export class GeminiSessionsProvider implements IProviderSessions {
         return out;
       }
 
+      if (stepState === 'ERROR') {
+        const stepError = extractGeminiErrorText(step);
+        if (stepError) {
+          state.lastStepError = stepError;
+        }
+      }
+
       return [];
     }
 
@@ -845,9 +897,10 @@ export class GeminiSessionsProvider implements IProviderSessions {
 
       const status = readOptionalString(result?.status) ?? '';
       const responseText = typeof result?.response === 'string' ? result.response.trim() : '';
+      const explicitError = extractGeminiErrorText(result) || extractGeminiErrorText(raw);
       const deniedActions = Array.isArray(result?.denied_actions) ? result.denied_actions : [];
 
-      if (deniedActions.length > 0 && !responseText) {
+      if (deniedActions.length > 0 && !responseText && !explicitError) {
         this.flushTextStream(state, out, convId);
         const names = deniedActions
           .map((item) => {
@@ -863,10 +916,17 @@ export class GeminiSessionsProvider implements IProviderSessions {
         }));
       } else if (status && status !== 'SUCCESS') {
         this.flushTextStream(state, out, convId);
-        const detail = responseText || status;
+        // On partial-response failures (exit code 3), `agy` puts previously
+        // streamed assistant text into `result.response` and the real failure
+        // reason into `result.error`. Never echo assistant text as an error.
+        const rawDetail = explicitError
+          || state.lastStepError
+          || (!state.emittedResponseText && responseText ? responseText : '')
+          || readOptionalString(result?.finished_reason)
+          || status;
         out.push(createNormalizedMessage({
           kind: 'error',
-          content: detail,
+          content: formatGeminiErrorMessage(rawDetail),
           sessionId: convId,
           provider: PROVIDER,
         }));
@@ -1054,14 +1114,15 @@ export class GeminiSessionsProvider implements IProviderSessions {
           });
         }
 
-        if (row.status === 'ERROR' && typeof row.error === 'string' && row.error.trim() && !row.content) {
+        const rowError = extractGeminiErrorText(row);
+        if (row.status === 'ERROR' && rowError) {
           normalized.push(createNormalizedMessage({
             id: `agy_hist_${sessionId}_${stepIndex}_error`,
             sessionId,
             timestamp,
             provider: PROVIDER,
             kind: 'error',
-            content: row.error,
+            content: formatGeminiErrorMessage(rowError),
           }));
         }
         continue;

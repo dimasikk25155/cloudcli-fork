@@ -9,6 +9,8 @@ import crossSpawn from 'cross-spawn';
 import { sessionsDb } from './modules/database/index.js';
 import {
   carriesUnshownThinking,
+  extractGeminiErrorText,
+  formatGeminiErrorMessage,
   providerAuthService,
   providerModelsService,
   sessionsService,
@@ -57,7 +59,7 @@ const DEFAULT_MAX_GEMINI_ATTEMPTS = 5;
 const DEFAULT_RETRY_DELAYS_MS = [2000, 4000, 7000, 10000];
 const GEMINI_RECOVERY_PROMPT = 'Соединение оборвалось посреди выполнения задачи. Продолжи ровно с того места, где остановился: не повторяй уже сделанные шаги и доведи задачу до полного, законченного ответа.';
 
-const PERMANENT_GEMINI_ERROR_RE = /not logged in|login required|unauthenticated|invalid_grant|unauthorized|permission denied|user location is not supported|unknown flag|invalid argument|model not found|not installed|command not found|\b401\b|\b403\b|\b400\b/i;
+const PERMANENT_GEMINI_ERROR_RE = /not logged in|login required|unauthenticated|invalid_grant|unauthorized|permission denied|user location is not supported|unknown flag|invalid argument|invalid model selection|model not found|not installed|command not found|content safety|safety filter|failed_precondition|\b401\b|\b403\b|\b400\b/i;
 const TRANSIENT_GEMINI_ERROR_RE = /\bEOF\b|unexpected EOF|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|connection reset|broken pipe|tls handshake|i\/o timeout|proxyconnect|dial tcp|context deadline exceeded|eligibility check failed|stream terminated|client connection lost|server closed|http\/2|unavailable|deadline_exceeded|resource_exhausted|\b429\b|\b500\b|\b502\b|\b503\b|\b504\b|internal error|temporarily unavailable|overloaded|try again|network error|socket hang up/i;
 
 /**
@@ -562,6 +564,7 @@ async function spawnGemini(command, options = {}, ws) {
       const outcome = await new Promise((resolveAttempt) => {
         let stdoutLineBuffer = '';
         let stderrBuffer = '';
+        let attemptStepError = '';
         let attemptResultError = '';
         let suppressedTransientResultError = false;
         let emittedErrorRow = false;
@@ -594,11 +597,25 @@ async function spawnGemini(command, options = {}, ws) {
             feedRunMeter(response);
             const normalized = sessionsService.normalizeMessage('gemini', response, resolvedSessionId);
 
+            if (response.event === 'step_update' && response.step_update && typeof response.step_update === 'object') {
+              const step = response.step_update;
+              if (step.state === 'ERROR' && step.step_type !== 'tool' && step.step_type !== 'subagent') {
+                const stepError = extractGeminiErrorText(step);
+                if (stepError) {
+                  attemptStepError = stepError;
+                }
+              }
+            }
+
             if (response.event === 'result' && response.result && typeof response.result === 'object') {
               const resStatus = typeof response.result.status === 'string' ? response.result.status : '';
+              const resError = extractGeminiErrorText(response.result) || extractGeminiErrorText(response);
               const resText = typeof response.result.response === 'string' ? response.result.response.trim() : '';
               if (resStatus && resStatus !== 'SUCCESS') {
-                attemptResultError = resText || resStatus;
+                attemptResultError = resError
+                  || attemptStepError
+                  || (!hadSubstantiveWork && resText ? resText : '')
+                  || resStatus;
                 if (
                   attempt < maxAttempts
                   && !sessionHandle.aborted
@@ -704,7 +721,7 @@ async function spawnGemini(command, options = {}, ws) {
             kind: 'close',
             code,
             stderr: stderrBuffer.trim(),
-            resultError: attemptResultError,
+            resultError: attemptResultError || attemptStepError,
             suppressedTransientResultError,
             emittedErrorRow,
           });
@@ -715,7 +732,7 @@ async function spawnGemini(command, options = {}, ws) {
             kind: 'error',
             error,
             stderr: stderrBuffer.trim(),
-            resultError: attemptResultError,
+            resultError: attemptResultError || attemptStepError,
             suppressedTransientResultError,
             emittedErrorRow,
           });
@@ -787,7 +804,12 @@ async function spawnGemini(command, options = {}, ws) {
       }
 
       // Final failure (permanent error or retries exhausted).
-      const finalErrorText = outcome.stderr || outcome.resultError;
+      const hasSpecificResultError = Boolean(outcome.resultError)
+        && !/^(ERROR|FAILED|FAILURE|PARTIAL)$/i.test(outcome.resultError.trim());
+      const rawFinalError = (hasSpecificResultError ? outcome.resultError : '')
+        || outcome.stderr
+        || outcome.resultError;
+      const finalErrorText = rawFinalError ? formatGeminiErrorMessage(rawFinalError) : '';
       if (finalErrorText && !outcome.emittedErrorRow) {
         ws.send(createNormalizedMessage({
           kind: 'error',

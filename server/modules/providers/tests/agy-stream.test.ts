@@ -272,13 +272,127 @@ test('agy stream separates back-to-back agent_response steps and falls back when
   assert.equal(afterReset[0]?.content, 'Новый ход.');
 });
 
-test('a failed agy turn surfaces the error text', () => {
+test('a failed agy turn surfaces the error text and never echoes partial assistant prose', () => {
   const failed = provider.normalizeMessage({
     event: 'result',
     result: { status: 'ERROR', response: 'quota' },
   }, 'conv-1');
   assert.equal(failed[0]?.kind, 'error');
   assert.equal(failed[0]?.content, 'quota');
+
+  // Partial-response failure (exit code 3): `result.response` carries earlier
+  // assistant text while `result.error` carries the actual failure reason.
+  const convSafety = 'conv-safety-partial';
+  provider.normalizeMessage({
+    event: 'init',
+    conversation_id: convSafety,
+    init: { model: 'gemini-4-neon' },
+  }, null);
+  provider.normalizeMessage({
+    event: 'step_update',
+    step_update: {
+      conversation_id: convSafety,
+      step_index: 1,
+      state: 'ACTIVE',
+      step_type: 'agent_response',
+      text_delta: 'Сейчас посмотрю скриншот и разберу, что это за ошибка.',
+    },
+  }, convSafety);
+  const stepErr = provider.normalizeMessage({
+    event: 'step_update',
+    step_update: {
+      conversation_id: convSafety,
+      step_index: 1,
+      state: 'ERROR',
+      step_type: 'agent_response',
+      error_message: 'transport error (InvalidArgument, HTTP 400): The response was blocked by content safety filters.',
+    },
+  }, convSafety);
+  assert.equal(stepErr[0]?.kind, 'stream_end');
+
+  const safetyResult = provider.normalizeMessage({
+    event: 'result',
+    result: {
+      conversation_id: convSafety,
+      status: 'ERROR',
+      response: 'Сейчас посмотрю скриншот и разберу, что это за ошибка.',
+      error: 'The response was blocked by content safety filters.',
+      finished_reason: 'error',
+    },
+  }, convSafety);
+  assert.equal(safetyResult.length, 1);
+  assert.equal(safetyResult[0]?.kind, 'error');
+  assert.match(String(safetyResult[0]?.content), /Фильтр безопасности Google/);
+  assert.doesNotMatch(String(safetyResult[0]?.content), /Сейчас посмотрю скриншот/);
+
+  // Even if `result.error` is omitted after streamed assistant text, prefer step error
+  // or status rather than repeating assistant prose inside an error banner.
+  const convStepOnly = 'conv-step-err-only';
+  provider.normalizeMessage({
+    event: 'init',
+    conversation_id: convStepOnly,
+    init: { model: 'gemini-4-neon' },
+  }, null);
+  provider.normalizeMessage({
+    event: 'step_update',
+    step_update: {
+      conversation_id: convStepOnly,
+      step_index: 1,
+      state: 'ACTIVE',
+      step_type: 'agent_response',
+      text_delta: 'Начинаю работу.',
+    },
+  }, convStepOnly);
+  provider.normalizeMessage({
+    event: 'step_update',
+    step_update: {
+      conversation_id: convStepOnly,
+      step_index: 1,
+      state: 'ERROR',
+      step_type: 'agent_response',
+      error_message: 'upstream model rejected request',
+    },
+  }, convStepOnly);
+  const stepFallbackResult = provider.normalizeMessage({
+    event: 'result',
+    result: {
+      conversation_id: convStepOnly,
+      status: 'ERROR',
+      response: 'Начинаю работу.',
+    },
+  }, convStepOnly);
+  assert.equal(stepFallbackResult[0]?.kind, 'error');
+  assert.equal(stepFallbackResult[0]?.content, 'upstream model rejected request');
+
+  // If neither `result.error` nor `step_update.error_message` arrived after text was
+  // streamed, fall back to `finished_reason`/status instead of echoing `result.response`.
+  const convNoErrText = 'conv-no-err-after-text';
+  provider.normalizeMessage({
+    event: 'init',
+    conversation_id: convNoErrText,
+    init: { model: 'gemini-4-neon' },
+  }, null);
+  provider.normalizeMessage({
+    event: 'step_update',
+    step_update: {
+      conversation_id: convNoErrText,
+      step_index: 1,
+      state: 'DONE',
+      step_type: 'agent_response',
+      text: 'Уже отправленный текст.',
+    },
+  }, convNoErrText);
+  const statusOnly = provider.normalizeMessage({
+    event: 'result',
+    result: {
+      conversation_id: convNoErrText,
+      status: 'ERROR',
+      response: 'Уже отправленный текст.',
+      finished_reason: 'safety_error',
+    },
+  }, convNoErrText);
+  assert.equal(statusOnly[0]?.kind, 'error');
+  assert.equal(statusOnly[0]?.content, 'safety_error');
 });
 
 test('agy stream emits thinking, tool_use/tool_result, token_budget, and denied_actions errors', () => {
@@ -433,11 +547,21 @@ test('fetchHistory and readGeminiSessionBudget parse agy transcript_full.jsonl s
         created_at: '2026-12-10T12:00:03Z',
         content: 'Created At: 2026-12-10T15:00:03+03:00\nCompleted At: 2026-12-10T15:00:03+03:00\nCommand exited with code 0.\n\nclean',
       },
+      {
+        step_index: 4,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'ERROR',
+        created_at: '2026-12-10T12:00:04Z',
+        model: 'gemini-4-neon-high',
+        content: 'Перехожу к следующему шагу.',
+        error: 'transport error (InvalidArgument, HTTP 400): The response was blocked by content safety filters.: FAILED_PRECONDITION (code 400): The response was blocked by content safety filters.',
+      },
     ];
     await writeFile(path.join(logsDir, 'transcript_full.jsonl'), `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
 
     const history = await provider.fetchHistory(convId);
-    assert.equal(history.total, 4);
+    assert.equal(history.total, 6);
     assert.equal(history.messages[0]?.role, 'user');
     assert.equal(history.messages[0]?.content, 'Проверь статус');
     assert.deepEqual(history.messages[0]?.images, [{ path: '/tmp/pic.png', name: 'pic.png' }]);
@@ -449,6 +573,10 @@ test('fetchHistory and readGeminiSessionBudget parse agy transcript_full.jsonl s
     assert.equal(history.messages[3]?.toolName, 'run_command');
     assert.equal(history.messages[3]?.toolResult?.isError, false);
     assert.match(String(history.messages[3]?.toolResult?.content), /clean/);
+    assert.equal(history.messages[4]?.role, 'assistant');
+    assert.equal(history.messages[4]?.content, 'Перехожу к следующему шагу.');
+    assert.equal(history.messages[5]?.kind, 'error');
+    assert.match(String(history.messages[5]?.content), /Фильтр безопасности Google/);
 
     const budget = await readGeminiSessionBudget(convId);
     assert.equal(budget.used, 31750);
@@ -623,6 +751,8 @@ test('isTransientGeminiFailure distinguishes EOF/proxy drops from permanent auth
   assert.equal(isTransientGeminiFailure({ code: 1, stderr: '' }), true);
   assert.equal(isTransientGeminiFailure({ code: 1, stderr: 'Error: 401 Unauthorized — login required' }), false);
   assert.equal(isTransientGeminiFailure({ code: 1, stderr: 'User location is not supported for the API use.' }), false);
+  assert.equal(isTransientGeminiFailure({ code: 3, resultError: 'The response was blocked by content safety filters.' }), false);
+  assert.equal(isTransientGeminiFailure({ code: 1, resultError: 'invalid model selection (--model "bad")' }), false);
   assert.equal(isTransientGeminiFailure({ code: 127, stderr: 'command not found' }), false);
 });
 
@@ -757,4 +887,45 @@ test('spawnGemini fails fast on permanent auth error and respects abortGeminiSes
   assert.equal(abortGeminiSession('conv-abort-backoff'), true);
   await runPromise;
   assert.equal(abortCalls, 1);
+});
+
+test('spawnGemini fails fast on content safety filter (exit code 3) and surfaces the real error instead of partial assistant prose', async () => {
+  const sent: Array<Record<string, unknown>> = [];
+  let calls = 0;
+
+  await assert.rejects(
+    () => spawnGemini('что за ошибка такая', {
+      sessionId: 'conv-safety-run',
+      cwd: process.cwd(),
+      model: 'gemini-4-neon',
+      effort: 'high',
+      maxAttempts: 4,
+      retryDelaysMs: [10],
+      proxyWaitMs: 0,
+      _spawnFn: () => {
+        calls += 1;
+        return createFakeAgyChild((child) => {
+          child.stdout.write(`${JSON.stringify({ event: 'init', conversation_id: 'conv-safety-run', init: { model: 'gemini-4-neon' } })}\n`);
+          child.stdout.write(`${JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'conv-safety-run', step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'Сейчас посмотрю скриншот и разберу ошибку (возможно EOF).' } })}\n`);
+          child.stdout.write(`${JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'conv-safety-run', step_index: 1, state: 'ERROR', step_type: 'agent_response', error_message: 'The response was blocked by content safety filters.' } })}\n`);
+          child.stdout.write(`${JSON.stringify({ event: 'result', result: { conversation_id: 'conv-safety-run', status: 'ERROR', response: 'Сейчас посмотрю скриншот и разберу ошибку (возможно EOF).', error: 'The response was blocked by content safety filters.', finished_reason: 'error' } })}\n`);
+          child.emit('close', 3);
+        });
+      },
+    }, {
+      send: (msg: Record<string, unknown>) => sent.push(msg),
+      setSessionId: () => {},
+    }),
+    /exited with code 3/,
+  );
+
+  // Even though assistant prose contained "EOF", safety-filter `result.error` must prevent retries.
+  assert.equal(calls, 1);
+  const errors = sent.filter((m) => m.kind === 'error');
+  assert.equal(errors.length, 1);
+  assert.match(String(errors[0]?.content), /Фильтр безопасности Google/);
+  assert.doesNotMatch(String(errors[0]?.content), /Сейчас посмотрю скриншот/);
+  const completes = sent.filter((m) => m.kind === 'complete');
+  assert.equal(completes.length, 1);
+  assert.equal(completes[0]?.exitCode, 3);
 });

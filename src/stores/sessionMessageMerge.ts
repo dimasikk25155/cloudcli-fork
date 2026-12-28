@@ -389,9 +389,21 @@ function isAssistantLike(message: NormalizedMessage): boolean {
  * `chat.subscribe` replay with lastSeq=0 concatenates the whole pack again
  * *after* the disk copy. The user sees A,B,C,D then A,B,C,D then E.
  */
+function isMatchingErrorText(first: string, second: string): boolean {
+  const a = first.trim();
+  const b = second.trim();
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.length >= 16 && b.length >= 16) {
+    return a.includes(b) || b.includes(a);
+  }
+  return false;
+}
+
 function dedupeEchoesInTurn(merged: NormalizedMessage[]): NormalizedMessage[] {
   const out: NormalizedMessage[] = [];
   let seenAssistant: Array<{ index: number; content: string }> = [];
+  let seenErrors: Array<{ index: number; content: string }> = [];
   let previousTurnAssistant: string[] = [];
   const seenTools = new Set<string>();
 
@@ -399,6 +411,25 @@ function dedupeEchoesInTurn(merged: NormalizedMessage[]): NormalizedMessage[] {
     if (message.kind === 'text' && message.role === 'user') {
       previousTurnAssistant = seenAssistant.map((seen) => seen.content);
       seenAssistant = [];
+      seenErrors = [];
+      out.push(message);
+      continue;
+    }
+
+    if (message.kind === 'error') {
+      const content = (message.content || '').trim();
+      if (content) {
+        const matchIndex = seenErrors.findIndex((seen) => isMatchingErrorText(seen.content, content));
+        if (matchIndex >= 0) {
+          const previous = seenErrors[matchIndex];
+          if (content.length > previous.content.length) {
+            out[previous.index] = message;
+            seenErrors[matchIndex] = { index: previous.index, content };
+          }
+          continue;
+        }
+        seenErrors.push({ index: out.length, content });
+      }
       out.push(message);
       continue;
     }
@@ -534,6 +565,7 @@ export function pruneRealtimeSupersededByServer(
   }
 
   const serverThinkingByTurn = new Map<number, Set<string>>();
+  const serverErrorsByTurn = new Map<number, string[]>();
   for (const [turnOrdinal, indices] of indicesByTurn) {
     const turnRange = findServerTurnRangeByOrdinal(serverMessages, turnOrdinal);
     if (!turnRange) {
@@ -542,16 +574,22 @@ export function pruneRealtimeSupersededByServer(
     const turnSlice = serverMessages.slice(turnRange.start + 1, turnRange.end);
     const remainingByName = new Map<string, number>();
     const thinkingSet = new Set<string>();
+    const errorList: string[] = [];
     for (const serverMessage of turnSlice) {
       if (serverMessage.kind === 'tool_use') {
         const key = serverMessage.toolName || '';
         remainingByName.set(key, (remainingByName.get(key) ?? 0) + 1);
       } else if (serverMessage.kind === 'thinking' && serverMessage.content?.trim()) {
         thinkingSet.add(serverMessage.content.trim());
+      } else if (serverMessage.kind === 'error' && serverMessage.content?.trim()) {
+        errorList.push(serverMessage.content.trim());
       }
     }
     if (thinkingSet.size > 0) {
       serverThinkingByTurn.set(turnOrdinal, thinkingSet);
+    }
+    if (errorList.length > 0) {
+      serverErrorsByTurn.set(turnOrdinal, errorList);
     }
 
     for (const index of indices) {
@@ -649,6 +687,11 @@ export function pruneRealtimeSupersededByServer(
 
     if (message.kind === 'error') {
       if (isOlderTurn || (watermark !== undefined && index <= watermark)) {
+        return false;
+      }
+      const trimmed = message.content?.trim();
+      const serverErrors = serverErrorsByTurn.get(turn);
+      if (trimmed && serverErrors?.some((serverErr) => isMatchingErrorText(serverErr, trimmed))) {
         return false;
       }
     }

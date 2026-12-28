@@ -977,3 +977,20 @@ test('same-turn watermark drops an earlier mismatched live assistant bubble once
   const pruned = pruneRealtimeSupersededByServer([user1, diskInterim, diskFinal], [liveMismatchedInterim, liveFinal]);
   assert.deepEqual(pruned, []);
 });
+
+test('Gemini: matching live error and disk history error deduplicate cleanly within the same turn', () => {
+  const safetyMsg = 'Фильтр безопасности Google заблокировал ответ (content safety filters) — попробуй переформулировать запрос, убрать системные команды (например, исключения Windows Defender) или переключить модель.';
+  const diskUser = msg({ id: 'agy_hist_s_0_user', provider: 'gemini', kind: 'text', role: 'user', content: 'что за ошибка такая', timestamp: '2026-12-28T08:04:48Z' });
+  const diskAsst = msg({ id: 'agy_hist_s_81_assistant', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Сейчас загляну в лог Neo3.', timestamp: '2026-12-28T08:04:53Z' });
+  const diskErr = msg({ id: 'agy_hist_s_81_error', provider: 'gemini', kind: 'error', content: safetyMsg, timestamp: '2026-12-28T08:04:53Z' });
+
+  const liveAsst = msg({ id: 'live_asst_1', provider: 'gemini', kind: 'text', role: 'assistant', content: 'Сейчас загляну в лог Neo3.', timestamp: '2026-12-28T08:04:53Z' });
+  const liveErr = msg({ id: 'live_err_1', provider: 'gemini', kind: 'error', content: safetyMsg, timestamp: '2026-12-28T08:05:19Z' });
+
+  const pruned = pruneRealtimeSupersededByServer([diskUser, diskAsst, diskErr], [liveAsst, liveErr]);
+  assert.deepEqual(pruned, []);
+
+  const merged = computeMerged([diskUser, diskAsst, diskErr], [liveAsst, liveErr]);
+  assert.deepEqual(merged.map((r) => r.kind), ['text', 'text', 'error']);
+  assert.equal(merged[2]?.id, 'agy_hist_s_81_error');
+});
