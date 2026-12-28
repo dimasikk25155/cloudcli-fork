@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import type { PointerEvent as ReactPointerEvent, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
 import { Check, Edit2, Loader2, X } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
@@ -28,6 +28,7 @@ type SidebarSessionItemProps = {
   isDragging: boolean;
   dragOffsetY: number;
   onDragPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
+  onDragTouchStart: (event: ReactTouchEvent<HTMLElement>) => void;
   shouldSuppressClick: () => boolean;
   selectedSession: ProjectSession | null;
   isProcessing: boolean;
@@ -80,6 +81,7 @@ export default function SidebarSessionItem({
   isDragging,
   dragOffsetY,
   onDragPointerDown,
+  onDragTouchStart,
   shouldSuppressClick,
   selectedSession,
   isProcessing,
@@ -165,6 +167,7 @@ export default function SidebarSessionItem({
         : 'text-muted-foreground hover:text-foreground',
     ),
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => event.stopPropagation(),
+    onTouchStart: (event: ReactTouchEvent<HTMLElement>) => event.stopPropagation(),
     onClick: (event: { preventDefault: () => void; stopPropagation: () => void }) => {
       event.preventDefault();
       event.stopPropagation();
@@ -296,13 +299,14 @@ export default function SidebarSessionItem({
         // gestures; the callout reset stops iOS from popping its link preview
         // on the press-and-hold that starts a reorder.
         'group relative select-none touch-pan-y [-webkit-touch-callout:none]',
-        isDragging && 'z-20 opacity-90 shadow-3',
+        isDragging && 'z-30 opacity-95',
         // While a card is carried, the browser must not also scroll or start a
         // native text/link drag under the finger.
         isDragging && 'touch-none select-none',
       )}
-      style={isDragging ? { transform: `translateY(${dragOffsetY}px)` } : undefined}
+      style={isDragging ? { transform: `translateY(${dragOffsetY}px) scale(1.02)` } : undefined}
       onPointerDown={onDragPointerDown}
+      onTouchStart={onDragTouchStart}
       onClickCapture={(event) => {
         if (shouldSuppressClick()) {
           event.preventDefault();
@@ -333,7 +337,8 @@ export default function SidebarSessionItem({
           className={cn(
             // Phone rows: taller card (23.11); 15 px name and narrow margins (29.11)
             // so a longer part of the chat name fits on a full-width drawer.
-            'px-2 py-3 ml-1.5 mr-1 my-1 rounded-ui-md border active:scale-[0.98] transition-all duration-fast ease-ui relative',
+            'px-2 py-3 ml-1.5 mr-1 my-1 rounded-ui-md border transition-all duration-fast ease-ui relative select-none [-webkit-touch-callout:none]',
+            isDragging ? 'ring-2 ring-primary/80 shadow-xl' : 'active:scale-[0.98]',
             isSelected
               ? 'border-primary bg-primary text-primary-foreground shadow-sm'
               : isProcessing
@@ -342,6 +347,7 @@ export default function SidebarSessionItem({
                   ? 'border-success/30 bg-success/5'
                   : 'border-border/30 bg-card',
           )}
+          onContextMenu={(event) => event.preventDefault()}
           onClick={selectMobileSession}
         >
           <div className="flex items-center gap-2">
@@ -503,6 +509,7 @@ export default function SidebarSessionItem({
           className={cn(
             buttonVariants({ variant: 'ghost' }),
             'h-auto w-full justify-start rounded-ui-md border p-2 text-left font-normal transition-all duration-fast ease-ui',
+            isDragging && 'ring-2 ring-primary/80 shadow-xl',
             isSelected
               ? 'border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 hover:text-primary-foreground'
               : isProcessing

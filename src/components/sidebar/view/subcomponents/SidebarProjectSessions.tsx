@@ -45,6 +45,7 @@ function PinToggle({ sessionId, pinned, selected = false }: { sessionId: string;
       aria-label={pending ? 'Запрос отправлен, пожалуйста, ожидайте' : (pinned ? 'Открепить чат' : 'Закрепить чат наверху')}
       title={pending ? 'Запрос отправлен, пожалуйста, ожидайте…' : (pinned ? 'Открепить' : 'Закрепить наверху')}
       onPointerDown={(event) => event.stopPropagation()}
+      onTouchStart={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -188,7 +189,7 @@ export default function SidebarProjectSessions({
   );
   // «Перенести в проект»: отпустить чат над другим проектом или зоной нового.
   const sessionMove = useSessionMoveControl();
-  const { drag, handlePointerDown, shouldSuppressClick } = useSessionReorderDrag({
+  const { drag, handlePointerDown, handleTouchStart, shouldSuppressClick } = useSessionReorderDrag({
     sessionIds: rows.map((row) => String(row.session.id)),
     onReorder: (orderedSessionIds) => onReorderSessions(project.projectId, orderedSessionIds),
     projectId: project.projectId,
@@ -279,6 +280,7 @@ export default function SidebarProjectSessions({
               isDragging={drag?.sessionId === String(session.id)}
               dragOffsetY={drag?.sessionId === String(session.id) ? drag.offsetY : 0}
               onDragPointerDown={(event) => handlePointerDown(event, index, String(session.id))}
+              onDragTouchStart={(event) => handleTouchStart(event, index, String(session.id))}
               shouldSuppressClick={shouldSuppressClick}
               selectedSession={selectedSession}
               isProcessing={activeSessions.has(session.id)}

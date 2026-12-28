@@ -18,7 +18,7 @@ export function SessionMoveNewProjectZone() {
   return (
     <div
       {...{ [NEW_PROJECT_ZONE_ATTR]: '' }}
-      className="session-move-new-zone absolute inset-x-2 top-2 z-40 flex h-14 items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary/60 bg-background/95 text-sm font-medium text-primary shadow-lg"
+      className="session-move-new-zone absolute inset-x-2 top-[calc(env(safe-area-inset-top,0px)+0.5rem)] z-40 flex h-14 items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary/60 bg-background/95 text-sm font-medium text-primary shadow-lg"
     >
       <FolderPlus className="h-4 w-4" aria-hidden />
       Сюда — в новый проект
