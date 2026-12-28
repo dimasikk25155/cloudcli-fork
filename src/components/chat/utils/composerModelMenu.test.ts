@@ -7,6 +7,8 @@ import {
   buildComposerModelMenu,
   buildEmptyStateModelGroups,
   pickFallbackConnectedProvider,
+  sanitizeCachedProviderAuthCatalog,
+  shouldAutoFallbackProvider,
   type ProviderAuthCatalog,
 } from './composerModelMenu.js';
 
@@ -159,4 +161,49 @@ test('empty-state model groups hide disconnected providers and split Local into 
     ],
   );
   assert.equal(pickFallbackConnectedProvider(ONLY_GEMINI_AND_GROK, false), 'gemini');
+});
+
+test('stale localStorage auth false for Settings default engine is dropped and never bounces drafts to Grok before live auth', () => {
+  const poisoned: ProviderAuthCatalog = {
+    gemini: { installed: true, authenticated: false },
+    claude: { installed: true, authenticated: false },
+    codex: { installed: true, authenticated: false },
+    grok: { installed: true, authenticated: true },
+  };
+
+  const sanitized = sanitizeCachedProviderAuthCatalog(poisoned, 'gemini');
+  assert.equal(sanitized.gemini, undefined);
+  assert.equal(sanitized.claude?.authenticated, false);
+  assert.equal(sanitized.grok?.authenticated, true);
+
+  assert.equal(
+    shouldAutoFallbackProvider({
+      provider: 'gemini',
+      defaultProvider: 'gemini',
+      authCatalog: poisoned,
+      hasLiveAuthCatalog: false,
+      isLocalModel: false,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoFallbackProvider({
+      provider: 'gemini',
+      defaultProvider: 'gemini',
+      authCatalog: poisoned,
+      hasLiveAuthCatalog: true,
+      isLocalModel: false,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoFallbackProvider({
+      provider: 'claude',
+      defaultProvider: 'gemini',
+      authCatalog: poisoned,
+      hasLiveAuthCatalog: false,
+      isLocalModel: false,
+    }),
+    true,
+  );
 });

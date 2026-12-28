@@ -760,6 +760,15 @@ function ChatInterface({
           providerModelCatalog={providerModelCatalog}
           providerAuthCatalog={providerAuthCatalog}
           providerModelsLoading={providerModelsLoading}
+          onSelectDraftModel={(targetProvider, nextModel) => {
+            if (targetProvider !== provider) {
+              setProvider(targetProvider as Provider);
+              localStorage.setItem('selected-provider', targetProvider);
+            }
+            selectProviderModel(targetProvider, nextModel, null).catch((error) => {
+              console.error('Failed to select draft model:', error);
+            });
+          }}
           isLoadingMoreMessages={isLoadingMoreMessages}
           hasMoreMessages={hasMoreMessages}
           totalMessages={totalMessages}

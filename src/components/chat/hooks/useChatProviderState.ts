@@ -2,7 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { authenticatedFetch } from '../../../utils/api';
 import { SELECTABLE_PROVIDERS, canonicalGeminiModel, geminiEffortFromLegacyModel, isLocalModelId, isSelectableProvider } from '../../../utils/providerSelectionPolicy';
-import { pickFallbackConnectedProvider, type ProviderAuthCatalog, type ProviderAuthSummary } from '../utils/composerModelMenu';
+import {
+  pickFallbackConnectedProvider,
+  sanitizeCachedProviderAuthCatalog,
+  shouldAutoFallbackProvider,
+  type ProviderAuthCatalog,
+  type ProviderAuthSummary,
+} from '../utils/composerModelMenu';
 import { readOpenCodeModelsVisible } from '../utils/openCodeModelMenu';
 import { WORK_MODES } from '../types/types';
 import type { PendingPermissionRequest, PermissionMode, WorkMode } from '../types/types';
@@ -192,7 +198,7 @@ const readCachedProviderAuthCatalog = (): ProviderAuthCatalog => {
         };
       }
     }
-    return result;
+    return sanitizeCachedProviderAuthCatalog(result, readDefaultChatProvider());
   } catch {
     return {};
   }
@@ -311,6 +317,7 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
   const [providerAuthCatalog, setProviderAuthCatalog] = useState<ProviderAuthCatalog>(
     readCachedProviderAuthCatalog,
   );
+  const [hasLiveAuthCatalog, setHasLiveAuthCatalog] = useState(false);
   // Normalize synchronously: the visible chip and an immediate first send must agree.
   // Raw stored values remain available for historical-session hydration.
   const claudeModel = resolveChatSelection('claude', claudeModelState, providerModelCatalog.claude, selectedSession?.id).model;
@@ -529,7 +536,7 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
     }
 
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 10_000);
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
     try {
       const results = await Promise.allSettled(
         PROVIDERS.map(async (p) => {
@@ -574,6 +581,7 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
       setProviderModelCatalog(previous => ({ ...previous, ...nextCatalog }));
       setProviderModelCacheCatalog(previous => ({ ...previous, ...nextCacheCatalog }));
       if (Object.keys(nextAuthCatalog).length > 0) {
+        setHasLiveAuthCatalog(true);
         setProviderAuthCatalog(previous => {
           const merged = { ...previous, ...nextAuthCatalog };
           persistProviderAuthCatalog(merged);
@@ -850,7 +858,7 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
     setProviderEfforts((previous) => (
       previous[key] === nextEffort ? previous : { ...previous, [key]: nextEffort }
     ));
-  }, [selectedSession?.id, selectedSession?.model, selectedSession?.effort, provider, providerModelSetters, effortKey]);
+  }, [selectedSession?.id, selectedSession?.model, selectedSession?.effort, selectedProject?.projectId, newSessionTrigger, provider, providerModelSetters, effortKey]);
 
   useEffect(() => {
     if (!selectedSession?.__provider || selectedSession.__provider === storedProvider) {
@@ -1190,9 +1198,17 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
       }
       return;
     }
-    const status = providerAuthCatalog[provider];
-    if (!status || status.authenticated) return;
-    if (provider === 'claude' && isLocalModelId(providerModels.claude)) return;
+    if (
+      !shouldAutoFallbackProvider({
+        provider,
+        defaultProvider: preferred,
+        authCatalog: providerAuthCatalog,
+        hasLiveAuthCatalog,
+        isLocalModel: provider === 'claude' && isLocalModelId(providerModels.claude),
+      })
+    ) {
+      return;
+    }
     const fallback = pickFallbackConnectedProvider(providerAuthCatalog, readOpenCodeModelsVisible());
     if (fallback && fallback !== provider) {
       setProviderRaw(fallback);
@@ -1200,7 +1216,7 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
         localStorage.setItem('selected-provider', fallback);
       }
     }
-  }, [selectedSession?.id, provider, providerAuthCatalog, providerModels.claude, isEmbedded]);
+  }, [selectedSession?.id, provider, providerAuthCatalog, hasLiveAuthCatalog, providerModels.claude, isEmbedded]);
 
   return {
     provider,

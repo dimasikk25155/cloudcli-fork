@@ -66,6 +66,7 @@ type ProviderSelectionEmptyStateProps = {
   providerModelCatalog: Partial<Record<LLMProvider, ProviderModelsDefinition>>;
   providerAuthCatalog?: ProviderAuthCatalog;
   providerModelsLoading: boolean;
+  onSelectDraftModel?: (providerId: LLMProvider, modelValue: string) => void;
   onShowSettings?: () => void;
 };
 
@@ -130,6 +131,7 @@ export default function ProviderSelectionEmptyState({
   providerModelCatalog,
   providerAuthCatalog,
   providerModelsLoading,
+  onSelectDraftModel,
   onShowSettings,
 }: ProviderSelectionEmptyStateProps) {
   const { t } = useTranslation("chat");
@@ -207,13 +209,17 @@ export default function ProviderSelectionEmptyState({
 
   const handleModelSelect = useCallback(
     (providerId: LLMProvider, modelValue: string) => {
-      setProvider(providerId);
-      localStorage.setItem("selected-provider", providerId);
-      setModelForProvider(providerId, modelValue);
+      if (onSelectDraftModel) {
+        onSelectDraftModel(providerId, modelValue);
+      } else {
+        setProvider(providerId);
+        localStorage.setItem("selected-provider", providerId);
+        setModelForProvider(providerId, modelValue);
+      }
       setDialogOpen(false);
       setTimeout(() => textareaRef.current?.focus(), 100);
     },
-    [setProvider, setModelForProvider, textareaRef],
+    [onSelectDraftModel, setProvider, setModelForProvider, textareaRef],
   );
 
   if (!selectedSession && !currentSessionId) {

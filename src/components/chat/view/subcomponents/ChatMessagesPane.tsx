@@ -51,6 +51,7 @@ interface ChatMessagesPaneProps {
   providerModelCatalog: Partial<Record<LLMProvider, ProviderModelsDefinition>>;
   providerAuthCatalog?: ProviderAuthCatalog;
   providerModelsLoading: boolean;
+  onSelectDraftModel?: (providerId: LLMProvider, modelValue: string) => void;
   isLoadingMoreMessages: boolean;
   hasMoreMessages: boolean;
   totalMessages: number;
@@ -106,6 +107,7 @@ function ChatMessagesPane({
   providerModelCatalog,
   providerAuthCatalog,
   providerModelsLoading,
+  onSelectDraftModel,
   isLoadingMoreMessages,
   hasMoreMessages,
   totalMessages,
@@ -225,6 +227,7 @@ function ChatMessagesPane({
           providerModelCatalog={providerModelCatalog}
           providerAuthCatalog={providerAuthCatalog}
           providerModelsLoading={providerModelsLoading}
+          onSelectDraftModel={onSelectDraftModel}
           onShowSettings={onShowSettings}
         />
       ) : (

@@ -24,6 +24,46 @@ export function isCloudProviderAvailable(
   return authCatalog?.[provider]?.authenticated !== false;
 }
 
+/**
+ * Drops a stale `authenticated: false` entry for the user's Settings default
+ * engine when hydrating from localStorage. A single past transient auth glitch
+ * must not hide the default engine or bounce a fresh tab to Grok before the
+ * server responds with live auth status.
+ */
+export function sanitizeCachedProviderAuthCatalog(
+  cached: ProviderAuthCatalog,
+  defaultProvider: LLMProvider | null | undefined,
+): ProviderAuthCatalog {
+  if (!defaultProvider) return cached;
+  const entry = cached[defaultProvider];
+  if (!entry || entry.authenticated !== false) return cached;
+  const next: ProviderAuthCatalog = { ...cached };
+  delete next[defaultProvider];
+  return next;
+}
+
+/**
+ * Decides whether a draft chat should auto-bounce off its current provider to
+ * a connected fallback. Never bounces off the user's Settings default engine
+ * based solely on a stale localStorage cache before the first live server auth
+ * snapshot arrives.
+ */
+export function shouldAutoFallbackProvider(args: {
+  provider: LLMProvider;
+  defaultProvider: LLMProvider | null | undefined;
+  authCatalog: ProviderAuthCatalog;
+  hasLiveAuthCatalog: boolean;
+  isLocalModel: boolean;
+}): boolean {
+  if (args.isLocalModel) return false;
+  const status = args.authCatalog[args.provider];
+  if (!status || status.authenticated) return false;
+  if (!args.hasLiveAuthCatalog && args.defaultProvider === args.provider) {
+    return false;
+  }
+  return true;
+}
+
 export function canUseLocalModels(_authCatalog?: ProviderAuthCatalog): boolean {
   // Local Ollama models talk directly to /api/chat (server/local-ollama-chat.ts)
   // without spawning Claude Code CLI, so they remain available regardless of

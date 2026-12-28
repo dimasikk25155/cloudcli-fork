@@ -1,87 +1,208 @@
-import spawn from 'cross-spawn';
+import { execFile } from 'node:child_process';
 
+import { resolveAgyCommandEnv } from '@/modules/providers/list/gemini/agy-proxy.js';
 import type { IProviderAuth } from '@/shared/interfaces.js';
 import type { ProviderAuthStatus } from '@/shared/types.js';
 import { resolveGeminiCliPath } from '@/shared/utils.js';
 
-type GeminiCredentialsStatus = {
-  authenticated: boolean;
-  email: string | null;
-  method: string | null;
-  error?: string;
+const AGY_AUTH_TIMEOUT_MS = 12_000;
+const AGY_AUTH_RETRY_DELAY_MS = 500;
+
+const SIGNED_IN_RE = /signed in/i;
+const SIGNED_OUT_RE = /not signed in|not logged in|signed out|no credentials|login required|run\s+[`'"]?agy login/i;
+
+export type AgyAuthCommandResult = {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  signal: NodeJS.Signals | null;
+  errorCode: string | null;
+  killed: boolean;
+  errorMessage?: string;
 };
 
-export class GeminiProviderAuth implements IProviderAuth {
-  /**
-   * Checks whether the Gemini CLI is available to the server process.
-   */
-  private checkInstalled(): boolean {
-    try {
-      const result = spawn.sync(resolveGeminiCliPath(), ['--version'], { stdio: 'ignore', timeout: 5000 });
-      return !result.error && result.status === 0;
-    } catch {
-      return false;
-    }
+export type AgyAuthCommandRunner = (
+  cliPath: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+) => Promise<AgyAuthCommandResult>;
+
+/**
+ * Signals that `agy login --status` failed transiently (timeout, signal, lock,
+ * or non-auth crash) rather than confirming the user is logged out. Callers
+ * retain the last known good status instead of hiding Antigravity models and
+ * silently bouncing new chats to Grok.
+ */
+export class TransientAuthCheckError extends Error {
+  readonly transient = true;
+  readonly installed: boolean;
+
+  constructor(message: string, options: { installed?: boolean } = {}) {
+    super(message);
+    this.name = 'TransientAuthCheckError';
+    this.installed = options.installed ?? true;
   }
+}
 
-  /**
-   * Returns Gemini CLI installation and credential status.
-   */
-  async getStatus(): Promise<ProviderAuthStatus> {
-    const installed = this.checkInstalled();
-    const credentials = await this.checkCredentials();
+export function isTransientAuthCheckError(error: unknown): error is TransientAuthCheckError {
+  return Boolean(
+    error
+    && typeof error === 'object'
+    && 'transient' in error
+    && (error as { transient?: unknown }).transient === true,
+  );
+}
 
-    return {
-      installed,
-      provider: 'gemini',
-      authenticated: credentials.authenticated,
-      email: credentials.email,
-      method: credentials.method,
-      error: credentials.authenticated ? undefined : credentials.error || 'Not authenticated',
-    };
-  }
-
-  /**
-   * Antigravity keeps the Google subscription login in the OS keyring.
-   * `agy login --status` is the live check (exit 0 and "Signed in as …").
-   * The old Gemini CLI oauth file is not this login.
-   *
-   * GEMINI_API_KEY is reported as `api_key`: it bills per token, so the UI
-   * can tell it apart from the subscription.
-   */
-  private async checkCredentials(): Promise<GeminiCredentialsStatus> {
-    try {
-      const result = spawn.sync(resolveGeminiCliPath(), ['login', '--status'], {
+function defaultRunAgyAuthCommand(
+  cliPath: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+): Promise<AgyAuthCommandResult> {
+  return new Promise((resolve) => {
+    execFile(
+      cliPath,
+      args,
+      {
         encoding: 'utf8',
-        timeout: 8000,
-      });
-      const text = `${result.stdout || ''}\n${result.stderr || ''}`;
-      if (result.status === 0 && /signed in/i.test(text)) {
-        const email = text.match(/Signed in as\s+(\S+)/i)?.[1]?.replace(/[.,;]+$/, '') ?? null;
-        return { authenticated: true, email, method: 'oauth' };
-      }
-    } catch (error) {
-      return {
+        timeout: AGY_AUTH_TIMEOUT_MS,
+        maxBuffer: 256 * 1024,
+        env,
+      },
+      (error, stdout, stderr) => {
+        if (!error) {
+          resolve({
+            stdout: stdout ?? '',
+            stderr: stderr ?? '',
+            exitCode: 0,
+            signal: null,
+            errorCode: null,
+            killed: false,
+          });
+          return;
+        }
+        const execError = error as NodeJS.ErrnoException & {
+          code?: number | string;
+          signal?: NodeJS.Signals | null;
+          killed?: boolean;
+        };
+        const exitCode = typeof execError.code === 'number' ? execError.code : null;
+        const errorCode = typeof execError.code === 'string' ? execError.code : null;
+        resolve({
+          stdout: stdout ?? '',
+          stderr: stderr ?? '',
+          exitCode,
+          signal: execError.signal ?? null,
+          errorCode,
+          killed: Boolean(execError.killed),
+          errorMessage: execError.message,
+        });
+      },
+    );
+  });
+}
+
+type GeminiAuthCheckOutcome =
+  | { kind: 'ok'; status: ProviderAuthStatus }
+  | { kind: 'transient'; message: string };
+
+function classifyAgyLoginStatus(result: AgyAuthCommandResult): GeminiAuthCheckOutcome {
+  if (result.errorCode === 'ENOENT') {
+    return {
+      kind: 'ok',
+      status: {
+        installed: false,
+        provider: 'gemini',
         authenticated: false,
         email: null,
         method: null,
-        error: error instanceof Error ? error.message : 'Failed to read Antigravity login',
-      };
-    }
+        error: 'Antigravity CLI is not installed',
+      },
+    };
+  }
 
-    if (process.env.GEMINI_API_KEY?.trim()) {
-      return {
+  const text = `${result.stdout || ''}\n${result.stderr || ''}`.trim();
+  if (result.exitCode === 0 && SIGNED_IN_RE.test(text)) {
+    const email = text.match(/Signed in as\s+(\S+)/i)?.[1]?.replace(/[.,;]+$/, '') ?? null;
+    return {
+      kind: 'ok',
+      status: {
+        installed: true,
+        provider: 'gemini',
+        authenticated: true,
+        email,
+        method: 'oauth',
+      },
+    };
+  }
+
+  if (process.env.GEMINI_API_KEY?.trim()) {
+    return {
+      kind: 'ok',
+      status: {
+        installed: true,
+        provider: 'gemini',
         authenticated: true,
         email: 'GEMINI_API_KEY',
         method: 'api_key',
-      };
+      },
+    };
+  }
+
+  const cleanExit = !result.killed && !result.signal && !result.errorCode && result.exitCode !== null;
+  if (cleanExit && SIGNED_OUT_RE.test(text)) {
+    return {
+      kind: 'ok',
+      status: {
+        installed: true,
+        provider: 'gemini',
+        authenticated: false,
+        email: null,
+        method: null,
+        error: 'Antigravity is not signed in — run `agy login`',
+      },
+    };
+  }
+
+  const detail = result.killed || result.errorCode === 'ETIMEDOUT'
+    ? 'Antigravity auth check timed out'
+    : result.signal
+      ? `Antigravity auth check terminated by ${result.signal}`
+      : result.errorMessage || text || 'Antigravity auth check failed transiently';
+  return { kind: 'transient', message: detail };
+}
+
+export class GeminiProviderAuth implements IProviderAuth {
+  constructor(
+    private readonly runCommand: AgyAuthCommandRunner = defaultRunAgyAuthCommand,
+    private readonly resolveEnv: (baseEnv?: NodeJS.ProcessEnv) => Promise<NodeJS.ProcessEnv> = resolveAgyCommandEnv,
+    private readonly retryDelayMs: number = AGY_AUTH_RETRY_DELAY_MS,
+  ) {}
+
+  /**
+   * Returns Gemini (Antigravity) CLI installation and credential status.
+   * Uses one async `agy login --status` invocation via the AI bridge env
+   * instead of blocking the Node.js event loop with two synchronous spawns,
+   * retries once on transient failure, and throws TransientAuthCheckError
+   * when `agy` times out or crashes without reporting a signed-out state.
+   */
+  async getStatus(): Promise<ProviderAuthStatus> {
+    const cliPath = resolveGeminiCliPath();
+    const env = await this.resolveEnv(process.env);
+
+    const first = classifyAgyLoginStatus(await this.runCommand(cliPath, ['login', '--status'], env));
+    if (first.kind === 'ok') {
+      return first.status;
     }
 
-    return {
-      authenticated: false,
-      email: null,
-      method: null,
-      error: 'Antigravity is not signed in — run `agy login`',
-    };
+    if (this.retryDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, this.retryDelayMs));
+    }
+
+    const second = classifyAgyLoginStatus(await this.runCommand(cliPath, ['login', '--status'], env));
+    if (second.kind === 'ok') {
+      return second.status;
+    }
+
+    throw new TransientAuthCheckError(second.message, { installed: true });
   }
 }
