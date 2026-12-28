@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   NEW_PROJECT_TARGET,
   moveErrorText,
+  moveSuccessText,
   newProjectPath,
   projectFolderName,
   resolveMoveTarget,
@@ -87,7 +88,16 @@ test('новый проект — рядом с исходным', () => {
 
 test('текст отказа: свой для известных кодов, иначе сообщение сервера', () => {
   assert.match(moveErrorText('SESSION_RUNNING', 'x'), /работает/);
+  assert.match(moveErrorText('LINKED_SESSION_RUNNING', 'x'), /Связанный чат/);
+  assert.match(moveErrorText('RELAY_IN_PROGRESS', 'x'), /эстафета/);
+  assert.match(moveErrorText('LINKED_SESSION_QUEUED', 'x'), /очереди/);
   assert.match(moveErrorText('MOVE_UNSUPPORTED', ''), /Gemini/);
+  assert.match(moveErrorText('LINKED_MOVE_UNSUPPORTED', ''), /связанных чатов/);
   assert.equal(moveErrorText('SOMETHING', 'Сервер сказал'), 'Сервер сказал');
   assert.equal(moveErrorText(undefined, ''), 'Не получилось перенести чат.');
+});
+
+test('текст успеха: для одного чата и для группы со связанными', () => {
+  assert.equal(moveSuccessText('Личное', 1), 'Чат перенесён в «Личное»');
+  assert.equal(moveSuccessText('Личное', 3), 'Чат перенесён в «Личное» (+ связанных: 2)');
 });

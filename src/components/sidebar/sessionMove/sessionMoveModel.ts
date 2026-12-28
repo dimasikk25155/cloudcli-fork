@@ -65,9 +65,12 @@ export function newProjectPath(fromProjectPath: string, name: string): string | 
 
 const MOVE_ERROR_TEXT: Record<string, string> = {
   SESSION_RUNNING: 'Чат сейчас работает — перенести можно, когда он закончит.',
+  LINKED_SESSION_RUNNING: 'Связанный чат (эстафета или тред) сейчас работает — перенести можно, когда он закончит.',
+  RELAY_IN_PROGRESS: 'Сейчас идёт эстафета чата — перенести можно, когда она закончится.',
   SESSION_QUEUED: 'У чата есть сообщение в очереди — сначала отправь или убери его.',
-  SESSION_LINKED: 'У чата есть эстафета или треды — такой чат пока не переносится.',
+  LINKED_SESSION_QUEUED: 'У связанного чата есть сообщение в очереди — сначала отправь или убери его.',
   MOVE_UNSUPPORTED: 'Чаты этого движка переносить пока нельзя — только Claude, Codex, Grok и Gemini.',
+  LINKED_MOVE_UNSUPPORTED: 'Среди связанных чатов есть движок, который пока не переносится — только Claude, Codex, Grok и Gemini.',
   SAME_PROJECT: 'Чат уже в этом проекте.',
   ADMIN_REQUIRED: 'Переносить чаты может только администратор.',
   PROJECT_DIR_MISSING: 'Папки проекта нет на диске.',
@@ -78,4 +81,11 @@ const MOVE_ERROR_TEXT: Record<string, string> = {
 export function moveErrorText(code: string | undefined, message: string | undefined): string {
   if (code && MOVE_ERROR_TEXT[code]) return MOVE_ERROR_TEXT[code];
   return message?.trim() || 'Не получилось перенести чат.';
+}
+
+/** Текст успеха: если вместе с чатом переехали эстафеты/треды — сообщаем об этом. */
+export function moveSuccessText(targetName: string, movedCount = 1): string {
+  return movedCount > 1
+    ? `Чат перенесён в «${targetName}» (+ связанных: ${movedCount - 1})`
+    : `Чат перенесён в «${targetName}»`;
 }

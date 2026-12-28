@@ -239,7 +239,7 @@ test('чат без переписки на диске (ещё не начат) 
   assert.deepEqual(f.moved, [{ sessionId: 'app-4', projectPath: f.to, jsonlPath: null }]);
 });
 
-test('отказы: работает, очередь, связи, движок, тот же проект, нет проекта/чата/папки', async () => {
+test('отказы: работает, очередь, эстафета в процессе, движок, тот же проект, нет проекта/чата/папки', async () => {
   const base = (): MoveSessionRow => ({ session_id: 'app-5', provider: 'claude', provider_session_id: 's5', project_path: null, jsonl_path: null });
   const run = async (row: MoveSessionRow | null, overrides: Partial<SessionMoveDependencies>, projectId = 'p-to') => {
     const f = fixture(row, overrides);
@@ -251,7 +251,7 @@ test('отказы: работает, очередь, связи, движок, 
 
   await assert.rejects((await run(base(), { isProcessing: () => true })).promise, { code: 'SESSION_RUNNING' });
   await assert.rejects((await run(base(), { hasQueuedMessage: () => true })).promise, { code: 'SESSION_QUEUED' });
-  await assert.rejects((await run(base(), { relatedSessionIds: () => ['other'] })).promise, { code: 'SESSION_LINKED' });
+  await assert.rejects((await run(base(), { hasActiveRelay: () => true })).promise, { code: 'RELAY_IN_PROGRESS' });
   await assert.rejects((await run({ ...base(), provider: 'cursor' }, {})).promise, { code: 'MOVE_UNSUPPORTED' });
   await assert.rejects((await run({ ...base(), project_path: 'SAME' }, {})).promise, { code: 'SAME_PROJECT' });
   await assert.rejects((await run(base(), {}, 'nope')).promise, { code: 'PROJECT_NOT_FOUND' });
@@ -262,4 +262,201 @@ test('отказы: работает, очередь, связи, движок, 
   });
   await assert.rejects(missing.promise, { code: 'PROJECT_DIR_MISSING' });
   assert.equal(missing.f.moved.length, 0);
+});
+
+test('связанные чаты (цепочка эстафеты + тред + архивный предок) переезжают вместе одной транзакцией', async () => {
+  const dummy: MoveSessionRow = { session_id: 'leaf', provider: 'gemini', provider_session_id: 'gem-leaf', project_path: null, jsonl_path: null };
+  const f = fixture(dummy);
+
+  // Старый архивный предок без файла на диске → Claude-середина → Gemini-лист + Grok-тред
+  const oldClaudeDir = path.join(f.claudeRoot, claudeProjectDirName(f.from));
+  mkdirSync(path.join(oldClaudeDir, 'mid-c', 'subagents'), { recursive: true });
+  writeFileSync(path.join(oldClaudeDir, 'mid-c', 'subagents', 'helper.jsonl'), '{}\n');
+  const midJsonl = path.join(oldClaudeDir, 'mid-c.jsonl');
+  writeFileSync(midJsonl, claudeLines(f.from));
+
+  const oldGrokDir = path.join(f.grokRoot, grokProjectDirName(f.from), 'thr-g');
+  mkdirSync(oldGrokDir, { recursive: true });
+  const grokFile = path.join(oldGrokDir, 'chat_history.jsonl');
+  writeFileSync(grokFile, '{"role":"user"}\n');
+  writeFileSync(path.join(oldGrokDir, 'summary.json'), JSON.stringify({ info: { id: 'thr-g', cwd: f.from } }));
+
+  const agyDir = path.join(f.geminiHome, 'antigravity-cli');
+  mkdirSync(agyDir, { recursive: true });
+  const gemDbPath = path.join(agyDir, 'conversation_summaries.db');
+  const gemDb = new Database(gemDbPath);
+  gemDb.exec('CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, workspace_uris TEXT NOT NULL)');
+  gemDb.prepare('INSERT INTO conversation_summaries (conversation_id, workspace_uris) VALUES (?, ?)').run(
+    'gem-leaf',
+    JSON.stringify([pathToFileURL(f.from).href]),
+  );
+  gemDb.close();
+
+  const rows = new Map<string, MoveSessionRow>([
+    ['root-arch', { session_id: 'root-arch', provider: 'claude', provider_session_id: 'arch-1', project_path: f.from, jsonl_path: null }],
+    ['mid', { session_id: 'mid', provider: 'claude', provider_session_id: 'mid-c', project_path: f.from, jsonl_path: midJsonl }],
+    ['leaf', { session_id: 'leaf', provider: 'gemini', provider_session_id: 'gem-leaf', project_path: f.from, jsonl_path: null }],
+    ['thread', { session_id: 'thread', provider: 'grok', provider_session_id: 'thr-g', project_path: f.from, jsonl_path: grokFile }],
+    // Чат в другом проекте по битой ссылке не должен захватываться.
+    ['foreign', { session_id: 'foreign', provider: 'claude', provider_session_id: 'f1', project_path: path.join(f.root, 'other'), jsonl_path: null }],
+  ]);
+
+  const edges: Record<string, string[]> = {
+    'root-arch': ['mid'],
+    mid: ['root-arch', 'leaf', 'foreign'],
+    leaf: ['mid', 'thread'],
+    thread: ['leaf'],
+  };
+  let txCount = 0;
+
+  const service = createSessionMoveService({
+    ...f.deps,
+    getSession: (id) => rows.get(id) ?? null,
+    relatedSessionIds: (id) => edges[id] ?? [],
+    runInTransaction: (fn) => {
+      txCount += 1;
+      return fn();
+    },
+  });
+
+  const result = await service.moveSession('leaf', 'p-to');
+
+  assert.equal(txCount, 1);
+  assert.equal(result.sessionId, 'leaf');
+  assert.deepEqual(new Set(result.movedSessionIds), new Set(['leaf', 'mid', 'thread', 'root-arch']));
+  assert.equal(f.moved.length, 4);
+  assert.equal(f.attention.length, 4);
+  assert.deepEqual(new Set(f.broadcasts), new Set(['leaf', 'mid', 'thread', 'root-arch']));
+
+  // Claude-середина переехала, старый файл удалён, папка помощников на новом месте
+  const newMidFile = path.join(f.claudeRoot, claudeProjectDirName(f.to), 'mid-c.jsonl');
+  assert.equal(existsSync(midJsonl), false);
+  assert.equal(existsSync(newMidFile), true);
+  assert.equal(JSON.parse(readFileSync(newMidFile, 'utf8').split('\n')[0]).cwd, f.to);
+  assert.equal(existsSync(path.join(f.claudeRoot, claudeProjectDirName(f.to), 'mid-c', 'subagents', 'helper.jsonl')), true);
+
+  // Grok-тред переехал
+  const newGrokDir = path.join(f.grokRoot, grokProjectDirName(f.to), 'thr-g');
+  assert.equal(existsSync(oldGrokDir), false);
+  assert.equal(JSON.parse(readFileSync(path.join(newGrokDir, 'summary.json'), 'utf8')).info.cwd, f.to);
+
+  // Gemini-лист обновил workspace_uris
+  const verifyDb = new Database(gemDbPath, { readonly: true });
+  const updated = verifyDb.prepare('SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ?').get('gem-leaf') as { workspace_uris: string };
+  verifyDb.close();
+  assert.deepEqual(JSON.parse(updated.workspace_uris), [pathToFileURL(f.to).href]);
+});
+
+test('отказы по связанному чату и коллизии останавливают всю группу до первого касания диска', async () => {
+  const f = fixture(null);
+  const oldDir = path.join(f.claudeRoot, claudeProjectDirName(f.from));
+  const newDir = path.join(f.claudeRoot, claudeProjectDirName(f.to));
+  mkdirSync(oldDir, { recursive: true });
+  mkdirSync(newDir, { recursive: true });
+  const mainFile = path.join(oldDir, 'main.jsonl');
+  const childFile = path.join(oldDir, 'child.jsonl');
+  writeFileSync(mainFile, claudeLines(f.from));
+  writeFileSync(childFile, claudeLines(f.from));
+
+  const makeRows = (childProvider = 'claude') => new Map<string, MoveSessionRow>([
+    ['main', { session_id: 'main', provider: 'claude', provider_session_id: 'main', project_path: f.from, jsonl_path: mainFile }],
+    ['child', { session_id: 'child', provider: childProvider, provider_session_id: 'child', project_path: f.from, jsonl_path: childFile }],
+  ]);
+
+  const linkedDeps = (rows: Map<string, MoveSessionRow>, extra: Partial<SessionMoveDependencies> = {}): SessionMoveDependencies => ({
+    ...f.deps,
+    getSession: (id) => rows.get(id) ?? null,
+    relatedSessionIds: (id) => (id === 'main' ? ['child'] : id === 'child' ? ['main'] : []),
+    ...extra,
+  });
+
+  await assert.rejects(
+    createSessionMoveService(linkedDeps(makeRows(), { isProcessing: (id) => id === 'child' })).moveSession('main', 'p-to'),
+    { code: 'LINKED_SESSION_RUNNING' },
+  );
+  await assert.rejects(
+    createSessionMoveService(linkedDeps(makeRows(), { hasQueuedMessage: (id) => id === 'child' })).moveSession('main', 'p-to'),
+    { code: 'LINKED_SESSION_QUEUED' },
+  );
+  await assert.rejects(
+    createSessionMoveService(linkedDeps(makeRows(), { hasActiveRelay: (id) => id === 'child' })).moveSession('main', 'p-to'),
+    { code: 'RELAY_IN_PROGRESS' },
+  );
+  await assert.rejects(
+    createSessionMoveService(linkedDeps(makeRows('cursor'))).moveSession('main', 'p-to'),
+    { code: 'LINKED_MOVE_UNSUPPORTED' },
+  );
+
+  // Коллизия у связанного чата: главный файл тоже не должен быть скопирован
+  writeFileSync(path.join(newDir, 'child.jsonl'), 'уже есть');
+  await assert.rejects(
+    createSessionMoveService(linkedDeps(makeRows())).moveSession('main', 'p-to'),
+    { code: 'MOVE_TARGET_EXISTS' },
+  );
+  assert.equal(existsSync(path.join(newDir, 'main.jsonl')), false);
+  assert.equal(existsSync(mainFile), true);
+  assert.equal(f.moved.length, 0);
+});
+
+test('сбой записи в базу откатывает все файловые переносы группы обратно', async () => {
+  const f = fixture(null);
+  const oldClaudeDir = path.join(f.claudeRoot, claudeProjectDirName(f.from));
+  mkdirSync(path.join(oldClaudeDir, 'c1', 'subagents'), { recursive: true });
+  writeFileSync(path.join(oldClaudeDir, 'c1', 'subagents', 'a.jsonl'), '{}\n');
+  const claudeFile = path.join(oldClaudeDir, 'c1.jsonl');
+  const claudeOriginal = claudeLines(f.from);
+  writeFileSync(claudeFile, claudeOriginal);
+
+  const oldGrokDir = path.join(f.grokRoot, grokProjectDirName(f.from), 'g1');
+  mkdirSync(oldGrokDir, { recursive: true });
+  const grokFile = path.join(oldGrokDir, 'chat_history.jsonl');
+  writeFileSync(grokFile, '{"role":"user"}\n');
+  const summaryOriginal = JSON.stringify({ info: { id: 'g1', cwd: f.from } });
+  writeFileSync(path.join(oldGrokDir, 'summary.json'), summaryOriginal);
+
+  const codexFile = path.join(f.root, '.codex', 'sessions', '2026', '12', '28', 'rollout-x.jsonl');
+  mkdirSync(path.dirname(codexFile), { recursive: true });
+  const codexOriginal = JSON.stringify({ type: 'session_meta', payload: { id: 'x', cwd: f.from } });
+  writeFileSync(codexFile, codexOriginal);
+
+  const agyDir = path.join(f.geminiHome, 'antigravity-cli');
+  mkdirSync(agyDir, { recursive: true });
+  const gemDbPath = path.join(agyDir, 'conversation_summaries.db');
+  const gemDb = new Database(gemDbPath);
+  gemDb.exec('CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, workspace_uris TEXT NOT NULL)');
+  const originalUris = JSON.stringify([pathToFileURL(f.from).href]);
+  gemDb.prepare('INSERT INTO conversation_summaries (conversation_id, workspace_uris) VALUES (?, ?)').run('gem-r', originalUris);
+  gemDb.close();
+
+  const rows = new Map<string, MoveSessionRow>([
+    ['c1', { session_id: 'c1', provider: 'claude', provider_session_id: 'c1', project_path: f.from, jsonl_path: claudeFile }],
+    ['g1', { session_id: 'g1', provider: 'grok', provider_session_id: 'g1', project_path: f.from, jsonl_path: grokFile }],
+    ['x1', { session_id: 'x1', provider: 'codex', provider_session_id: 'x', project_path: f.from, jsonl_path: codexFile }],
+    ['gem-r', { session_id: 'gem-r', provider: 'gemini', provider_session_id: 'gem-r', project_path: f.from, jsonl_path: null }],
+  ]);
+
+  const service = createSessionMoveService({
+    ...f.deps,
+    getSession: (id) => rows.get(id) ?? null,
+    relatedSessionIds: (id) => (id === 'c1' ? ['g1', 'x1', 'gem-r'] : ['c1']),
+    runInTransaction: () => {
+      throw new Error('sqlite busy');
+    },
+  });
+
+  await assert.rejects(service.moveSession('c1', 'p-to'), /sqlite busy/);
+
+  // Всё вернулось на свои места
+  assert.equal(readFileSync(claudeFile, 'utf8'), claudeOriginal);
+  assert.equal(existsSync(path.join(f.claudeRoot, claudeProjectDirName(f.to), 'c1.jsonl')), false);
+  assert.equal(existsSync(path.join(oldClaudeDir, 'c1', 'subagents', 'a.jsonl')), true);
+  assert.equal(existsSync(oldGrokDir), true);
+  assert.equal(existsSync(path.join(f.grokRoot, grokProjectDirName(f.to), 'g1')), false);
+  assert.equal(readFileSync(path.join(oldGrokDir, 'summary.json'), 'utf8'), summaryOriginal);
+  assert.equal(readFileSync(codexFile, 'utf8'), codexOriginal);
+  const checkDb = new Database(gemDbPath, { readonly: true });
+  const uris = (checkDb.prepare('SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ?').get('gem-r') as { workspace_uris: string }).workspace_uris;
+  checkDb.close();
+  assert.equal(uris, originalUris);
+  assert.equal(f.broadcasts.length, 0);
 });

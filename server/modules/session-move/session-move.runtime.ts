@@ -21,6 +21,11 @@ export const sessionMoveService = createSessionMoveService({
   hasQueuedMessage: (sessionId) => Boolean(
     getConnection().prepare('SELECT 1 FROM session_queued_messages WHERE session_id = ? LIMIT 1').get(sessionId),
   ),
+  hasActiveRelay: (sessionId) => Boolean(
+    getConnection()
+      .prepare("SELECT 1 FROM session_auto_relay WHERE session_id = ? AND state IN ('collecting', 'creating') LIMIT 1")
+      .get(sessionId),
+  ),
   relatedSessionIds: (sessionId) => relatedSessionIds(sessionId),
   existingClaudeDirFor: (projectPath) => {
     const row = getConnection().prepare(
@@ -37,6 +42,7 @@ export const sessionMoveService = createSessionMoveService({
   updateAttentionProject: (sessionId, projectId) => {
     getConnection().prepare('UPDATE session_attention SET project_id = ? WHERE session_id = ?').run(projectId, sessionId);
   },
+  runInTransaction: (fn) => getConnection().transaction(fn)(),
   broadcast: (sessionId) => chatRunRegistry.broadcastSessionUpsert(sessionId),
   claudeProjectsRoot,
   grokSessionsRoot: process.env.GROK_HOME?.trim()

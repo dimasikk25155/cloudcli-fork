@@ -5,12 +5,13 @@ import type { Project } from '../../../types/app';
 import { api, authenticatedFetch } from '../../../utils/api';
 
 import type { SessionMoveControl } from './SessionMoveContext';
-import { NEW_PROJECT_TARGET, moveErrorText, newProjectPath, projectFolderName } from './sessionMoveModel';
+import { NEW_PROJECT_TARGET, moveErrorText, moveSuccessText, newProjectPath, projectFolderName } from './sessionMoveModel';
 
 export type MoveToast = { text: string; tone: 'ok' | 'error' };
 export type NewProjectPrompt = { sessionId: string; fromProject: Project };
 
 type ApiFailure = { error?: { code?: string; message?: string } | string; message?: string };
+type ApiMoveSuccess = { data?: { movedSessionIds?: unknown } };
 
 async function readFailure(response: Response): Promise<{ code?: string; message?: string }> {
   try {
@@ -57,7 +58,16 @@ export function useSessionMoveController(projects: Project[], refreshProjects: (
       setToast({ text: moveErrorText(failure.code, failure.message), tone: 'error' });
       return false;
     }
-    setToast({ text: `Чат перенесён в «${targetName}»`, tone: 'ok' });
+    let movedCount = 1;
+    try {
+      const body = (await response.json()) as ApiMoveSuccess;
+      if (Array.isArray(body.data?.movedSessionIds) && body.data.movedSessionIds.length > 0) {
+        movedCount = body.data.movedSessionIds.length;
+      }
+    } catch {
+      // Best effort: the server already moved the session.
+    }
+    setToast({ text: moveSuccessText(targetName, movedCount), tone: 'ok' });
     return true;
   }, []);
 

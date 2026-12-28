@@ -30,13 +30,21 @@ import { AppError } from '@/shared/utils.js';
  * Остальные движки (Cursor, Kimi, OpenCode…) — отказ: их хранилище не
  * проверено, а сломанная переписка хуже, чем чат в «чужой» папке.
  *
- * Не переносим: идущий прогон (и удержанный Claude между ходами — процесс
- * живёт в старой папке), чат с сообщением в очереди, чат со связями
- * (эстафета, треды, /btw — связи живут только внутри одного проекта).
+ * Не переносим, если у самого чата или у любого связанного с ним чата:
+ * идёт прогон (включая удержанный Claude между ходами — процесс живёт в старой
+ * папке), идёт авто-перенос (`collecting`/`creating`), есть сообщение в
+ * очереди или неподдерживаемый движок.
  *
- * Порядок записи — сначала новый файл целиком (временное имя `*.tmp`, его
- * сторож не видит), потом переименование на место, потом база, и только
- * потом старый файл удаляется. Сорвалось посередине — старая переписка цела.
+ * Связанные чаты (эстафета, треды, /btw — вся цепочка/дерево целиком,
+ * включая архивные звенья) переезжают в новый проект вместе: связи в Neo3
+ * живут только внутри одного проекта.
+ *
+ * Порядок записи — сначала проверяем всю группу до первого касания диска,
+ * потом переносим файлы с записью отката на каждый шаг (новое пишется во
+ * временный `*.tmp`, его сторож не видит), потом обновляем базу одной
+ * транзакцией, и только после коммита удаляем старые файлы Claude и рассылаем
+ * `session_upserted`. Сорвалось посередине — диск откатывается, старая
+ * переписка цела.
  */
 
 export const MOVABLE_PROVIDERS = ['claude', 'codex', 'grok', 'gemini'] as const;
@@ -57,11 +65,13 @@ export type SessionMoveDependencies = {
   getProjectById: (projectId: string) => MoveTargetProject | null;
   isProcessing: (sessionId: string) => boolean;
   hasQueuedMessage: (sessionId: string) => boolean;
+  hasActiveRelay?: (sessionId: string) => boolean;
   relatedSessionIds: (sessionId: string) => string[];
   /** Папка переписок Claude, где уже лежат чаты этого проекта (если есть). */
   existingClaudeDirFor: (projectPath: string) => string | null;
   moveInDb: (sessionId: string, projectPath: string, jsonlPath: string | null) => void;
   updateAttentionProject: (sessionId: string, projectId: string) => void;
+  runInTransaction?: <T>(fn: () => T) => T;
   broadcast: (sessionId: string) => void;
   claudeProjectsRoot: string;
   grokSessionsRoot: string;
@@ -75,6 +85,7 @@ export type MoveSessionResult = {
   toProjectId: string;
   toProjectPath: string;
   jsonlPath: string | null;
+  movedSessionIds: string[];
 };
 
 const fail = (message: string, code: string, statusCode = 409): never => {
@@ -149,44 +160,96 @@ async function writeAtomically(target: string, content: string): Promise<void> {
   }
 }
 
+type Rollback = () => Promise<void>;
+
+const MAX_LINKED_GROUP_SIZE = 500;
+
 export function createSessionMoveService(deps: SessionMoveDependencies) {
-  const moveClaude = async (row: MoveSessionRow, fromPath: string, toPath: string): Promise<string | null> => {
+  const collectLinkedGroup = (root: MoveSessionRow, toPath: string): MoveSessionRow[] => {
+    const fromResolved = root.project_path ? path.resolve(root.project_path) : '';
+    const toResolved = path.resolve(toPath);
+    const seen = new Set<string>([root.session_id]);
+    const queue: MoveSessionRow[] = [root];
+    const group: MoveSessionRow[] = [root];
+
+    while (queue.length > 0 && group.length < MAX_LINKED_GROUP_SIZE) {
+      const current = queue.shift()!;
+      for (const neighborId of deps.relatedSessionIds(current.session_id)) {
+        if (seen.has(neighborId)) continue;
+        seen.add(neighborId);
+        const neighbor = deps.getSession(neighborId);
+        if (!neighbor) continue;
+        const neighborResolved = neighbor.project_path ? path.resolve(neighbor.project_path) : '';
+        // Связи в Neo3 живут только в одном проекте: чужие и уже перенесённые не трогаем.
+        if (fromResolved && neighborResolved && neighborResolved !== fromResolved) continue;
+        if (neighborResolved && neighborResolved === toResolved) continue;
+        queue.push(neighbor);
+        group.push(neighbor);
+        if (group.length >= MAX_LINKED_GROUP_SIZE) break;
+      }
+    }
+
+    return group;
+  };
+
+  const moveClaude = async (
+    row: MoveSessionRow,
+    fromPath: string,
+    toPath: string,
+    claudeTargetDir: string,
+    rollbacks: Rollback[],
+    oldClaudeFiles: string[],
+  ): Promise<string | null> => {
     const oldFile = row.jsonl_path;
     if (!oldFile || !(await exists(oldFile))) return null;
 
-    const newDir = deps.existingClaudeDirFor(toPath)
-      ?? path.join(deps.claudeProjectsRoot, claudeProjectDirName(toPath));
     const baseName = path.basename(oldFile);
-    const newFile = path.join(newDir, baseName);
+    const newFile = path.join(claudeTargetDir, baseName);
     if (path.resolve(newFile) === path.resolve(oldFile)) return oldFile;
     if (await exists(newFile)) {
       fail('В папке нового проекта уже есть переписка с таким id — перенос остановлен.', 'MOVE_TARGET_EXISTS');
     }
 
-    await mkdir(newDir, { recursive: true });
+    await mkdir(claudeTargetDir, { recursive: true });
     const original = await readFile(oldFile, 'utf8');
     const { content } = rewriteJsonlCwd(original, fromPath, toPath);
     await writeAtomically(newFile, content);
+    rollbacks.push(() => rm(newFile, { force: true }));
 
     // Помощники и вложения чата лежат рядом папкой `<id>/`.
     const oldSide = path.join(path.dirname(oldFile), baseName.replace(/\.jsonl$/, ''));
-    const newSide = path.join(newDir, baseName.replace(/\.jsonl$/, ''));
+    const newSide = path.join(claudeTargetDir, baseName.replace(/\.jsonl$/, ''));
     if (oldSide !== oldFile && (await exists(oldSide)) && !(await exists(newSide))) {
       await rename(oldSide, newSide);
+      rollbacks.push(() => rename(newSide, oldSide));
     }
+    oldClaudeFiles.push(oldFile);
     return newFile;
   };
 
-  const moveCodex = async (row: MoveSessionRow, fromPath: string, toPath: string): Promise<string | null> => {
+  const moveCodex = async (
+    row: MoveSessionRow,
+    fromPath: string,
+    toPath: string,
+    rollbacks: Rollback[],
+  ): Promise<string | null> => {
     const file = row.jsonl_path;
     if (!file || !(await exists(file))) return null;
     const original = await readFile(file, 'utf8');
     const { content, changed } = rewriteJsonlCwd(original, fromPath, toPath);
-    if (changed > 0) await writeAtomically(file, content);
+    if (changed > 0) {
+      await writeAtomically(file, content);
+      rollbacks.push(() => writeAtomically(file, original));
+    }
     return file;
   };
 
-  const moveGrok = async (row: MoveSessionRow, fromPath: string, toPath: string): Promise<string | null> => {
+  const moveGrok = async (
+    row: MoveSessionRow,
+    fromPath: string,
+    toPath: string,
+    rollbacks: Rollback[],
+  ): Promise<string | null> => {
     const file = row.jsonl_path;
     if (!file || !(await exists(file))) return null;
     const oldDir = path.dirname(file);
@@ -198,15 +261,18 @@ export function createSessionMoveService(deps: SessionMoveDependencies) {
       }
       await mkdir(newParent, { recursive: true });
       await rename(oldDir, newDir);
+      rollbacks.push(() => rename(newDir, oldDir));
     }
     const summaryPath = path.join(newDir, 'summary.json');
     if (await exists(summaryPath)) {
       try {
-        const summary = JSON.parse(await readFile(summaryPath, 'utf8')) as Record<string, unknown>;
+        const originalSummary = await readFile(summaryPath, 'utf8');
+        const summary = JSON.parse(originalSummary) as Record<string, unknown>;
         const info = (summary.info && typeof summary.info === 'object' ? summary.info : {}) as Record<string, unknown>;
         if (info.cwd === fromPath || typeof info.cwd !== 'string') {
           summary.info = { ...info, cwd: toPath };
           await writeAtomically(summaryPath, JSON.stringify(summary, null, 2));
+          rollbacks.push(() => writeAtomically(summaryPath, originalSummary));
         }
       } catch {
         // Нечитаемый summary.json: сторож не проиндексирует его и без нас;
@@ -216,7 +282,11 @@ export function createSessionMoveService(deps: SessionMoveDependencies) {
     return path.join(newDir, path.basename(file));
   };
 
-  const moveGemini = async (row: MoveSessionRow, toPath: string): Promise<string | null> => {
+  const moveGemini = async (
+    row: MoveSessionRow,
+    toPath: string,
+    rollbacks: Rollback[],
+  ): Promise<string | null> => {
     const conversationId = row.provider_session_id || row.session_id;
     const geminiHome = deps.geminiHome;
     if (conversationId && geminiHome) {
@@ -227,9 +297,27 @@ export function createSessionMoveService(deps: SessionMoveDependencies) {
         let db: Database.Database | null = null;
         try {
           db = new Database(dbPath, { fileMustExist: true, timeout: 2_000 });
+          const existing = db.prepare(
+            'SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ?',
+          ).get(conversationId) as { workspace_uris: string } | undefined;
+          if (!existing) continue;
+          const previousUris = existing.workspace_uris;
           db.prepare(
             'UPDATE conversation_summaries SET workspace_uris = ? WHERE conversation_id = ?',
           ).run(workspaceUris, conversationId);
+          if (previousUris !== workspaceUris) {
+            rollbacks.push(async () => {
+              let revertDb: Database.Database | null = null;
+              try {
+                revertDb = new Database(dbPath, { fileMustExist: true, timeout: 2_000 });
+                revertDb.prepare(
+                  'UPDATE conversation_summaries SET workspace_uris = ? WHERE conversation_id = ?',
+                ).run(previousUris, conversationId);
+              } finally {
+                revertDb?.close();
+              }
+            });
+          }
         } catch {
           // Non-fatal: GeminiSessionSynchronizer prefers mapped project_path in Neo3 DB.
         } finally {
@@ -255,44 +343,124 @@ export function createSessionMoveService(deps: SessionMoveDependencies) {
       if (fromPath && path.resolve(fromPath) === path.resolve(toPath)) {
         fail('Чат уже в этом проекте.', 'SAME_PROJECT', 400);
       }
-      if (!isMovable(session.provider)) {
-        fail('Чаты этого движка переносить пока нельзя — только Claude, Codex, Grok и Gemini.', 'MOVE_UNSUPPORTED');
+
+      const group = collectLinkedGroup(session, toPath);
+      for (const member of group) {
+        const isRoot = member.session_id === session.session_id;
+        if (!isMovable(member.provider)) {
+          if (isRoot) {
+            fail('Чаты этого движка переносить пока нельзя — только Claude, Codex, Grok и Gemini.', 'MOVE_UNSUPPORTED');
+          }
+          fail(
+            'Среди связанных чатов есть движок, который пока не переносится — только Claude, Codex, Grok и Gemini.',
+            'LINKED_MOVE_UNSUPPORTED',
+          );
+        }
+        if (deps.isProcessing(member.session_id)) {
+          if (isRoot) {
+            fail('Чат сейчас работает — перенести можно, когда он закончит.', 'SESSION_RUNNING');
+          }
+          fail(
+            'Связанный чат (эстафета или тред) сейчас работает — перенести можно, когда он закончит.',
+            'LINKED_SESSION_RUNNING',
+          );
+        }
+        if (deps.hasActiveRelay?.(member.session_id)) {
+          fail('Сейчас идёт эстафета чата — перенести можно, когда она закончится.', 'RELAY_IN_PROGRESS');
+        }
+        if (deps.hasQueuedMessage(member.session_id)) {
+          if (isRoot) {
+            fail('У чата есть сообщение в очереди — сначала отправь или убери его.', 'SESSION_QUEUED');
+          }
+          fail(
+            'У связанного чата есть сообщение в очереди — сначала отправь или убери его.',
+            'LINKED_SESSION_QUEUED',
+          );
+        }
       }
-      if (deps.isProcessing(session.session_id)) {
-        fail('Чат сейчас работает — перенести можно, когда он закончит.', 'SESSION_RUNNING');
-      }
-      if (deps.hasQueuedMessage(session.session_id)) {
-        fail('У чата есть сообщение в очереди — сначала отправь или убери его.', 'SESSION_QUEUED');
-      }
-      if (deps.relatedSessionIds(session.session_id).length > 0) {
-        fail('У чата есть эстафета или треды — связанные чаты живут в одном проекте, такой чат пока не переносится.', 'SESSION_LINKED');
-      }
+
       if (!(await exists(toPath))) {
         fail('Папки проекта нет на диске — перенос остановлен.', 'PROJECT_DIR_MISSING');
       }
 
-      let jsonlPath: string | null = session.jsonl_path;
-      if (fromPath) {
-        const provider = session.provider as MovableProvider;
-        const moved = provider === 'claude'
-          ? await moveClaude(session, fromPath, toPath)
-          : provider === 'codex'
-            ? await moveCodex(session, fromPath, toPath)
-            : provider === 'grok'
-              ? await moveGrok(session, fromPath, toPath)
-              : await moveGemini(session, toPath);
-        jsonlPath = moved ?? session.jsonl_path;
+      // Предварительно проверяем коллизии на диске по всей группе до первой записи.
+      const claudeTargetDir = deps.existingClaudeDirFor(toPath)
+        ?? path.join(deps.claudeProjectsRoot, claudeProjectDirName(toPath));
+      const plannedClaudeFiles = new Set<string>();
+      const plannedGrokDirs = new Set<string>();
+      for (const member of group) {
+        const memberFrom = member.project_path ?? fromPath;
+        if (!memberFrom || !member.jsonl_path) continue;
+        if (member.provider === 'claude' && (await exists(member.jsonl_path))) {
+          const newFile = path.resolve(path.join(claudeTargetDir, path.basename(member.jsonl_path)));
+          if (newFile !== path.resolve(member.jsonl_path)) {
+            if (plannedClaudeFiles.has(newFile) || (await exists(newFile))) {
+              fail('В папке нового проекта уже есть переписка с таким id — перенос остановлен.', 'MOVE_TARGET_EXISTS');
+            }
+            plannedClaudeFiles.add(newFile);
+          }
+        } else if (member.provider === 'grok' && (await exists(member.jsonl_path))) {
+          const oldDir = path.dirname(member.jsonl_path);
+          const newDir = path.resolve(
+            path.join(deps.grokSessionsRoot, grokProjectDirName(toPath), path.basename(oldDir)),
+          );
+          if (newDir !== path.resolve(oldDir)) {
+            if (plannedGrokDirs.has(newDir) || (await exists(newDir))) {
+              fail('В папке нового проекта уже есть сессия Grok с таким id — перенос остановлен.', 'MOVE_TARGET_EXISTS');
+            }
+            plannedGrokDirs.add(newDir);
+          }
+        }
       }
 
-      deps.moveInDb(session.session_id, toPath, jsonlPath);
-      deps.updateAttentionProject(session.session_id, targetProject.project_id);
+      const rollbacks: Rollback[] = [];
+      const oldClaudeFiles: string[] = [];
+      const movedEntries: Array<{ session: MoveSessionRow; jsonlPath: string | null }> = [];
 
-      // Старая переписка Claude удаляется последней: новая уже на месте и в базе.
-      if (session.provider === 'claude' && session.jsonl_path && jsonlPath && jsonlPath !== session.jsonl_path) {
-        await rm(session.jsonl_path, { force: true });
+      try {
+        for (const member of group) {
+          const memberFrom = member.project_path ?? fromPath;
+          let jsonlPath: string | null = member.jsonl_path;
+          if (memberFrom) {
+            const provider = member.provider as MovableProvider;
+            const moved = provider === 'claude'
+              ? await moveClaude(member, memberFrom, toPath, claudeTargetDir, rollbacks, oldClaudeFiles)
+              : provider === 'codex'
+                ? await moveCodex(member, memberFrom, toPath, rollbacks)
+                : provider === 'grok'
+                  ? await moveGrok(member, memberFrom, toPath, rollbacks)
+                  : await moveGemini(member, toPath, rollbacks);
+            jsonlPath = moved ?? member.jsonl_path;
+          }
+          movedEntries.push({ session: member, jsonlPath });
+        }
+
+        const commitDb = () => {
+          for (const entry of movedEntries) {
+            deps.moveInDb(entry.session.session_id, toPath, entry.jsonlPath);
+            deps.updateAttentionProject(entry.session.session_id, targetProject.project_id);
+          }
+        };
+        if (deps.runInTransaction) {
+          deps.runInTransaction(commitDb);
+        } else {
+          commitDb();
+        }
+      } catch (error) {
+        for (const undo of rollbacks.reverse()) {
+          await undo().catch(() => {});
+        }
+        throw error;
       }
 
-      deps.broadcast(session.session_id);
+      // Старые переписки Claude удаляются последними: новые уже на месте и в базе.
+      for (const oldFile of oldClaudeFiles) {
+        await rm(oldFile, { force: true });
+      }
+
+      for (const entry of movedEntries) {
+        deps.broadcast(entry.session.session_id);
+      }
 
       return {
         sessionId: session.session_id,
@@ -300,7 +468,8 @@ export function createSessionMoveService(deps: SessionMoveDependencies) {
         fromProjectPath: fromPath,
         toProjectId: targetProject.project_id,
         toProjectPath: toPath,
-        jsonlPath,
+        jsonlPath: movedEntries[0]?.jsonlPath ?? session.jsonl_path,
+        movedSessionIds: movedEntries.map((entry) => entry.session.session_id),
       };
     },
   };
