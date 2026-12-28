@@ -369,12 +369,12 @@
   .app-shell {
     background-color: var(--shell-bg);
     background-image: var(--shell-material);
-    background-attachment: fixed;
   }
 
   /* Зерно отдельным слоем поверх материала и под содержимым: смешивать его с
      градиентом в одном background-image нельзя — повторяющаяся текстура
-     растянулась бы вместе с радиальными пятнами. */
+     растянулась бы вместе с радиальными пятнами. Изолируем в свой GPU-слой,
+     чтобы SVG feTurbulence не пересчитывался на каждый кадр анимаций. */
   .app-shell::before {
     content: '';
     position: absolute;
@@ -383,6 +383,8 @@
     pointer-events: none;
     background-image: var(--shell-grain);
     opacity: var(--shell-grain-opacity, 0);
+    contain: strict;
+    transform: translateZ(0);
   }
 
   .app-sidebar {
@@ -1077,6 +1079,8 @@
   
   .animate-spin {
     animation: spin 1s linear infinite;
+    will-change: transform;
+    transform: translateZ(0);
   }
   
   /* Force hardware acceleration for smoother animation on mobile */
