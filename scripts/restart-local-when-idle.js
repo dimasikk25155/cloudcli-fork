@@ -78,8 +78,11 @@ export async function applyWhenIdle(manifest, statusFile) {
   const report = (status, detail) => writeFileSync(statusFile, JSON.stringify({ status, detail, timestamp: new Date().toISOString() }, null, 2));
   try {
     if (process.platform !== 'darwin') throw new Error('This maintenance job only supports macOS');
+    const timeoutMs = Number.isFinite(manifest.timeoutMs) && manifest.timeoutMs > 0
+      ? manifest.timeoutMs
+      : 20 * 60_000;
     report('waiting', 'Waiting for all current Neo3 child processes, including Codex');
-    await waitForIdle({ sample: () => {
+    await waitForIdle({ timeoutMs, sample: () => {
       if (servicePid() !== manifest.pid) throw new Error('Service PID changed independently; cancelling this restart');
       return directChildren(execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,args='], { encoding: 'utf8' }), manifest.pid, { ignorePids });
     } });
