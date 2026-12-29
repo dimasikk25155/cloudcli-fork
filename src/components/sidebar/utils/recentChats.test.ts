@@ -401,3 +401,27 @@ test('recentBaselineForTopN returns 0 when <= limit, cuts off at Nth newest, and
     3,
   );
 });
+
+test('buildRecentChats hides sessions older than maxAgeMs while keeping working, open, and pinned', () => {
+  const nowMs = Date.parse('2026-12-29T12:00:00Z');
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+  const rows = buildRecentChats({
+    items: [
+      item({ sessionId: 'fresh', state: 'done', updatedAt: '2026-12-25T12:00:00Z' }),
+      item({ sessionId: 'stale-done', state: 'done', updatedAt: '2026-12-11T12:00:00Z' }),
+      item({ sessionId: 'stale-working', state: 'working', updatedAt: '2026-12-11T12:00:00Z' }),
+      item({ sessionId: 'stale-open', state: 'done', updatedAt: '2026-12-11T12:00:00Z' }),
+      item({ sessionId: 'stale-pinned', state: 'done', updatedAt: '2026-12-11T12:00:00Z' }),
+    ],
+    projects: [],
+    keepId: 'stale-open',
+    keepIds: new Set(['stale-pinned']),
+    maxAgeMs: sevenDaysMs,
+    nowMs,
+  });
+
+  assert.deepEqual(
+    rows.map((r) => r.sessionId),
+    ['fresh', 'stale-open', 'stale-pinned', 'stale-working'],
+  );
+});

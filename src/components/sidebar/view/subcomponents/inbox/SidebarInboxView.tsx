@@ -59,6 +59,7 @@ import type {
   SessionWithProvider,
   SidebarSearchMode,
 } from '../../../types/types';
+import { STALE_SESSION_MAX_AGE_MS } from '../../../utils/staleSessions';
 import {
   computeProjectInboxStats,
   filterInboxSessions,
@@ -369,6 +370,8 @@ export default function SidebarInboxView({
       attentionOn,
       keepIds,
       closedIds,
+      maxAgeMs: sessionPreviewKeepIds ? STALE_SESSION_MAX_AGE_MS : 0,
+      nowMs: currentTime.getTime(),
     }).map((session) => ({ project: activeProject, session }));
   }, [
     activeFolder,
@@ -377,10 +380,12 @@ export default function SidebarInboxView({
     attentionBySessionId,
     attentionOn,
     closedIds,
+    currentTime,
     getProjectSessions,
     groupsTree.pins,
     keepIds,
     providerFilter,
+    sessionPreviewKeepIds,
     sessionQuery,
     sessionSortOrder,
   ]);

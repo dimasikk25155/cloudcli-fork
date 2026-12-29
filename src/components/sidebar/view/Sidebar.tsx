@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useAuth } from '../../auth/context/AuthContext';
@@ -229,11 +229,17 @@ function Sidebar({
     });
   }, [openChatById]);
 
+  const recentKeepSessionIds = useMemo(
+    () => (sessionPreviewKeepIds ? [...sessionPreviewKeepIds] : undefined),
+    [sessionPreviewKeepIds],
+  );
+
   const recentChats = useRecentChats({
     enabled: searchMode === 'recent',
     projects,
     query: debouncedSearchQuery,
     selectedSessionId: selectedSession?.id ? String(selectedSession.id) : null,
+    pinnedSessionIds: recentKeepSessionIds,
     onSessionArchived: onSessionDelete,
     onSessionRestored: () => {
       void onRefresh();

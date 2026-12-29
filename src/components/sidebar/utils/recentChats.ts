@@ -3,6 +3,8 @@ import type { LLMProvider, Project, ProjectSession } from '../../../types/app';
 import type { AttentionItem, AttentionState } from '../../attention/types';
 import { knownProvider } from '../../attention/utils/provider';
 
+import { isStaleTimestamp } from './staleSessions';
+
 /** Sidebar tabs: folders («Проекты») or the flat list of chats of all projects («Все сессии»). */
 export type SidebarView = 'projects' | 'recent';
 export const SIDEBAR_VIEW_STORAGE_KEY = 'neo3-sidebar-view';
@@ -113,8 +115,11 @@ export function buildRecentChats(input: {
   projects: readonly Project[];
   closedIds?: ReadonlySet<string>;
   keepId?: string | null;
+  keepIds?: ReadonlySet<string>;
   query?: string;
   sinceAt?: number;
+  maxAgeMs?: number;
+  nowMs?: number;
   excludedProjectIds?: ReadonlySet<string>;
   dismissed?: Readonly<Record<string, number>>;
 }): RecentChatRow[] {
@@ -123,7 +128,10 @@ export function buildRecentChats(input: {
     projects,
     closedIds,
     keepId,
+    keepIds,
     sinceAt = 0,
+    maxAgeMs = 0,
+    nowMs = Date.now(),
     excludedProjectIds,
     dismissed,
   } = input;
@@ -138,6 +146,10 @@ export function buildRecentChats(input: {
     const row = buildRowFromItem(item, maps, keepId, query);
     if (!row) continue;
     if (sinceAt > 0 && row.activityAt <= sinceAt) continue;
+    const isKept = id === keepId || Boolean(keepIds?.has(id)) || row.state === 'working';
+    if (maxAgeMs > 0 && !isKept && isStaleTimestamp(row.activityAt, nowMs, maxAgeMs)) {
+      continue;
+    }
     const dismissedAt = dismissed?.[id];
     if (typeof dismissedAt === 'number' && row.activityAt <= dismissedAt) continue;
     rows.push(row);

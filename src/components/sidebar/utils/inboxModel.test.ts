@@ -195,3 +195,29 @@ test('sortInboxProjects: поднимает избранные проекты н
   const sorted = sortInboxProjects(list, (id) => id === 'c' || id === 'b');
   assert.deepEqual(sorted.map((p) => p.projectId), ['b', 'c', 'a', 'd']);
 });
+
+test('filterInboxSessions: recent hides sessions older than maxAgeMs unless kept or searching', () => {
+  const nowMs = Date.parse('2026-12-29T12:00:00Z');
+  const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
+  const fresh = session({ id: 'fresh', lastActivity: '2026-12-27T12:00:00Z', createdAt: '2026-12-27T12:00:00Z' });
+  const stale = session({ id: 'stale', summary: 'Старый диалог', lastActivity: '2026-12-11T12:00:00Z', createdAt: '2026-12-11T12:00:00Z' });
+  const keptStale = session({ id: 'kept', lastActivity: '2026-12-11T12:00:00Z', createdAt: '2026-12-11T12:00:00Z' });
+
+  const base = {
+    folder: 'recent' as const,
+    providerFilter: 'all' as const,
+    sessionQuery: '',
+    sessionSortOrder: 'created' as const,
+    pinnedIds: [] as string[],
+    attentionBySessionId: new Map(),
+    activeSessions: emptyActive,
+    attentionOn: true,
+    keepIds: new Set(['kept']),
+    maxAgeMs,
+    nowMs,
+  };
+
+  assert.deepEqual(filterInboxSessions([fresh, stale, keptStale], base).map((s) => s.id), ['fresh', 'kept']);
+  assert.deepEqual(filterInboxSessions([fresh, stale, keptStale], { ...base, sessionQuery: 'старый' }).map((s) => s.id), ['stale']);
+  assert.deepEqual(filterInboxSessions([fresh, stale, keptStale], { ...base, folder: 'all' }).map((s) => s.id), ['fresh', 'stale', 'kept']);
+});

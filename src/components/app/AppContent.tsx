@@ -164,17 +164,6 @@ function AppContentInner() {
   const homeBoard = useHomeBoardConfig(boardEnabled);
   const sidebarGroups = useSidebarGroups();
   const { archivedSessions, loading: archivedSessionsLoading } = useArchivedSessions(isDesktopBoard);
-  const recentFeed = useRecentChats({
-    enabled: boardEnabled,
-    projects,
-    query: '',
-    selectedSessionId: selectedSession?.id ?? null,
-    onSessionArchived: sidebarSharedProps.onSessionDelete,
-    onSessionRestored: () => {
-      void refreshProjectsSilently();
-    },
-  });
-
   const mergedPinnedSessionIds = useMemo(
     () => mergePinnedSessionIds({
       sidebarPins: sidebarGroups.tree.pins,
@@ -183,6 +172,18 @@ function AppContentInner() {
     }),
     [sidebarGroups.enabled, sidebarGroups.tree.pins, homeBoard.config.pinnedSessionIds],
   );
+
+  const recentFeed = useRecentChats({
+    enabled: boardEnabled,
+    projects,
+    query: '',
+    selectedSessionId: selectedSession?.id ?? null,
+    pinnedSessionIds: mergedPinnedSessionIds,
+    onSessionArchived: sidebarSharedProps.onSessionDelete,
+    onSessionRestored: () => {
+      void refreshProjectsSilently();
+    },
+  });
 
   const effectiveHomeBoardConfig = useMemo(
     () => ({

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Archive, ChevronDown, ChevronRight, Loader2, Pin, Plus } from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, Clock, Loader2, Pin, Plus } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { Button } from '../../../../shared/view/ui';
@@ -10,6 +10,7 @@ import { useSessionReorderDrag } from '../../hooks/useSessionReorderDrag';
 import { useFoldedChats } from '../../hooks/useFoldedChats';
 import { buildSessionTree, hideRelayedChats, type SessionTreeRow } from '../../utils/sessionTree';
 import { previewSessionRows, SESSION_PREVIEW_SIZE, SESSION_PREVIEW_STEP } from '../../utils/sessionPreview';
+import { partitionFreshSessions, STALE_SESSION_MAX_AGE_DAYS, STALE_SESSION_MAX_AGE_MS } from '../../utils/staleSessions';
 import { pinnedFirst } from '../../groups/groupsModel';
 import { sidebarGroupsStore, useSidebarGroups } from '../../groups/useSidebarGroups';
 import { useModEnabled } from '../../../../hooks/useModEnabled';
@@ -170,17 +171,34 @@ export default function SidebarProjectSessions({
     () => pinnedFirst(hideRelayedChats(sessions, new Set(selectedId ? [selectedId] : [])), pins),
     [sessions, pins, selectedId],
   );
+  // Sessions older than 7 days are hidden automatically (unless working, selected,
+  // pinned, or searching). Collapsing the project resets both toggles.
+  const [previewLimit, setPreviewLimit] = useState(SESSION_PREVIEW_SIZE);
+  const [showStale, setShowStale] = useState(false);
+  useEffect(() => {
+    if (!isExpanded) {
+      setPreviewLimit(SESSION_PREVIEW_SIZE);
+      setShowStale(false);
+    }
+  }, [isExpanded]);
+  const { visibleSessions, hiddenStaleCount } = useMemo(() => {
+    if (!sessionPreviewKeepIds || showStale) {
+      return { visibleSessions: ordered, hiddenStaleCount: 0 };
+    }
+    const { fresh, staleCount } = partitionFreshSessions(
+      ordered,
+      currentTime,
+      sessionPreviewKeepIds,
+      STALE_SESSION_MAX_AGE_MS,
+    );
+    return { visibleSessions: fresh, hiddenStaleCount: staleCount };
+  }, [ordered, currentTime, sessionPreviewKeepIds, showStale]);
   const allRows: SessionTreeRow<SessionWithProvider>[] = useMemo(
     () => (treeOn
-      ? buildSessionTree(ordered, folded)
-      : ordered.map((session) => ({ session, depth: 0, childCount: 0, collapsed: false }))),
-    [treeOn, ordered, folded],
+      ? buildSessionTree(visibleSessions, folded)
+      : visibleSessions.map((session) => ({ session, depth: 0, childCount: 0, collapsed: false }))),
+    [treeOn, visibleSessions, folded],
   );
-  // «Первые 8 + Показать ещё»: свернул проект — снова 8.
-  const [previewLimit, setPreviewLimit] = useState(SESSION_PREVIEW_SIZE);
-  useEffect(() => {
-    if (!isExpanded) setPreviewLimit(SESSION_PREVIEW_SIZE);
-  }, [isExpanded]);
   const { rows, hiddenCount } = useMemo(
     () => (sessionPreviewKeepIds
       ? previewSessionRows(allRows, previewLimit, sessionPreviewKeepIds)
@@ -244,6 +262,7 @@ export default function SidebarProjectSessions({
         </div>
       ) : (
         <>
+          {rows.length > 0 && (
           <div data-session-list className="space-y-1">
           {rows.map(({ session, depth, childCount, collapsed }, index) => (
             <div
@@ -300,8 +319,9 @@ export default function SidebarProjectSessions({
           ))}
           {dropIndex === rows.length && <SessionDropLine />}
           </div>
+          )}
 
-          {(hiddenCount > 0 || hasMoreSessions) && (
+          {(hiddenCount > 0 || (hasMoreSessions && (showStale || hiddenStaleCount === 0))) && (
             <Button
               variant="ghost"
               size="sm"
@@ -314,6 +334,25 @@ export default function SidebarProjectSessions({
               disabled={isLoadingMoreSessions}
             >
               {isLoadingMoreSessions ? t('sessions.loadingSessions') : 'Показать ещё'}
+            </Button>
+          )}
+
+          {!showStale && hiddenCount === 0 && hiddenStaleCount > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-project-stale-button={project.projectId}
+              className="h-8 w-full justify-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                setShowStale(true);
+                setPreviewLimit((limit) => Math.max(limit, visibleSessions.length + SESSION_PREVIEW_STEP));
+              }}
+            >
+              <Clock className="h-3.5 w-3.5" aria-hidden />
+              <span>{`Старше ${STALE_SESSION_MAX_AGE_DAYS} дн`}</span>
+              <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+                {`${hiddenStaleCount}${hasMoreSessions ? '+' : ''}`}
+              </span>
             </Button>
           )}
         </>

@@ -31,9 +31,11 @@ import {
   writeStoredRecentFeedConfig,
   type RecentFeedConfig,
 } from '../utils/recentFeedConfig';
+import { STALE_SESSION_MAX_AGE_MS } from '../utils/staleSessions';
 
 /** How long «Скрыто из «Всех сессий» · Вернуть» stays on screen. */
 export const RECENT_UNDO_MS = 6_000;
+const STALE_TICK_MS = 60_000;
 
 type UseRecentChatsInput = {
   /** True only while the «Все сессии» tab or workspace board is open. */
@@ -42,6 +44,8 @@ type UseRecentChatsInput = {
   /** Search query (already debounced). */
   query: string;
   selectedSessionId: string | null;
+  /** Session IDs that stay visible even when older than the 7-day auto-hide cutoff. */
+  pinnedSessionIds?: readonly string[];
   /** Called optimistically when a session is archived from this feed so sidebar projects stay in sync. */
   onSessionArchived?: (sessionId: string) => void;
   /** Called after restoring an archived session (or rolling back a failed archive) to refresh sidebar projects. */
@@ -59,6 +63,7 @@ export function useRecentChats({
   projects,
   query,
   selectedSessionId,
+  pinnedSessionIds,
   onSessionArchived,
   onSessionRestored,
 }: UseRecentChatsInput): {
@@ -84,6 +89,7 @@ export function useRecentChats({
   const { items, loaded } = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
 
   const [config, setConfig] = useState<RecentFeedConfig | null>(() => readStoredRecentFeedConfig());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const configRef = useRef<RecentFeedConfig | null>(config);
   configRef.current = config;
   const [serverChecked, setServerChecked] = useState(false);
@@ -191,6 +197,14 @@ export function useRecentChats({
     }
   }, [enabled, loaded]);
 
+  // Periodically advance `nowMs` so sessions crossing 7 days hide automatically without reload.
+  useEffect(() => {
+    if (!enabled) return undefined;
+    setNowMs(Date.now());
+    const timer = setInterval(() => setNowMs(Date.now()), STALE_TICK_MS);
+    return () => clearInterval(timer);
+  }, [enabled]);
+
   const needsSeed = config === null || (config.version ?? 1) < RECENT_FEED_CONFIG_VERSION;
 
   // First visit or v1->v2 migration: seed with the newest 20 non-excluded chats
@@ -284,6 +298,11 @@ export function useRecentChats({
     }, RECENT_UNDO_MS);
   }, []);
 
+  const keepIds = useMemo(
+    () => (pinnedSessionIds && pinnedSessionIds.length > 0 ? new Set(pinnedSessionIds) : undefined),
+    [pinnedSessionIds],
+  );
+
   const all = useMemo(
     () => (enabled
       ? buildRecentChats({
@@ -291,12 +310,15 @@ export function useRecentChats({
           projects,
           closedIds: optimisticArchivedIds,
           keepId: selectedSessionId,
+          keepIds,
           sinceAt: effectiveSinceAt,
+          maxAgeMs: STALE_SESSION_MAX_AGE_MS,
+          nowMs,
           excludedProjectIds: excludedSet,
           dismissed,
         })
       : []),
-    [dismissed, effectiveSinceAt, enabled, excludedSet, items, optimisticArchivedIds, projects, selectedSessionId],
+    [dismissed, effectiveSinceAt, enabled, excludedSet, items, keepIds, nowMs, optimisticArchivedIds, projects, selectedSessionId],
   );
 
   const rows = useMemo(
@@ -306,13 +328,16 @@ export function useRecentChats({
           projects,
           closedIds: optimisticArchivedIds,
           keepId: selectedSessionId,
+          keepIds,
           query,
           sinceAt: effectiveSinceAt,
+          maxAgeMs: 0,
+          nowMs,
           excludedProjectIds: excludedSet,
           dismissed,
         })
       : all),
-    [all, dismissed, effectiveSinceAt, enabled, excludedSet, items, optimisticArchivedIds, projects, query, selectedSessionId],
+    [all, dismissed, effectiveSinceAt, enabled, excludedSet, items, keepIds, nowMs, optimisticArchivedIds, projects, query, selectedSessionId],
   );
 
   const dismissedRows = useMemo(

@@ -109,3 +109,62 @@ test('omits count badge when project has 0 archived sessions and omits button wh
   );
   assert.doesNotMatch(withoutHandler, /data-project-archive-button/);
 });
+
+test('auto-hides sessions older than 7 days and renders «Старше 7 дн» button', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SidebarProjectSessions, {
+      ...baseProps,
+      sessions: [
+        {
+          id: 'fresh-1',
+          summary: 'Свежий чат',
+          lastActivity: '2026-12-24T12:00:00Z',
+          __provider: 'claude',
+        },
+        {
+          id: 'stale-1',
+          summary: 'Старый чат 18d',
+          lastActivity: '2026-12-07T12:00:00Z',
+          __provider: 'claude',
+        },
+        {
+          id: 'stale-kept',
+          summary: 'Закреплённый старый',
+          lastActivity: '2026-12-01T12:00:00Z',
+          __provider: 'claude',
+        },
+      ],
+      hasMoreSessions: true,
+      sessionPreviewKeepIds: new Set(['stale-kept']),
+      archivedCount: 5,
+      onOpenArchive: noop,
+    }),
+  );
+
+  assert.match(html, /Свежий чат/);
+  assert.match(html, /Закреплённый старый/);
+  assert.doesNotMatch(html, /Старый чат 18d/);
+  assert.doesNotMatch(html, /Показать ещё/);
+  assert.match(html, /data-project-stale-button="claude-agent"[\s\S]*?Старше 7 дн[\s\S]*?>1\+</);
+});
+
+test('shows stale sessions when searching (sessionPreviewKeepIds is null)', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SidebarProjectSessions, {
+      ...baseProps,
+      sessions: [
+        {
+          id: 'stale-1',
+          summary: 'Старый чат 18d',
+          lastActivity: '2026-12-07T12:00:00Z',
+          __provider: 'claude',
+        },
+      ],
+      hasMoreSessions: false,
+      sessionPreviewKeepIds: null,
+    }),
+  );
+
+  assert.match(html, /Старый чат 18d/);
+  assert.doesNotMatch(html, /data-project-stale-button/);
+});

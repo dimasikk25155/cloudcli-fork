@@ -7,6 +7,7 @@ import type { SessionSortOrder, SessionWithProvider } from '../types/types';
 
 import { agentLabel } from './agentLabel';
 import { hideRelayedChats } from './sessionTree';
+import { isStaleTimestamp } from './staleSessions';
 import { getSessionDate, getSessionPromptTime, getSessionTime, sortSessionsByPrompt, type SessionLinkLine } from './utils';
 
 export type InboxFolder = 'recent' | 'waiting' | 'all' | 'archived';
@@ -33,6 +34,9 @@ export type FilterInboxSessionsOptions = {
   attentionOn: boolean;
   keepIds: ReadonlySet<string>;
   closedIds?: ReadonlySet<string>;
+  /** Hide sessions older than this (ms) in `recent` folder when not searching. */
+  maxAgeMs?: number;
+  nowMs?: number;
 };
 
 const SHORT_MONTHS_RU = [
@@ -225,9 +229,12 @@ export function filterInboxSessions(
     sessionSortOrder,
     pinnedIds,
     attentionBySessionId,
+    activeSessions,
     attentionOn,
     keepIds,
     closedIds,
+    maxAgeMs = 0,
+    nowMs = Date.now(),
   } = options;
 
   if (folder === 'archived') {
@@ -242,6 +249,16 @@ export function filterInboxSessions(
 
   if (closedIds && closedIds.size > 0) {
     list = list.filter((session) => !closedIds.has(String(session.id)));
+  }
+
+  if (folder === 'recent' && !query && maxAgeMs > 0) {
+    list = list.filter((session) => {
+      const id = String(session.id);
+      if (keepIds.has(id) || activeSessions.has(id)) {
+        return true;
+      }
+      return !isStaleTimestamp(recentSessionActivityMs(session), nowMs, maxAgeMs);
+    });
   }
 
   if (folder === 'recent') {
